@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "MediaEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "type", "type": {"type": "enum", "name": "MediaEventType", "symbols": ["processed"]}},
+    {"name": "id", "type": "string"},
+    {"name": "listing_id", "type": "string"},
+    {"name": "urls", "type": {"type": "map", "values": "string"}},
+    {"name": "processed_at", "type": "long"}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "TrustEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "type", "type": {"type": "enum", "name": "TrustEventType", "symbols": ["flagged", "category_suggested"]}},
+    {"name": "listing_id", "type": "string"},
+    {"name": "score", "type": "int"},
+    {"name": "reasons", "type": {"type": "array", "items": "string"}},
+    {"name": "suggested_category", "type": "string", "default": ""},
+    {"name": "confidence", "type": "double", "default": 0.0},
+    {"name": "created_at", "type": "long"}
+  ]
+}

@@ -1,0 +1,173 @@
+// Package handler exposes the listings HTTP API.
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
+	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
+	"github.com/fv-fer/emptio/internal/pkg/httphelper"
+	"github.com/fv-fer/emptio/services/listings/internal/model"
+)
+
+// Service is the handler's view of the listings service.
+type Service interface {
+	Create(ctx context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
+	Get(ctx context.Context, id string) (*model.Listing, error)
+	List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error)
+	Update(ctx context.Context, userID, id, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
+	SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error)
+	ListCategories(ctx context.Context) ([]model.Category, error)
+	ListCities(ctx context.Context) ([]model.Location, error)
+	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
+}
+
+type Handler struct {
+	svc Service
+}
+
+func New(svc Service) *Handler {
+	return &Handler{svc: svc}
+}
+
+type listingBody struct {
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	PriceCents  int64             `json:"price_cents"`
+	CategoryID  string            `json:"category_id"`
+	LocationID  string            `json:"location_id"`
+	Attributes  map[string]string `json:"attributes"`
+	ImageURLs   []string          `json:"image_urls"`
+}
+
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b listingBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
+		return
+	}
+	l, err := h.svc.Create(r.Context(), userID, b.Title, b.Description, b.PriceCents, b.CategoryID, b.LocationID, b.Attributes, b.ImageURLs)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSONStatus(w, l, http.StatusCreated)
+}
+
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	l, err := h.svc.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	list, err := h.svc.List(r.Context(), q.Get("location_id"), q.Get("category_id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if list == nil {
+		list = []model.Listing{}
+	}
+	_ = httphelper.EncodeJSON(w, list)
+}
+
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b listingBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
+		return
+	}
+	l, err := h.svc.Update(r.Context(), userID, r.PathValue("id"), b.Title, b.Description, b.PriceCents, b.CategoryID, b.LocationID, b.Attributes, b.ImageURLs)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
+		return
+	}
+	l, err := h.svc.SetStatus(r.Context(), userID, r.PathValue("id"), b.Status)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+// ListCategories is a public taxonomy endpoint.
+func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
+	cats, err := h.svc.ListCategories(r.Context())
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if cats == nil {
+		cats = []model.Category{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.Category{"categories": cats})
+}
+
+// ListCities is a public taxonomy endpoint (top-level locations).
+func (h *Handler) ListCities(w http.ResponseWriter, r *http.Request) {
+	cities, err := h.svc.ListCities(r.Context())
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if cities == nil {
+		cities = []model.Location{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.Location{"cities": cities})
+}
+
+// ListNeighbourhoods is a public taxonomy endpoint; unknown locations yield 404.
+func (h *Handler) ListNeighbourhoods(w http.ResponseWriter, r *http.Request) {
+	ns, err := h.svc.ListNeighbourhoods(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if ns == nil {
+		ns = []model.Location{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.Location{"neighbourhoods": ns})
+}
+
+func (h *Handler) writeError(w http.ResponseWriter, err error) {
+	var appErr *sharederrors.AppError
+	if errors.As(err, &appErr) {
+		httphelper.ErrorJSON(w, string(appErr.Code), appErr.Message, appErr.HTTPStatus())
+		return
+	}
+	httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
+}

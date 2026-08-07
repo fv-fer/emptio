@@ -1,0 +1,80 @@
+// Package handler exposes the media HTTP API: multipart upload + metadata.
+package handler
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+
+	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
+	"github.com/fv-fer/emptio/internal/pkg/httphelper"
+	"github.com/fv-fer/emptio/services/media-service/internal/model"
+)
+
+const maxUploadBytes = 10 << 20 // 10MB multipart body limit
+
+// Service is the handler's view of the media service.
+type Service interface {
+	ProcessUpload(ctx context.Context, listingID string, src io.Reader, size int64, contentType string) (*model.Media, map[string]string, error)
+	Get(ctx context.Context, id string) (*model.Media, error)
+}
+
+type Handler struct {
+	svc Service
+}
+
+func New(svc Service) *Handler {
+	return &Handler{svc: svc}
+}
+
+// Upload handles POST /api/v1/media: multipart form with the file in the
+// "file" field and the target listing in the "listing_id" field.
+func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid multipart form", http.StatusBadRequest)
+		return
+	}
+	listingID := r.FormValue("listing_id")
+	if listingID == "" {
+		httphelper.ErrorJSON(w, "invalid_input", "listing_id is required", http.StatusBadRequest)
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "file is required", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+
+	media, urls, err := h.svc.ProcessUpload(r.Context(), listingID, file, header.Size, header.Header.Get("Content-Type"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSONStatus(w, uploadResponse{Media: media, URLs: urls}, http.StatusCreated)
+}
+
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	m, err := h.svc.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, m)
+}
+
+type uploadResponse struct {
+	Media *model.Media      `json:"media"`
+	URLs  map[string]string `json:"urls"`
+}
+
+func (h *Handler) writeError(w http.ResponseWriter, err error) {
+	var appErr *sharederrors.AppError
+	if errors.As(err, &appErr) {
+		httphelper.ErrorJSON(w, string(appErr.Code), appErr.Message, appErr.HTTPStatus())
+		return
+	}
+	httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
+}

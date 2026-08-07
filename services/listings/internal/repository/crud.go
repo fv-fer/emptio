@@ -1,0 +1,203 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
+	"github.com/fv-fer/emptio/services/listings/internal/model"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// listingCols are the writable listings columns (used by INSERT/UPDATE).
+const listingCols = `id, seller_id, title, description, price_cents, category_id, location_id, attributes, image_urls, status, created_at, updated_at`
+
+// listingSelectCols adds the JOIN-resolved display fields: category name,
+// location name, and the location's own lat/lon (a neighbourhood row when the
+// listing points at one, else the city row).
+const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
+
+const listingJoins = `FROM listings l
+	JOIN categories c ON l.category_id = c.id
+	JOIN locations loc ON l.location_id = loc.id`
+
+func (r *PostgresRepository) CreateListing(ctx context.Context, l *model.Listing) error {
+	attrs, err := json.Marshal(l.Attributes)
+	if err != nil {
+		return fmt.Errorf("marshal attributes: %w", err)
+	}
+	_, err = r.pool.Exec(ctx,
+		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		l.ID, l.SellerID, l.Title, l.Description, l.PriceCents, l.CategoryID, l.LocationID,
+		attrs, l.ImageURLs, l.Status, l.CreatedAt, l.UpdatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return sharederrors.ErrConflict
+		}
+		// FK violation on category_id/location_id → invalid taxonomy input.
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return sharederrors.ErrInvalidInput("unknown category_id or location_id")
+		}
+		return fmt.Errorf("insert listing: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRepository) GetByID(ctx context.Context, id string) (*model.Listing, error) {
+	row := r.pool.QueryRow(ctx, `SELECT `+listingSelectCols+` `+listingJoins+` WHERE l.id=$1`, id)
+	return scanListing(row)
+}
+
+func (r *PostgresRepository) List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+listingSelectCols+` `+listingJoins+`
+		 WHERE l.status <> 'archived' AND ($1 = '' OR l.location_id = $1) AND ($2 = '' OR l.category_id = $2)
+		 ORDER BY l.created_at DESC`, locationID, categoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list listings: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Listing
+	for rows.Next() {
+		l, err := scanListing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *l)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresRepository) Update(ctx context.Context, l *model.Listing) error {
+	attrs, err := json.Marshal(l.Attributes)
+	if err != nil {
+		return fmt.Errorf("marshal attributes: %w", err)
+	}
+	_, err = r.pool.Exec(ctx,
+		`UPDATE listings SET title=$2, description=$3, price_cents=$4, category_id=$5, location_id=$6,
+		 attributes=$7, image_urls=$8, status=$9, updated_at=$10 WHERE id=$1`,
+		l.ID, l.Title, l.Description, l.PriceCents, l.CategoryID, l.LocationID,
+		attrs, l.ImageURLs, l.Status, l.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("update listing: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRepository) SetStatus(ctx context.Context, id, status string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE listings SET status=$2, updated_at=NOW() WHERE id=$1`, id, status)
+	if err != nil {
+		return fmt.Errorf("set status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return sharederrors.ErrNotFound
+	}
+	return nil
+}
+
+func (r *PostgresRepository) ListCategories(ctx context.Context) ([]model.Category, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, name, parent_id FROM categories ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list categories: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Category
+	for rows.Next() {
+		var c model.Category
+		if err := rows.Scan(&c.ID, &c.Name, &c.ParentID); err != nil {
+			return nil, fmt.Errorf("scan category: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ListCities returns the top-level location rows (cities).
+func (r *PostgresRepository) ListCities(ctx context.Context) ([]model.Location, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, type, name, parent_id, lat, lon FROM locations
+		 WHERE type = 'city' ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list cities: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Location
+	for rows.Next() {
+		var l model.Location
+		if err := rows.Scan(&l.ID, &l.Type, &l.Name, &l.ParentID, &l.Lat, &l.Lon); err != nil {
+			return nil, fmt.Errorf("scan city: %w", err)
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// ListNeighbourhoods returns the children of a location (a city's
+// neighbourhoods). Unknown parents yield nil,nil.
+func (r *PostgresRepository) ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, type, name, parent_id, lat, lon FROM locations
+		 WHERE parent_id = $1 ORDER BY name`, parentID)
+	if err != nil {
+		return nil, fmt.Errorf("list neighbourhoods: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Location
+	for rows.Next() {
+		var l model.Location
+		if err := rows.Scan(&l.ID, &l.Type, &l.Name, &l.ParentID, &l.Lat, &l.Lon); err != nil {
+			return nil, fmt.Errorf("scan neighbourhood: %w", err)
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// LocationExists reports whether the location id is known (covers both cities
+// and neighbourhoods in the unified table).
+func (r *PostgresRepository) LocationExists(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM locations WHERE id=$1)`, id).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("location exists: %w", err)
+	}
+	return ok, nil
+}
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanListing(s scanner) (*model.Listing, error) {
+	var l model.Listing
+	var attrs []byte
+	var categoryName, locationName string
+	err := s.Scan(&l.ID, &l.SellerID, &l.Title, &l.Description, &l.PriceCents, &l.CategoryID,
+		&l.LocationID, &attrs, &l.ImageURLs, &l.Status, &l.CreatedAt, &l.UpdatedAt,
+		&categoryName, &locationName, &l.Lat, &l.Lon)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("scan listing: %w", err)
+	}
+	l.Category = categoryName
+	l.Location = locationName
+	if len(attrs) > 0 {
+		if err := json.Unmarshal(attrs, &l.Attributes); err != nil {
+			return nil, fmt.Errorf("unmarshal attributes: %w", err)
+		}
+	}
+	if l.Attributes == nil {
+		l.Attributes = map[string]string{}
+	}
+	return &l, nil
+}

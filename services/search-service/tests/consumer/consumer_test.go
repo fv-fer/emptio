@@ -1,0 +1,322 @@
+package consumer_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
+	sharedkafka "github.com/fv-fer/emptio/internal/pkg/kafka"
+	"github.com/fv-fer/emptio/services/search-service/internal/consumer"
+	"github.com/segmentio/kafka-go"
+)
+
+// mockReader queues messages; once exhausted it blocks until the context is
+// cancelled, so the Run loop exits deterministically instead of hot-looping.
+type mockReader struct {
+	messages []kafka.Message
+	idx      int
+}
+
+func (m *mockReader) ReadMessage(ctx context.Context) (kafka.Message, error) {
+	if m.idx >= len(m.messages) {
+		<-ctx.Done()
+		return kafka.Message{}, ctx.Err()
+	}
+	msg := m.messages[m.idx]
+	m.idx++
+	return msg, nil
+}
+
+func (m *mockReader) Close() error { return nil }
+
+// mockSearch records index calls made by the consumer.
+type mockSearch struct {
+	upserts     []map[string]any
+	deletes     []string
+	ensureCalls int
+	filterable  []string
+	sortable    []string
+	upsertErr   error
+	deleteErr   error
+	ensureErr   error
+}
+
+func (m *mockSearch) EnsureIndex(_ context.Context, _ string, filterable, sortable []string) error {
+	m.ensureCalls++
+	m.filterable = filterable
+	m.sortable = sortable
+	return m.ensureErr
+}
+
+func (m *mockSearch) Upsert(_ context.Context, _ string, docs []map[string]any) error {
+	if m.upsertErr != nil {
+		return m.upsertErr
+	}
+	m.upserts = append(m.upserts, docs...)
+	return nil
+}
+
+func (m *mockSearch) Delete(_ context.Context, _ string, ids []string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
+	m.deletes = append(m.deletes, ids...)
+	return nil
+}
+
+// mockWriter records DLQ messages.
+type mockWriter struct {
+	messages []kafka.Message
+}
+
+func (m *mockWriter) WriteMessages(_ context.Context, msgs ...kafka.Message) error {
+	m.messages = append(m.messages, msgs...)
+	return nil
+}
+
+func (m *mockWriter) Close() error { return nil }
+
+func newConsumer(mr *mockReader, ms *mockSearch, mw *mockWriter) *consumer.Consumer {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return &consumer.Consumer{
+		ConsumerBase: sharedkafka.NewConsumerBase(logger, mw, 1, consumer.ConsumerGroup, "search-service"),
+		Reader:       mr,
+		Search:       ms,
+		Index:        consumer.IndexName,
+	}
+}
+
+// listingEvent builds a valid ListingEvent payload (lat/lon nil to also
+// exercise the null union branches).
+func listingEvent(evtType, status string) map[string]interface{} {
+	return map[string]interface{}{
+		"type": evtType, "id": "lst-1", "seller_id": "user-1", "title": "Road bike",
+		"description": "Lightweight", "price_cents": int64(150000), "category_id": "cat-vehicles",
+		"location_id": "loc-vienna", "lat": nil, "lon": nil,
+		"attributes": "{}", "status": status, "created_at": int64(1700000000),
+		"updated_at": int64(1700000000),
+	}
+}
+
+// wrappedMessage serializes data to Confluent-wrapped Avro (schema ID 1).
+func wrappedMessage(t *testing.T, data map[string]interface{}) kafka.Message {
+	t.Helper()
+	value, err := sharedavro.EncodeKafka(sharedavro.ListingEventSchema(), data, 1)
+	if err != nil {
+		t.Fatalf("encode event: %v", err)
+	}
+	return kafka.Message{Topic: "listings.created", Value: value}
+}
+
+// runConsumer starts the Run loop and cancels it during cleanup, failing the
+// test if the loop does not stop promptly.
+func runConsumer(t *testing.T, c *consumer.Consumer) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Run returned error: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("consumer did not stop after cancel")
+		}
+	})
+}
+
+func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("condition not met within %s", timeout)
+}
+
+func TestRunCreatedUpsertsDocument(t *testing.T) {
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("created", "active"))}}
+	ms := &mockSearch{}
+	c := newConsumer(mr, ms, &mockWriter{})
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	doc := ms.upserts[0]
+	if doc["id"] != "lst-1" || doc["title"] != "Road bike" || doc["description"] != "Lightweight" {
+		t.Fatalf("unexpected doc: %v", doc)
+	}
+	if doc["price_cents"] != int64(150000) || doc["category_id"] != "cat-vehicles" || doc["location_id"] != "loc-vienna" {
+		t.Fatalf("unexpected doc: %v", doc)
+	}
+	if doc["status"] != "active" || doc["created_at"] != int64(1700000000) {
+		t.Fatalf("unexpected doc: %v", doc)
+	}
+	// lat/lon were nil in the event: no plain lat/lon fields and no _geo
+	// object (Meilisearch geo filters match on _geo only).
+	if _, ok := doc["lat"]; ok {
+		t.Fatalf("nil lat should be omitted, got %v", doc["lat"])
+	}
+	if _, ok := doc["_geo"]; ok {
+		t.Fatalf("nil lat/lon should not attach _geo, got %v", doc["_geo"])
+	}
+	if len(ms.deletes) != 0 {
+		t.Fatalf("unexpected deletes: %v", ms.deletes)
+	}
+}
+
+// TestRunCreatedWithGeoAttachesGeoObject verifies lat/lon present in the
+// event become a Meilisearch _geo object (required for _geoRadius filters).
+func TestRunCreatedWithGeoAttachesGeoObject(t *testing.T) {
+	data := listingEvent("created", "active")
+	data["lat"] = 45.55
+	data["lon"] = 18.69
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, data)}}
+	ms := &mockSearch{}
+	c := newConsumer(mr, ms, &mockWriter{})
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	doc := ms.upserts[0]
+	geo, ok := doc["_geo"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected _geo object, got %v", doc["_geo"])
+	}
+	if geo["lat"] != 45.55 || geo["lng"] != 18.69 {
+		t.Fatalf("unexpected _geo: %v", geo)
+	}
+}
+
+func TestRunUpdatedUpsertsDocument(t *testing.T) {
+	data := listingEvent("updated", "active")
+	data["title"] = "Mountain bike"
+	data["price_cents"] = int64(99900)
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, data)}}
+	ms := &mockSearch{}
+	c := newConsumer(mr, ms, &mockWriter{})
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	doc := ms.upserts[0]
+	if doc["id"] != "lst-1" || doc["title"] != "Mountain bike" || doc["price_cents"] != int64(99900) {
+		t.Fatalf("unexpected doc: %v", doc)
+	}
+	if len(ms.deletes) != 0 {
+		t.Fatalf("unexpected deletes: %v", ms.deletes)
+	}
+}
+
+func TestRunStatusChangedArchivedDeletes(t *testing.T) {
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("status_changed", "archived"))}}
+	ms := &mockSearch{}
+	c := newConsumer(mr, ms, &mockWriter{})
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.deletes) == 1 })
+	if ms.deletes[0] != "lst-1" {
+		t.Fatalf("deleted ids = %v, want [lst-1]", ms.deletes)
+	}
+	if len(ms.upserts) != 0 {
+		t.Fatalf("unexpected upserts: %v", ms.upserts)
+	}
+}
+
+func TestRunStatusChangedSoldIgnored(t *testing.T) {
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("status_changed", "sold"))}}
+	ms := &mockSearch{}
+	c := newConsumer(mr, ms, &mockWriter{})
+	runConsumer(t, c)
+
+	// Give the loop a moment to process the message, then assert no calls.
+	time.Sleep(50 * time.Millisecond)
+	if len(ms.upserts) != 0 || len(ms.deletes) != 0 {
+		t.Fatalf("status_changed=sold must not touch the index: upserts=%v deletes=%v", ms.upserts, ms.deletes)
+	}
+}
+
+func TestRunDecodeErrorWritesDLQ(t *testing.T) {
+	mr := &mockReader{messages: []kafka.Message{{Topic: "listings.created", Value: []byte("not confluent")}}}
+	ms := &mockSearch{}
+	mw := &mockWriter{}
+	c := newConsumer(mr, ms, mw)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(mw.messages) == 1 })
+	dlq := mw.messages[0]
+	if string(dlq.Value[5:]) != "not confluent" {
+		t.Fatalf("dlq payload = %x, want original value re-wrapped", dlq.Value)
+	}
+	if dlq.Value[0] != 0x00 {
+		t.Fatalf("dlq payload missing confluent magic byte: %x", dlq.Value)
+	}
+	if len(ms.upserts) != 0 {
+		t.Fatalf("unexpected upserts: %v", ms.upserts)
+	}
+}
+
+func TestRunProcessErrorWritesDLQ(t *testing.T) {
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("created", "active"))}}
+	ms := &mockSearch{upsertErr: errors.New("meili down")}
+	mw := &mockWriter{}
+	c := newConsumer(mr, ms, mw)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(mw.messages) == 1 })
+	if len(ms.upserts) != 0 {
+		t.Fatalf("failed upsert must not be recorded as success: %v", ms.upserts)
+	}
+}
+
+func TestEnsureIndexConfiguresAttributes(t *testing.T) {
+	ms := &mockSearch{}
+	c := newConsumer(&mockReader{}, ms, &mockWriter{})
+	if err := c.EnsureIndex(context.Background()); err != nil {
+		t.Fatalf("EnsureIndex: %v", err)
+	}
+	if ms.ensureCalls != 1 {
+		t.Fatalf("ensureCalls = %d, want 1", ms.ensureCalls)
+	}
+	wantFilterable := []string{"location_id", "category_id", "price_cents", "status", "_geo"}
+	if len(ms.filterable) != len(wantFilterable) {
+		t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
+	}
+	for i := range wantFilterable {
+		if ms.filterable[i] != wantFilterable[i] {
+			t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
+		}
+	}
+	wantSortable := []string{"price_cents", "created_at"}
+	if len(ms.sortable) != len(wantSortable) {
+		t.Fatalf("sortable = %v, want %v", ms.sortable, wantSortable)
+	}
+	for i := range wantSortable {
+		if ms.sortable[i] != wantSortable[i] {
+			t.Fatalf("sortable = %v, want %v", ms.sortable, wantSortable)
+		}
+	}
+}
+
+func TestEnsureIndexErrorPropagates(t *testing.T) {
+	ms := &mockSearch{ensureErr: errors.New("meili down")}
+	c := newConsumer(&mockReader{}, ms, &mockWriter{})
+	if err := c.EnsureIndex(context.Background()); err == nil {
+		t.Fatal("expected EnsureIndex error, got nil")
+	}
+}
+
+func TestCloseClosesReader(t *testing.T) {
+	mr := &mockReader{}
+	c := newConsumer(mr, &mockSearch{}, &mockWriter{})
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

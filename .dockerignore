@@ -1,0 +1,6 @@
+# build context is the repo root; exclude heavy/generated dirs
+.git
+docs
+graphify-out
+*.log
+.env

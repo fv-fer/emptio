@@ -1,0 +1,68 @@
+// Package router registers the api-gateway reverse-proxy routes.
+package router
+
+import (
+	"log"
+	"log/slog"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
+	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
+	sharedmiddleware "github.com/fv-fer/emptio/internal/pkg/middleware"
+)
+
+// RegisterRoutes wires the gateway routes onto mux. Full-path forwarding with
+// no rewrite: upstream services register their own /api/v1/... paths.
+//
+//	Listings reads are public (browse without login); writes are JWT-protected.
+func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger) {
+	rl := sharedmiddleware.NewRateLimiter(100, 10)
+	authMw := sharedauth.AuthMiddleware(cfg.JWTSecret)
+
+	// Public auth routes (login/register): rate-limited only, no JWT.
+	mux.Handle("/api/v1/auth/", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.AuthServiceURL))))
+
+	// Public listing reads. Each pattern gets its own proxy instance (the
+	// same-handler-value dual registration can silently drop one pattern).
+	mux.Handle("GET /api/v1/listings", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/listings/{id}", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+
+	// Protected listing writes (JWT + rate-limited).
+	mux.Handle("POST /api/v1/listings", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("PATCH /api/v1/listings/{id}", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("PATCH /api/v1/listings/{id}/status", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL)))))
+
+	// Search is public (browse without login); media uploads are JWT-protected.
+	mux.Handle("GET /api/v1/search", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.SearchServiceURL))))
+	mux.Handle("POST /api/v1/media", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MediaServiceURL)))))
+	mux.Handle("GET /api/v1/media/{id}", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MediaServiceURL)))))
+
+	// Public taxonomy (categories tree + location hierarchy).
+	mux.Handle("GET /api/v1/categories", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/locations", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/locations/{id}/children", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+}
+
+// parseURL parses a proxy target URL, exiting on error: a malformed target
+// is a fatal configuration error that can never succeed at runtime.
+func parseURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		log.Fatalf("api-gateway: invalid proxy target %q: %v", raw, err)
+	}
+	return u
+}

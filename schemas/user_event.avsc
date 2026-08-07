@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "UserEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "type", "type": {"type": "enum", "name": "UserEventType", "symbols": ["created", "updated"]}},
+    {"name": "id", "type": "string"},
+    {"name": "email", "type": "string"},
+    {"name": "name", "type": "string"},
+    {"name": "created_at", "type": "long"}
+  ]
+}

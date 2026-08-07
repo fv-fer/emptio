@@ -1,0 +1,21 @@
+{
+  "type": "record",
+  "name": "ListingEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "type", "type": {"type": "enum", "name": "ListingEventType", "symbols": ["created", "updated", "status_changed"]}},
+    {"name": "id", "type": "string"},
+    {"name": "seller_id", "type": "string"},
+    {"name": "title", "type": "string"},
+    {"name": "description", "type": "string", "default": ""},
+    {"name": "price_cents", "type": "long"},
+    {"name": "category_id", "type": "string"},
+    {"name": "location_id", "type": "string"},
+    {"name": "lat", "type": ["null", "double"], "default": null},
+    {"name": "lon", "type": ["null", "double"], "default": null},
+    {"name": "attributes", "type": "string", "default": "{}"},
+    {"name": "status", "type": {"type": "enum", "name": "ListingStatus", "symbols": ["active", "sold", "archived"]}},
+    {"name": "created_at", "type": "long"},
+    {"name": "updated_at", "type": "long"}
+  ]
+}

@@ -1,0 +1,73 @@
+package model
+
+import "time"
+
+const (
+	StatusActive   = "active"
+	StatusSold     = "sold"
+	StatusArchived = "archived"
+
+	LocationTypeCity         = "city"
+	LocationTypeNeighbourhood = "neighbourhood"
+)
+
+// Listing carries normalized taxonomy IDs (category_id/location_id) plus
+// display-only fields resolved by the repository JOINs: Category/Location are
+// the lookup names, Lat/Lon come from the location row (a neighbourhood row
+// when the listing points at one, else the city row).
+type Listing struct {
+	ID          string            `json:"id"`
+	SellerID    string            `json:"seller_id"`
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	PriceCents  int64             `json:"price_cents"`
+	CategoryID  string            `json:"category_id"`
+	LocationID  string            `json:"location_id"`
+	Category    string            `json:"category_name"`
+	Location    string            `json:"location_name"`
+	Lat         *float64          `json:"lat"`
+	Lon         *float64          `json:"lon"`
+	Attributes  map[string]string `json:"attributes"`
+	ImageURLs   []string          `json:"image_urls"`
+	Status      string            `json:"status"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+}
+
+// ListingEvent mirrors the listing_event.avsc record: taxonomy IDs plus
+// lat/lon resolved from the locations table at publish time.
+type ListingEvent struct {
+	Type        string            `json:"type"`
+	ID          string            `json:"id"`
+	SellerID    string            `json:"seller_id"`
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	PriceCents  int64             `json:"price_cents"`
+	CategoryID  string            `json:"category_id"`
+	LocationID  string            `json:"location_id"`
+	Lat         *float64          `json:"lat"`
+	Lon         *float64          `json:"lon"`
+	Attributes  map[string]string `json:"attributes"`
+	Status      string            `json:"status"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+}
+
+// Category is a taxonomy entry; ParentID links into the same table (hierarchy).
+type Category struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	ParentID *string `json:"parent_id"`
+}
+
+// Location is a single row of the unified locations table: type is "city" or
+// "neighbourhood"; a neighbourhood's ParentID points at its city. Both carry
+// their own lat/lon (small cities simply have no neighbourhood rows).
+type Location struct {
+	ID       string   `json:"id"`
+	Type     string   `json:"type"`
+	Name     string   `json:"name"`
+	ParentID *string  `json:"parent_id"`
+	Lat      *float64 `json:"lat"`
+	Lon      *float64 `json:"lon"`
+}

@@ -1,0 +1,236 @@
+package publisher_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
+	"github.com/fv-fer/emptio/services/listings/internal/model"
+	"github.com/fv-fer/emptio/services/listings/internal/publisher"
+	"github.com/segmentio/kafka-go"
+)
+
+type fakeWriter struct {
+	messages   []kafka.Message
+	writeErr   error
+	closeCount int
+}
+
+func (f *fakeWriter) WriteMessages(_ context.Context, msgs ...kafka.Message) error {
+	if f.writeErr != nil {
+		return f.writeErr
+	}
+	f.messages = append(f.messages, msgs...)
+	return nil
+}
+
+func (f *fakeWriter) Close() error {
+	f.closeCount++
+	return nil
+}
+
+func newPublisher(t *testing.T, w *fakeWriter) *publisher.Publisher {
+	t.Helper()
+	p := publisher.NewWithWriter(w)
+	t.Cleanup(func() { _ = p.Close() })
+	return p
+}
+
+func testEvent() model.ListingEvent {
+	now := time.Now().UTC()
+	lat, lon := 48.2082, 16.3738
+	return model.ListingEvent{
+		Type:        "created",
+		ID:          "lst-1",
+		SellerID:    "user-1",
+		Title:       "Road bike",
+		Description: "Lightweight",
+		CategoryID:  "vehicles",
+		LocationID:  "centar",
+		PriceCents:  150000,
+		Lat:         &lat,
+		Lon:         &lon,
+		Attributes:  map[string]string{"brand": "cannondale"},
+		Status:      model.StatusActive,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+}
+
+func TestPublishCreatedWritesToCreatedTopic(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+	evt := testEvent()
+
+	if err := p.PublishCreated(context.Background(), evt); err != nil {
+		t.Fatalf("PublishCreated: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(w.messages))
+	}
+	msg := w.messages[0]
+	if msg.Topic != "listings.created" {
+		t.Fatalf("topic = %q, want listings.created", msg.Topic)
+	}
+	wantKey := sharedavro.EncodeStringKey(evt.ID, 2)
+	if string(msg.Key) != string(wantKey) {
+		t.Fatalf("key = %x, want %x", msg.Key, wantKey)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), msg.Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if got := sharedavro.GetString(raw, "type"); got != "created" {
+		t.Fatalf("type = %q, want created", got)
+	}
+	if got := sharedavro.GetString(raw, "id"); got != "lst-1" {
+		t.Fatalf("id = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "seller_id"); got != "user-1" {
+		t.Fatalf("seller_id = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "title"); got != "Road bike" {
+		t.Fatalf("title = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "description"); got != "Lightweight" {
+		t.Fatalf("description = %q", got)
+	}
+	if got := sharedavro.GetInt64(raw, "price_cents"); got != 150000 {
+		t.Fatalf("price_cents = %d", got)
+	}
+	if got := sharedavro.GetString(raw, "category_id"); got != "vehicles" {
+		t.Fatalf("category_id = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "location_id"); got != "centar" {
+		t.Fatalf("location_id = %q", got)
+	}
+	if got := sharedavro.GetFloat64(raw, "lat"); got != 48.2082 {
+		t.Fatalf("lat = %v", got)
+	}
+	if got := sharedavro.GetFloat64(raw, "lon"); got != 16.3738 {
+		t.Fatalf("lon = %v", got)
+	}
+	if got := sharedavro.GetString(raw, "attributes"); got != `{"brand":"cannondale"}` {
+		t.Fatalf("attributes = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "status"); got != "active" {
+		t.Fatalf("status = %q", got)
+	}
+	if got := sharedavro.GetInt64(raw, "created_at"); got != evt.CreatedAt.Unix() {
+		t.Fatalf("created_at = %d, want %d", got, evt.CreatedAt.Unix())
+	}
+	if got := sharedavro.GetInt64(raw, "updated_at"); got != evt.UpdatedAt.Unix() {
+		t.Fatalf("updated_at = %d, want %d", got, evt.UpdatedAt.Unix())
+	}
+}
+
+func TestPublishUpdatedWritesToUpdatedTopic(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+	evt := testEvent()
+	evt.Type = "updated"
+
+	if err := p.PublishUpdated(context.Background(), evt); err != nil {
+		t.Fatalf("PublishUpdated: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(w.messages))
+	}
+	msg := w.messages[0]
+	if msg.Topic != "listings.updated" {
+		t.Fatalf("topic = %q, want listings.updated", msg.Topic)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), msg.Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if got := sharedavro.GetString(raw, "type"); got != "updated" {
+		t.Fatalf("type = %q, want updated", got)
+	}
+	if got := sharedavro.GetString(raw, "id"); got != "lst-1" {
+		t.Fatalf("id = %q", got)
+	}
+}
+
+func TestPublishStatusChangedWritesToStatusChangedTopic(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+	evt := testEvent()
+	evt.Type = "status_changed"
+	evt.Status = model.StatusSold
+
+	if err := p.PublishStatusChanged(context.Background(), evt); err != nil {
+		t.Fatalf("PublishStatusChanged: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(w.messages))
+	}
+	msg := w.messages[0]
+	if msg.Topic != "listings.status_changed" {
+		t.Fatalf("topic = %q, want listings.status_changed", msg.Topic)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), msg.Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if got := sharedavro.GetString(raw, "type"); got != "status_changed" {
+		t.Fatalf("type = %q, want status_changed", got)
+	}
+	if got := sharedavro.GetString(raw, "status"); got != "sold" {
+		t.Fatalf("status = %q", got)
+	}
+}
+
+func TestPublishNilLatLonAndAttributes(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+	evt := testEvent()
+	evt.Lat = nil
+	evt.Lon = nil
+	evt.Attributes = nil
+
+	if err := p.PublishCreated(context.Background(), evt); err != nil {
+		t.Fatalf("PublishCreated: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(w.messages))
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), w.messages[0].Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if v := raw["lat"]; v != nil {
+		t.Fatalf("lat = %v, want nil", v)
+	}
+	if v := raw["lon"]; v != nil {
+		t.Fatalf("lon = %v, want nil", v)
+	}
+	if got := sharedavro.GetString(raw, "attributes"); got != "{}" {
+		t.Fatalf("attributes = %q, want {}", got)
+	}
+}
+
+func TestPublishWriteErrorPropagates(t *testing.T) {
+	w := &fakeWriter{writeErr: errors.New("kafka down")}
+	p := newPublisher(t, w)
+	evt := testEvent()
+	if err := p.PublishCreated(context.Background(), evt); err == nil {
+		t.Fatal("expected write error, got nil")
+	}
+	if len(w.messages) != 0 {
+		t.Fatalf("expected no recorded messages, got %d", len(w.messages))
+	}
+}
+
+func TestCloseClosesAllWriters(t *testing.T) {
+	w := &fakeWriter{}
+	p := publisher.NewWithWriter(w)
+	if err := p.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if w.closeCount != 3 {
+		t.Fatalf("closeCount = %d, want 3 (one per topic)", w.closeCount)
+	}
+}

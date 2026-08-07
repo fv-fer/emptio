@@ -1,0 +1,64 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/fv-fer/emptio/internal/pkg/dbutil"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type PostgresRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresRepository(ctx context.Context, dsn string) (*PostgresRepository, error) {
+	pool, err := dbutil.NewPool(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("new repository: %w", err)
+	}
+	repo := &PostgresRepository{pool: pool}
+	if err := repo.initSchema(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return repo, nil
+}
+
+func (r *PostgresRepository) Close() { r.pool.Close() }
+
+// initSchema creates the taxonomy lookup tables (categories + unified
+// locations) and the listings table (ID-referenced taxonomy, no lat/lon).
+func (r *PostgresRepository) initSchema(ctx context.Context) error {
+	queries := []string{
+		`CREATE TABLE IF NOT EXISTS categories (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			parent_id TEXT REFERENCES categories(id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS locations (
+			id TEXT PRIMARY KEY,
+			type TEXT NOT NULL CHECK (type IN ('city', 'neighbourhood')),
+			name TEXT NOT NULL,
+			parent_id TEXT REFERENCES locations(id),
+			lat DOUBLE PRECISION NOT NULL,
+			lon DOUBLE PRECISION NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS listings (
+			id TEXT PRIMARY KEY,
+			seller_id TEXT NOT NULL,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			price_cents BIGINT NOT NULL,
+			category_id TEXT NOT NULL,
+			location_id TEXT NOT NULL,
+			attributes JSONB NOT NULL DEFAULT '{}',
+			image_urls TEXT[] NOT NULL DEFAULT '{}',
+			status TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL,
+			updated_at TIMESTAMPTZ NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_location_category_status ON listings(location_id, category_id, status)`,
+	}
+	return dbutil.InitSchema(ctx, r.pool, queries)
+}

@@ -1,0 +1,515 @@
+package handler_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
+	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
+	"github.com/fv-fer/emptio/services/listings/internal/handler"
+	"github.com/fv-fer/emptio/services/listings/internal/model"
+)
+
+// validImages mirrors the real service's image_urls validation so handler
+// tests can exercise the 400 path end-to-end.
+func validImages(imageURLs []string) bool {
+	for _, u := range imageURLs {
+		parsed, err := url.Parse(u)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return false
+		}
+	}
+	return true
+}
+
+type mockService struct {
+	listing         *model.Listing
+	listings        []model.Listing
+	categories      []model.Category
+	cities          []model.Location
+	neighbourhoods  []model.Location
+	err             error
+	gotUserID       string
+	gotID           string
+	gotLocationID   string
+	gotCategoryID   string
+	gotStatus       string
+	gotTitle        string
+	gotPrice        int64
+	gotAttrs        map[string]string
+	gotImages       []string
+}
+
+func (m *mockService) Create(_ context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	if !validImages(imageURLs) {
+		return nil, sharederrors.ErrInvalidInput("image_urls must be valid http(s) URLs")
+	}
+	m.gotUserID = sellerID
+	m.gotTitle = title
+	m.gotPrice = priceCents
+	m.gotLocationID = locationID
+	m.gotCategoryID = categoryID
+	m.gotAttrs = attributes
+	m.gotImages = imageURLs
+	if m.listing == nil {
+		m.listing = &model.Listing{ID: "lst-1", SellerID: sellerID, Status: model.StatusActive}
+	}
+	return m.listing, nil
+}
+
+func (m *mockService) Get(_ context.Context, id string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotID = id
+	return m.listing, nil
+}
+
+func (m *mockService) List(_ context.Context, locationID, categoryID string) ([]model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotLocationID = locationID
+	m.gotCategoryID = categoryID
+	return m.listings, nil
+}
+
+func (m *mockService) Update(_ context.Context, userID, id, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	if !validImages(imageURLs) {
+		return nil, sharederrors.ErrInvalidInput("image_urls must be valid http(s) URLs")
+	}
+	m.gotUserID = userID
+	m.gotID = id
+	m.gotLocationID = locationID
+	m.gotCategoryID = categoryID
+	m.gotImages = imageURLs
+	return m.listing, nil
+}
+
+func (m *mockService) SetStatus(_ context.Context, userID, id, status string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID = userID
+	m.gotID = id
+	m.gotStatus = status
+	return m.listing, nil
+}
+
+func (m *mockService) ListCategories(_ context.Context) ([]model.Category, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.categories, nil
+}
+
+func (m *mockService) ListCities(_ context.Context) ([]model.Location, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.cities, nil
+}
+
+func (m *mockService) ListNeighbourhoods(_ context.Context, parentID string) ([]model.Location, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotID = parentID
+	return m.neighbourhoods, nil
+}
+
+func newMux(h *handler.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	protected := sharedauth.AuthMiddleware("test-secret")
+	mux.Handle("GET /api/v1/listings", http.HandlerFunc(h.List))
+	mux.Handle("GET /api/v1/listings/{id}", http.HandlerFunc(h.Get))
+	mux.Handle("POST /api/v1/listings", protected(http.HandlerFunc(h.Create)))
+	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
+	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
+	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
+	mux.Handle("GET /api/v1/locations", http.HandlerFunc(h.ListCities))
+	mux.Handle("GET /api/v1/locations/{id}/children", http.HandlerFunc(h.ListNeighbourhoods))
+	return mux
+}
+
+// doJSON runs method/path through the mux. userID == "" means no Authorization
+// header is sent. body == "" means no body.
+func doJSON(t *testing.T, mux *http.ServeMux, method, path, userID, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, r)
+	if userID != "" {
+		access, _, err := sharedauth.GenerateTokens("test-secret", userID)
+		if err != nil {
+			t.Fatalf("generate tokens: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+access)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func decodeError(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
+	t.Helper()
+	var out map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode error body %q: %v", rec.Body.String(), err)
+	}
+	return out
+}
+
+func TestCreateListing(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","description":"Lightweight","price_cents":150000,"category_id":"vehicles","location_id":"gornji-grad","attributes":{"brand":"cannondale"}}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("content type = %q, want application/json", ct)
+	}
+	if svc.gotUserID != "user-1" {
+		t.Fatalf("seller id = %q, want user-1", svc.gotUserID)
+	}
+	if svc.gotTitle != "Road bike" || svc.gotPrice != 150000 || svc.gotCategoryID != "vehicles" || svc.gotLocationID != "gornji-grad" {
+		t.Fatalf("decoded args: title=%q price=%d category_id=%q location_id=%q", svc.gotTitle, svc.gotPrice, svc.gotCategoryID, svc.gotLocationID)
+	}
+	if svc.gotAttrs == nil || svc.gotAttrs["brand"] != "cannondale" {
+		t.Fatalf("attributes = %v", svc.gotAttrs)
+	}
+	var out model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if out.ID != "lst-1" || out.SellerID != "user-1" || out.Status != model.StatusActive {
+		t.Fatalf("unexpected listing: %+v", out)
+	}
+}
+
+func TestCreateWithoutUserContext(t *testing.T) {
+	h := handler.New(&mockService{})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/listings", strings.NewReader(`{"title":"x","price_cents":100,"category_id":"c","city_id":"v"}`))
+	rec := httptest.NewRecorder()
+	h.Create(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestCreateInvalidBody(t *testing.T) {
+	h := handler.New(&mockService{})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/listings", strings.NewReader(`{not json`))
+	req = sharedauth.WithUserID(req, "user-1")
+	rec := httptest.NewRecorder()
+	h.Create(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if out := decodeError(t, rec); out["code"] != "invalid_input" {
+		t.Fatalf("code = %q, want invalid_input", out["code"])
+	}
+}
+
+func TestGetListing(t *testing.T) {
+	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Title: "Road bike", Status: model.StatusActive}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/listings/lst-1", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotID != "lst-1" {
+		t.Fatalf("id = %q, want lst-1", svc.gotID)
+	}
+	var out model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if out.ID != "lst-1" || out.Title != "Road bike" {
+		t.Fatalf("unexpected listing: %+v", out)
+	}
+}
+
+func TestGetListingNotFound(t *testing.T) {
+	svc := &mockService{err: sharederrors.ErrNotFound}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/listings/nope", "", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if out := decodeError(t, rec); out["code"] != "not_found" {
+		t.Fatalf("code = %q, want not_found", out["code"])
+	}
+}
+
+func TestListListings(t *testing.T) {
+	svc := &mockService{listings: []model.Listing{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/listings?location_id=gornji-grad&category_id=vehicles", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if svc.gotLocationID != "gornji-grad" || svc.gotCategoryID != "vehicles" {
+		t.Fatalf("query params: location_id=%q category_id=%q", svc.gotLocationID, svc.gotCategoryID)
+	}
+	var out []model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out) != 2 {
+		t.Fatalf("got %d listings, want 2", len(out))
+	}
+}
+
+func TestUpdateListing(t *testing.T) {
+	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
+	h := handler.New(svc)
+	body := `{"title":"Mountain bike","description":"hardtail","price_cents":99900,"category_id":"bikes","location_id":"centar"}`
+	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", body)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotUserID != "user-1" || svc.gotID != "lst-1" {
+		t.Fatalf("user=%q id=%q", svc.gotUserID, svc.gotID)
+	}
+	if svc.gotCategoryID != "bikes" || svc.gotLocationID != "centar" {
+		t.Fatalf("category_id=%q location_id=%q", svc.gotCategoryID, svc.gotLocationID)
+	}
+	var out model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if out.ID != "lst-1" {
+		t.Fatalf("unexpected listing: %+v", out)
+	}
+}
+
+func TestSetStatus(t *testing.T) {
+	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusSold}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1/status", "user-1", `{"status":"sold"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotUserID != "user-1" || svc.gotID != "lst-1" || svc.gotStatus != "sold" {
+		t.Fatalf("user=%q id=%q status=%q", svc.gotUserID, svc.gotID, svc.gotStatus)
+	}
+	var out model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if out.Status != model.StatusSold {
+		t.Fatalf("unexpected listing: %+v", out)
+	}
+}
+
+func TestListCategories(t *testing.T) {
+	parent := "electronics"
+	svc := &mockService{categories: []model.Category{
+		{ID: "electronics", Name: "Electronics"},
+		{ID: "phones", Name: "Phones", ParentID: &parent},
+	}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/categories", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Categories []model.Category `json:"categories"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out.Categories) != 2 || out.Categories[0].ID != "electronics" {
+		t.Fatalf("unexpected categories: %+v", out.Categories)
+	}
+	if out.Categories[1].ParentID == nil || *out.Categories[1].ParentID != "electronics" {
+		t.Fatalf("unexpected categories: %+v", out.Categories)
+	}
+}
+
+func TestListCities(t *testing.T) {
+	lat, lon := 45.5549, 18.6955
+	svc := &mockService{cities: []model.Location{{ID: "osijek", Type: model.LocationTypeCity, Name: "Osijek", Lat: &lat, Lon: &lon}}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/locations", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Cities []model.Location `json:"cities"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out.Cities) != 1 || out.Cities[0].ID != "osijek" || out.Cities[0].Type != model.LocationTypeCity || out.Cities[0].Lat == nil || *out.Cities[0].Lat != 45.5549 {
+		t.Fatalf("unexpected cities: %+v", out.Cities)
+	}
+}
+
+func TestListNeighbourhoods(t *testing.T) {
+	lat, lon := 45.562, 18.684
+	parent := "osijek"
+	svc := &mockService{neighbourhoods: []model.Location{{ID: "gornji-grad", Type: model.LocationTypeNeighbourhood, Name: "Gornji grad", ParentID: &parent, Lat: &lat, Lon: &lon}}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/locations/osijek/children", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotID != "osijek" {
+		t.Fatalf("parent id = %q, want osijek", svc.gotID)
+	}
+	var out struct {
+		Neighbourhoods []model.Location `json:"neighbourhoods"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out.Neighbourhoods) != 1 || out.Neighbourhoods[0].ID != "gornji-grad" || out.Neighbourhoods[0].Type != model.LocationTypeNeighbourhood {
+		t.Fatalf("unexpected neighbourhoods: %+v", out.Neighbourhoods)
+	}
+}
+
+func TestListNeighbourhoodsUnknownCity(t *testing.T) {
+	svc := &mockService{err: sharederrors.ErrNotFound}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/locations/nope/children", "", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if out := decodeError(t, rec); out["code"] != "not_found" {
+		t.Fatalf("code = %q, want not_found", out["code"])
+	}
+}
+
+func TestProtectedRoutesRequireAuth(t *testing.T) {
+	mux := newMux(handler.New(&mockService{}))
+	rec := doJSON(t, mux, http.MethodPost, "/api/v1/listings", "", `{"title":"x","price_cents":100,"category_id":"c","location_id":"v"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestTaxonomyRoutesArePublic(t *testing.T) {
+	mux := newMux(handler.New(&mockService{}))
+	for _, path := range []string{"/api/v1/categories", "/api/v1/locations", "/api/v1/locations/osijek/children"} {
+		rec := doJSON(t, mux, http.MethodGet, path, "", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", path, rec.Code)
+		}
+	}
+}
+
+func TestMethodNotAllowed(t *testing.T) {
+	mux := newMux(handler.New(&mockService{}))
+	// POST on the {id} path: pattern exists but method not allowed → 405 from the mux
+	rec := doJSON(t, mux, http.MethodPost, "/api/v1/listings/lst-1", "user-1", `{}`)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+}
+
+func TestErrorMapping(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+		code string
+	}{
+		{"not found", sharederrors.ErrNotFound, http.StatusNotFound, "not_found"},
+		{"conflict", sharederrors.ErrConflict, http.StatusConflict, "conflict"},
+		{"invalid input", sharederrors.ErrInvalidInput("bad"), http.StatusBadRequest, "invalid_input"},
+		{"internal", errors.New("boom"), http.StatusInternalServerError, "internal"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := handler.New(&mockService{err: tc.err})
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/listings/x", nil)
+			rec := httptest.NewRecorder()
+			h.Get(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			}
+			if out := decodeError(t, rec); out["code"] != tc.code {
+				t.Fatalf("code = %q, want %q", out["code"], tc.code)
+			}
+		})
+	}
+}
+
+func TestCreateWithImageURLs(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"gornji-grad","image_urls":["https://example.com/a.jpg","https://example.com/b.jpg"]}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if len(svc.gotImages) != 2 || svc.gotImages[0] != "https://example.com/a.jpg" || svc.gotImages[1] != "https://example.com/b.jpg" {
+		t.Fatalf("image_urls = %v", svc.gotImages)
+	}
+	var out model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if out.ID != "lst-1" {
+		t.Fatalf("unexpected listing: %+v", out)
+	}
+}
+
+func TestCreateInvalidImageURLs(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"gornji-grad","image_urls":["not-a-url"]}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	if out := decodeError(t, rec); out["code"] != "invalid_input" {
+		t.Fatalf("code = %q, want invalid_input", out["code"])
+	}
+	if svc.gotImages != nil {
+		t.Fatalf("service should not receive invalid image_urls, got %v", svc.gotImages)
+	}
+}
+
+func TestUpdateWithImageURLs(t *testing.T) {
+	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
+	h := handler.New(svc)
+	body := `{"title":"Mountain bike","price_cents":99900,"category_id":"bikes","city_id":"zagreb","image_urls":["https://example.com/c.jpg"]}`
+	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", body)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if len(svc.gotImages) != 1 || svc.gotImages[0] != "https://example.com/c.jpg" {
+		t.Fatalf("image_urls = %v", svc.gotImages)
+	}
+}

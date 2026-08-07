@@ -1,0 +1,12 @@
+# env
+.env
+
+# generated avro schema copies (regenerate with `make gen-schemas`)
+internal/go/pkg/avro/schemas/*.avsc
+
+# binaries
+bin/
+*.exe
+
+# logs
+*.log

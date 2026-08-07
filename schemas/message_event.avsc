@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "MessageEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "type", "type": {"type": "enum", "name": "MessageEventType", "symbols": ["created"]}},
+    {"name": "id", "type": "string"},
+    {"name": "conversation_id", "type": "string"},
+    {"name": "sender_id", "type": "string"},
+    {"name": "text", "type": "string"},
+    {"name": "created_at", "type": "long"}
+  ]
+}
