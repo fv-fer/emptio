@@ -17,6 +17,7 @@ import (
 type Service interface {
 	Register(ctx context.Context, email, password, name string) (*model.User, model.Tokens, error)
 	Login(ctx context.Context, email, password string) (*model.User, model.Tokens, error)
+	OAuthLogin(ctx context.Context, provider, accessToken string) (*model.User, model.Tokens, error)
 	Refresh(ctx context.Context, refreshToken string) (model.Tokens, error)
 	GetUserByID(ctx context.Context, id string) (*model.User, error)
 }
@@ -81,6 +82,30 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSON(w, tokens)
+}
+
+// OAuth handles POST /api/v1/auth/oauth: exchange a provider access token for
+// a session. The provider verifies the token server-side; the service finds or
+// creates the linked user.
+func (h *Handler) OAuth(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Provider    string `json:"provider"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.Provider == "" {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "provider is required", http.StatusBadRequest)
+		return
+	}
+	user, tokens, err := h.svc.OAuthLogin(r.Context(), req.Provider, req.AccessToken)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string]any{"user": user, "tokens": tokens})
 }
 
 // Me handles GET /api/v1/auth/me (auth middleware injects the user ID).

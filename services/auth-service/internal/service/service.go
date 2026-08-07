@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
 	"github.com/fv-fer/emptio/services/auth-service/internal/model"
+	"github.com/fv-fer/emptio/services/auth-service/internal/oauth"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -21,6 +23,15 @@ type Repository interface {
 	CreateUser(ctx context.Context, u *model.User) error
 	GetUserByEmail(ctx context.Context, email string) (*model.User, error)
 	GetUserByID(ctx context.Context, id string) (*model.User, error)
+	GetUserByGoogleID(ctx context.Context, googleID string) (*model.User, error)
+	GetUserByFacebookID(ctx context.Context, facebookID string) (*model.User, error)
+	LinkProvider(ctx context.Context, email, provider, providerID string) error
+}
+
+// OAuthVerifier validates provider access tokens and returns the verified
+// identity. Implemented by internal/oauth for Google/Facebook; tests mock it.
+type OAuthVerifier interface {
+	Verify(ctx context.Context, provider, accessToken string) (oauth.Identity, error)
 }
 
 // Publisher emits auth-domain events to Kafka.
@@ -32,13 +43,14 @@ type Publisher interface {
 type Service struct {
 	repo      Repository
 	pub       Publisher
+	verifier  OAuthVerifier
 	logger    *slog.Logger
 	jwtSecret string
 }
 
 // New builds the service.
-func New(repo Repository, pub Publisher, logger *slog.Logger, jwtSecret string) *Service {
-	return &Service{repo: repo, pub: pub, logger: logger, jwtSecret: jwtSecret}
+func New(repo Repository, pub Publisher, verifier OAuthVerifier, logger *slog.Logger, jwtSecret string) *Service {
+	return &Service{repo: repo, pub: pub, verifier: verifier, logger: logger, jwtSecret: jwtSecret}
 }
 
 var errUnauthorized = &sharederrors.AppError{
@@ -100,6 +112,11 @@ func (s *Service) Login(ctx context.Context, email, password string) (*model.Use
 	if u == nil {
 		return nil, model.Tokens{}, errUnauthorized
 	}
+	if u.PasswordHash == "" {
+		// OAuth-only account (or provider-linked without a password): no
+		// password was ever set, so password login cannot succeed.
+		return nil, model.Tokens{}, errUnauthorized
+	}
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
 		return nil, model.Tokens{}, errUnauthorized
 	}
@@ -109,6 +126,95 @@ func (s *Service) Login(ctx context.Context, email, password string) (*model.Use
 		return nil, model.Tokens{}, err
 	}
 	return u, model.Tokens{AccessToken: access, RefreshToken: refresh}, nil
+}
+
+// OAuthLogin verifies a provider access token, finds the linked user (creating
+// one on first login), and issues a token pair.
+func (s *Service) OAuthLogin(ctx context.Context, provider, accessToken string) (*model.User, model.Tokens, error) {
+	if accessToken == "" {
+		return nil, model.Tokens{}, sharederrors.ErrInvalidInput("access_token is required")
+	}
+	ident, err := s.verifier.Verify(ctx, provider, accessToken)
+	if err != nil {
+		return nil, model.Tokens{}, errUnauthorized
+	}
+
+	// Find the account linked to this provider account.
+	var u *model.User
+	switch provider {
+	case "google":
+		u, err = s.repo.GetUserByGoogleID(ctx, ident.ProviderID)
+	case "facebook":
+		u, err = s.repo.GetUserByFacebookID(ctx, ident.ProviderID)
+	}
+	if err != nil {
+		return nil, model.Tokens{}, err
+	}
+	if u == nil {
+		u, err = s.createOAuthUser(ctx, ident)
+		if err != nil {
+			return nil, model.Tokens{}, err
+		}
+	}
+
+	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID)
+	if err != nil {
+		return nil, model.Tokens{}, err
+	}
+	return u, model.Tokens{AccessToken: access, RefreshToken: refresh}, nil
+}
+
+// createOAuthUser creates a user from a verified provider identity. If the
+// email already belongs to a password-registered account (or the other
+// provider), the provider ID is linked to that account instead of creating a
+// duplicate.
+func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*model.User, error) {
+	if ident.Email == "" {
+		return nil, sharederrors.ErrInvalidInput("provider account has no email")
+	}
+	u := &model.User{
+		ID:        idgen.NewID(),
+		Email:     ident.Email,
+		Name:      ident.Name,
+		CreatedAt: time.Now().UTC(),
+	}
+	if ident.Provider == "google" {
+		u.GoogleID = ident.ProviderID
+	} else {
+		u.FacebookID = ident.ProviderID
+	}
+	err := s.repo.CreateUser(ctx, u)
+	if errors.Is(err, sharederrors.ErrConflict) {
+		// Email already exists: link this provider to the existing account.
+		existing, getErr := s.repo.GetUserByEmail(ctx, ident.Email)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if existing == nil {
+			return nil, sharederrors.ErrConflict
+		}
+		if err := s.repo.LinkProvider(ctx, ident.Email, ident.Provider, ident.ProviderID); err != nil {
+			return nil, err
+		}
+		u = existing
+		if ident.Provider == "google" {
+			u.GoogleID = ident.ProviderID
+		} else {
+			u.FacebookID = ident.ProviderID
+		}
+		return u, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Publish-after-commit: a failed publish is logged, never fatal.
+	if err := s.pub.PublishCreated(ctx, model.UserEvent{
+		ID: u.ID, Email: u.Email, Name: u.Name, CreatedAt: u.CreatedAt,
+	}); err != nil {
+		s.logger.Error("publish user created", "user_id", u.ID, "error", err)
+	}
+	return u, nil
 }
 
 // Refresh validates the refresh token and rotates the token pair.

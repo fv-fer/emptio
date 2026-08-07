@@ -11,6 +11,7 @@ import (
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/services/auth-service/internal/model"
+	"github.com/fv-fer/emptio/services/auth-service/internal/oauth"
 	"github.com/fv-fer/emptio/services/auth-service/internal/service"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -20,10 +21,16 @@ const testJWTSecret = "test-secret"
 // --- mocks ---
 
 type mockRepo struct {
-	createErr   error
-	userByEmail *model.User
-	userByID    *model.User
-	createCount int
+	createErr     error
+	userByEmail   *model.User
+	userByID      *model.User
+	userByGoogle  *model.User
+	userByFb      *model.User
+	createCount   int
+	linkErr       error
+	linkEmail     string
+	linkProvider  string
+	linkProviderID string
 }
 
 func (m *mockRepo) CreateUser(_ context.Context, _ *model.User) error {
@@ -37,6 +44,40 @@ func (m *mockRepo) GetUserByEmail(_ context.Context, _ string) (*model.User, err
 
 func (m *mockRepo) GetUserByID(_ context.Context, _ string) (*model.User, error) {
 	return m.userByID, nil
+}
+
+func (m *mockRepo) GetUserByGoogleID(_ context.Context, _ string) (*model.User, error) {
+	return m.userByGoogle, nil
+}
+
+func (m *mockRepo) GetUserByFacebookID(_ context.Context, _ string) (*model.User, error) {
+	return m.userByFb, nil
+}
+
+func (m *mockRepo) LinkProvider(_ context.Context, email, provider, providerID string) error {
+	m.linkEmail = email
+	m.linkProvider = provider
+	m.linkProviderID = providerID
+	return m.linkErr
+}
+
+// mockVerifier returns a canned identity for the configured provider, or
+// oauth.ErrInvalidToken for empty tokens (simulating a provider rejection).
+type mockVerifier struct {
+	identity oauth.Identity
+	err      error
+}
+
+func (m *mockVerifier) Verify(_ context.Context, provider, accessToken string) (oauth.Identity, error) {
+	if accessToken == "" {
+		return oauth.Identity{}, oauth.ErrInvalidToken
+	}
+	if m.err != nil {
+		return oauth.Identity{}, m.err
+	}
+	ident := m.identity
+	ident.Provider = provider
+	return ident, nil
 }
 
 type mockPub struct {
@@ -53,7 +94,11 @@ func (m *mockPub) PublishCreated(_ context.Context, evt model.UserEvent) error {
 }
 
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
-	return service.New(repo, pub, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret)
+	return service.New(repo, pub, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret)
+}
+
+func newSvcWithVerifier(repo *mockRepo, pub *mockPub, verifier service.OAuthVerifier) *service.Service {
+	return service.New(repo, pub, verifier, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret)
 }
 
 func hashPassword(t *testing.T, pw string) string {
@@ -237,6 +282,187 @@ func TestLoginUnknownEmail(t *testing.T) {
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || string(appErr.Code) != "unauthorized" || appErr.HTTPStatus() != 401 {
 		t.Fatalf("expected unauthorized/401, got %v", err)
+	}
+	if user != nil || tokens != (model.Tokens{}) {
+		t.Errorf("expected nil user and empty tokens")
+	}
+}
+
+func TestLoginOAuthOnlyUserRejected(t *testing.T) {
+	// OAuth-only account has no password hash: password login must fail.
+	repo := &mockRepo{userByEmail: &model.User{
+		ID: "usr-1", Email: "alice@example.com", Name: "Alice",
+		GoogleID: "google-1", // no PasswordHash
+	}}
+	svc := newSvc(repo, &mockPub{})
+
+	user, tokens, err := svc.Login(context.Background(), "alice@example.com", "password123")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || string(appErr.Code) != "unauthorized" || appErr.HTTPStatus() != 401 {
+		t.Fatalf("expected unauthorized/401, got %v", err)
+	}
+	if user != nil || tokens != (model.Tokens{}) {
+		t.Errorf("expected nil user and empty tokens")
+	}
+}
+
+// --- oauth ---
+
+func TestOAuthLoginCreatesNewUser(t *testing.T) {
+	repo := &mockRepo{} // no existing provider/user rows
+	pub := &mockPub{}
+	verifier := &mockVerifier{identity: oauth.Identity{
+		ProviderID: "google-sub-1", Email: "alice@gmail.com", Name: "Alice",
+	}}
+	svc := newSvcWithVerifier(repo, pub, verifier)
+
+	user, tokens, err := svc.OAuthLogin(context.Background(), "google", "tok-1")
+	if err != nil {
+		t.Fatalf("oauth login: %v", err)
+	}
+	if user == nil {
+		t.Fatal("expected user")
+	}
+	if user.GoogleID != "google-sub-1" || user.Email != "alice@gmail.com" || user.Name != "Alice" {
+		t.Errorf("unexpected user: %+v", user)
+	}
+	if user.PasswordHash != "" {
+		t.Error("oauth user must have no password hash")
+	}
+	if tokens.AccessToken == "" || tokens.RefreshToken == "" {
+		t.Errorf("tokens must be non-empty: %+v", tokens)
+	}
+	if repo.createCount != 1 {
+		t.Errorf("CreateUser called %d times, want 1", repo.createCount)
+	}
+	if len(pub.published) != 1 {
+		t.Fatalf("expected 1 published event, got %d", len(pub.published))
+	}
+	if pub.published[0].Email != "alice@gmail.com" {
+		t.Errorf("published event email = %q", pub.published[0].Email)
+	}
+}
+
+func TestOAuthLoginExistingUser(t *testing.T) {
+	repo := &mockRepo{userByGoogle: &model.User{
+		ID: "usr-1", Email: "alice@gmail.com", Name: "Alice", GoogleID: "google-sub-1",
+	}}
+	pub := &mockPub{}
+	verifier := &mockVerifier{identity: oauth.Identity{ProviderID: "google-sub-1", Email: "alice@gmail.com", Name: "Alice"}}
+	svc := newSvcWithVerifier(repo, pub, verifier)
+
+	user, _, err := svc.OAuthLogin(context.Background(), "google", "tok-1")
+	if err != nil {
+		t.Fatalf("oauth login: %v", err)
+	}
+	if user == nil || user.ID != "usr-1" {
+		t.Fatalf("expected existing user, got %+v", user)
+	}
+	if repo.createCount != 0 {
+		t.Errorf("CreateUser must not be called for existing user, called %d times", repo.createCount)
+	}
+	if len(pub.published) != 0 {
+		t.Errorf("no event must be published for existing user, got %d", len(pub.published))
+	}
+}
+
+func TestOAuthLoginInvalidToken(t *testing.T) {
+	repo := &mockRepo{}
+	// Provider rejects the (non-empty) token — e.g. expired or revoked.
+	verifier := &mockVerifier{err: oauth.ErrInvalidToken}
+	svc := newSvcWithVerifier(repo, &mockPub{}, verifier)
+
+	user, tokens, err := svc.OAuthLogin(context.Background(), "google", "expired-tok")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || string(appErr.Code) != "unauthorized" || appErr.HTTPStatus() != 401 {
+		t.Fatalf("expected unauthorized/401, got %v", err)
+	}
+	if user != nil || tokens != (model.Tokens{}) {
+		t.Errorf("expected nil user and empty tokens")
+	}
+	if repo.createCount != 0 {
+		t.Errorf("CreateUser must not be called on invalid token")
+	}
+}
+
+func TestOAuthLoginUnknownProvider(t *testing.T) {
+	verifier := &mockVerifier{err: oauth.ErrUnknownProvider}
+	svc := newSvcWithVerifier(&mockRepo{}, &mockPub{}, verifier)
+
+	user, tokens, err := svc.OAuthLogin(context.Background(), "twitter", "tok-1")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || string(appErr.Code) != "unauthorized" || appErr.HTTPStatus() != 401 {
+		t.Fatalf("expected unauthorized/401, got %v", err)
+	}
+	if user != nil || tokens != (model.Tokens{}) {
+		t.Errorf("expected nil user and empty tokens")
+	}
+}
+
+func TestOAuthLoginMissingAccessToken(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+
+	user, tokens, err := svc.OAuthLogin(context.Background(), "google", "")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || string(appErr.Code) != "invalid_input" {
+		t.Fatalf("expected invalid_input, got %v", err)
+	}
+	if user != nil || tokens != (model.Tokens{}) {
+		t.Errorf("expected nil user and empty tokens")
+	}
+}
+
+func TestOAuthLoginLinksToExistingEmailAccount(t *testing.T) {
+	// The email already belongs to a password-registered account: the provider
+	// ID must be linked to it, not a duplicate created.
+	repo := &mockRepo{
+		createErr:   sharederrors.ErrConflict,
+		userByEmail: &model.User{ID: "usr-1", Email: "alice@gmail.com", Name: "Alice", PasswordHash: "hash"},
+	}
+	pub := &mockPub{}
+	verifier := &mockVerifier{identity: oauth.Identity{ProviderID: "google-sub-1", Email: "alice@gmail.com", Name: "Alice"}}
+	svc := newSvcWithVerifier(repo, pub, verifier)
+
+	user, _, err := svc.OAuthLogin(context.Background(), "google", "tok-1")
+	if err != nil {
+		t.Fatalf("oauth login: %v", err)
+	}
+	if user == nil || user.ID != "usr-1" {
+		t.Fatalf("expected linked existing user, got %+v", user)
+	}
+	if repo.linkProvider != "google" || repo.linkProviderID != "google-sub-1" || repo.linkEmail != "alice@gmail.com" {
+		t.Errorf("link not called with expected args: %+v", repo)
+	}
+	if len(pub.published) != 0 {
+		t.Errorf("no event must be published when linking, got %d", len(pub.published))
+	}
+}
+
+func TestOAuthLoginConflictWithoutExistingEmail(t *testing.T) {
+	// Email conflict but no existing account: surface the conflict.
+	repo := &mockRepo{createErr: sharederrors.ErrConflict}
+	verifier := &mockVerifier{identity: oauth.Identity{ProviderID: "google-sub-1", Email: "alice@gmail.com", Name: "Alice"}}
+	svc := newSvcWithVerifier(repo, &mockPub{}, verifier)
+
+	user, tokens, err := svc.OAuthLogin(context.Background(), "google", "tok-1")
+	if !errors.Is(err, sharederrors.ErrConflict) {
+		t.Fatalf("expected ErrConflict, got %v", err)
+	}
+	if user != nil || tokens != (model.Tokens{}) {
+		t.Errorf("expected nil user and empty tokens")
+	}
+}
+
+func TestOAuthLoginNoProviderEmail(t *testing.T) {
+	// Facebook may not return an email: creation is rejected.
+	repo := &mockRepo{}
+	verifier := &mockVerifier{identity: oauth.Identity{ProviderID: "fb-1", Name: "Bob"}}
+	svc := newSvcWithVerifier(repo, &mockPub{}, verifier)
+
+	user, tokens, err := svc.OAuthLogin(context.Background(), "facebook", "tok-1")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || string(appErr.Code) != "invalid_input" {
+		t.Fatalf("expected invalid_input, got %v", err)
 	}
 	if user != nil || tokens != (model.Tokens{}) {
 		t.Errorf("expected nil user and empty tokens")

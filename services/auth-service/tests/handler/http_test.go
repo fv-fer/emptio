@@ -27,6 +27,12 @@ type mockService struct {
 	loginTokens model.Tokens
 	loginErr    error
 
+	oauthUser   *model.User
+	oauthTokens model.Tokens
+	oauthErr    error
+	gotProvider string
+	gotToken    string
+
 	refreshTokens model.Tokens
 	refreshErr    error
 
@@ -40,6 +46,12 @@ func (m *mockService) Register(_ context.Context, _, _, _ string) (*model.User, 
 
 func (m *mockService) Login(_ context.Context, _, _ string) (*model.User, model.Tokens, error) {
 	return m.loginUser, m.loginTokens, m.loginErr
+}
+
+func (m *mockService) OAuthLogin(_ context.Context, provider, accessToken string) (*model.User, model.Tokens, error) {
+	m.gotProvider = provider
+	m.gotToken = accessToken
+	return m.oauthUser, m.oauthTokens, m.oauthErr
 }
 
 func (m *mockService) Refresh(_ context.Context, _ string) (model.Tokens, error) {
@@ -60,6 +72,7 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/auth/register", h.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
+	mux.HandleFunc("POST /api/v1/auth/oauth", h.OAuth)
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.Refresh)
 	mux.Handle("GET /api/v1/auth/me", sharedauth.AuthMiddleware("test-secret")(http.HandlerFunc(h.Me)))
 	return mux
@@ -170,6 +183,75 @@ func TestLoginOK(t *testing.T) {
 func TestLoginUnauthorized(t *testing.T) {
 	h := handler.New(&mockService{loginErr: &sharederrors.AppError{Code: "unauthorized", Message: "invalid email or password", Status: http.StatusUnauthorized}})
 	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/login", `{"email":"alice@example.com","password":"wrong"}`)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if body["code"] != "unauthorized" {
+		t.Errorf("unexpected error body: %v", body)
+	}
+}
+
+// --- oauth ---
+
+func TestOAuthOK(t *testing.T) {
+	h := handler.New(&mockService{
+		oauthUser:   testUser(),
+		oauthTokens: model.Tokens{AccessToken: "access-1", RefreshToken: "refresh-1"},
+	})
+	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/oauth", `{"provider":"google","access_token":"tok-1"}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if _, ok := body["user"]; !ok {
+		t.Errorf("response missing user: %v", body)
+	}
+	if _, ok := body["tokens"]; !ok {
+		t.Errorf("response missing tokens: %v", body)
+	}
+}
+
+func TestOAuthPassesProviderAndToken(t *testing.T) {
+	svc := &mockService{oauthUser: testUser(), oauthTokens: model.Tokens{AccessToken: "a", RefreshToken: "r"}}
+	h := handler.New(svc)
+	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/oauth", `{"provider":"facebook","access_token":"tok-fb"}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotProvider != "facebook" || svc.gotToken != "tok-fb" {
+		t.Errorf("service got provider=%q token=%q", svc.gotProvider, svc.gotToken)
+	}
+}
+
+func TestOAuthBadBody(t *testing.T) {
+	h := handler.New(&mockService{})
+	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/oauth", `not-json`)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestOAuthMissingProvider(t *testing.T) {
+	h := handler.New(&mockService{})
+	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/oauth", `{"access_token":"tok-1"}`)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if body["code"] != "invalid_input" {
+		t.Errorf("unexpected error body: %v", body)
+	}
+}
+
+func TestOAuthUnauthorized(t *testing.T) {
+	h := handler.New(&mockService{oauthErr: &sharederrors.AppError{Code: "unauthorized", Message: "invalid oauth token", Status: http.StatusUnauthorized}})
+	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/oauth", `{"provider":"google","access_token":"bad"}`)
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401 (body %s)", w.Code, w.Body.String())

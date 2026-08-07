@@ -4,11 +4,15 @@ package model
 import "time"
 
 // User is a registered marketplace user. PasswordHash is never serialized.
+// GoogleID/FacebookID are set when the account was created or linked via an
+// OAuth provider; password_hash is NULL for OAuth-only accounts.
 type User struct {
 	ID           string    `json:"id"`
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"-"`
 	Name         string    `json:"name"`
+	GoogleID     string    `json:"-"`
+	FacebookID   string    `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
