@@ -15,6 +15,7 @@ import (
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
 	"github.com/fv-fer/emptio/services/media-service/internal/model"
+	"github.com/fv-fer/emptio/services/media-service/internal/processor"
 )
 
 const (
@@ -35,7 +36,7 @@ type Storage interface {
 }
 
 type Processor interface {
-	Process(ctx context.Context, srcPath, outDir string) (map[string]string, error)
+	Process(ctx context.Context, srcPath, outDir, contentType string) (map[string]string, error)
 }
 
 type Publisher interface {
@@ -79,14 +80,22 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 	if err := s.storage.EnsureBucket(ctx, bucketMedia); err != nil {
 		return nil, nil, err
 	}
-	orig, err := os.Open(srcPath)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open original: %w", err)
-	}
-	putErr := s.storage.Put(ctx, bucketMedia, origKey, orig, size, contentType)
-	orig.Close()
-	if putErr != nil {
-		return nil, nil, putErr
+	// The original is only consumed by the transcoder; after processing nothing
+	// reads it. Videos are NOT stored as originals — the 720p/30s mp4 is the
+	// only artifact kept, saving the raw upload's space. Images keep the
+	// original (cheap, and it's the source of truth for the webp variants).
+	if !processor.IsVideoContentType(contentType) {
+		orig, err := os.Open(srcPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open original: %w", err)
+		}
+		putErr := s.storage.Put(ctx, bucketMedia, origKey, orig, size, contentType)
+		orig.Close()
+		if putErr != nil {
+			return nil, nil, putErr
+		}
+	} else {
+		origKey = ""
 	}
 
 	media := &model.Media{
@@ -104,7 +113,7 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return nil, nil, fmt.Errorf("out dir: %w", err)
 	}
-	sizes, err := s.processor.Process(ctx, srcPath, outDir)
+	sizes, err := s.processor.Process(ctx, srcPath, outDir, contentType)
 	if err != nil {
 		_ = s.repo.SetStatus(ctx, id, model.StatusFailed)
 		return nil, nil, fmt.Errorf("process media: %w", err)
@@ -112,7 +121,8 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 
 	urls := make(map[string]string, len(sizes))
 	for name, path := range sizes {
-		key := "proc/" + id + "/" + name + ".webp"
+		ext := filepath.Ext(path)
+		key := "proc/" + id + "/" + name + ext
 		f, err := os.Open(path)
 		if err != nil {
 			_ = s.repo.SetStatus(ctx, id, model.StatusFailed)
@@ -124,7 +134,7 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 			_ = s.repo.SetStatus(ctx, id, model.StatusFailed)
 			return nil, nil, fmt.Errorf("stat %s: %w", name, err)
 		}
-		putErr := s.storage.Put(ctx, bucketMedia, key, f, st.Size(), "image/webp")
+		putErr := s.storage.Put(ctx, bucketMedia, key, f, st.Size(), contentTypeFor(ext))
 		f.Close()
 		if putErr != nil {
 			_ = s.repo.SetStatus(ctx, id, model.StatusFailed)
@@ -178,4 +188,18 @@ func (s *Service) writeTemp(path string, src io.Reader) (int64, error) {
 		return 0, fmt.Errorf("copy upload: %w", err)
 	}
 	return n, nil
+}
+
+// contentTypeFor maps a processed file extension to its MIME type for the
+// storage Put. Everything the processor emits is webp (images/poster) or mp4
+// (video); anything else falls back to application/octet-stream.
+func contentTypeFor(ext string) string {
+	switch ext {
+	case ".webp":
+		return "image/webp"
+	case ".mp4":
+		return "video/mp4"
+	default:
+		return "application/octet-stream"
+	}
 }

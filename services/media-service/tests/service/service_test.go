@@ -102,7 +102,7 @@ type mockProcessor struct {
 	err   error
 }
 
-func (m *mockProcessor) Process(_ context.Context, _ string, _ string) (map[string]string, error) {
+func (m *mockProcessor) Process(_ context.Context, _ string, _ string, _ string) (map[string]string, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -132,6 +132,25 @@ func newSizes(t *testing.T) map[string]string {
 		}
 		sizes[name] = p
 	}
+	return sizes
+}
+
+// newVideoSizes creates real output files for the mock processor (poster webp
+// + transcoded mp4) and returns the name→path map plus the temp dir.
+func newVideoSizes(t *testing.T) map[string]string {
+	t.Helper()
+	dir := t.TempDir()
+	sizes := make(map[string]string, 2)
+	poster := filepath.Join(dir, "thumb.webp")
+	if err := os.WriteFile(poster, []byte("webp-bytes"), 0o644); err != nil {
+		t.Fatalf("write poster: %v", err)
+	}
+	sizes["thumb"] = poster
+	mp4 := filepath.Join(dir, "video.mp4")
+	if err := os.WriteFile(mp4, []byte("mp4-bytes"), 0o644); err != nil {
+		t.Fatalf("write mp4: %v", err)
+	}
+	sizes["video"] = mp4
 	return sizes
 }
 
@@ -227,6 +246,52 @@ func TestProcessUploadSuccess(t *testing.T) {
 	}
 	if evt.ProcessedAt.IsZero() {
 		t.Fatal("event processed_at not set")
+	}
+}
+
+func TestProcessUploadVideo(t *testing.T) {
+	repo := &mockRepo{}
+	st := &mockStorage{presigned: map[string]string{
+		"proc/x/thumb.webp": "http://s3/thumb-url",
+		"proc/x/video.mp4":  "http://s3/video-url",
+	}}
+	proc := &mockProcessor{sizes: newVideoSizes(t)}
+	pub := &mockPub{}
+	svc := newSvc(repo, st, proc, pub)
+
+	src := strings.NewReader("fake-video-bytes")
+	media, urls, err := svc.ProcessUpload(context.Background(), "lst-1", src, 22, "video/mp4")
+	if err != nil {
+		t.Fatalf("process upload: %v", err)
+	}
+	if media.Status != model.StatusProcessed {
+		t.Fatalf("status = %q, want processed", media.Status)
+	}
+	if media.OrigKey != "" {
+		t.Fatalf("orig_key = %q, want empty for video (original not stored)", media.OrigKey)
+	}
+	if len(urls) != 2 {
+		t.Fatalf("urls = %v, want 2 (thumb + video)", urls)
+	}
+	if urls["thumb"] == "" || urls["video"] == "" {
+		t.Fatalf("urls missing thumb/video: %v", urls)
+	}
+	// Poster webp + mp4 only — the video original is never stored.
+	if len(st.putCalls) != 2 {
+		t.Fatalf("Put called %d times, want 2 (thumb.webp + video.mp4): %+v", len(st.putCalls), st.putCalls)
+	}
+	byKey := map[string]putCall{}
+	for _, c := range st.putCalls {
+		byKey[c.key] = c
+	}
+	if c, ok := byKey["proc/"+media.ID+"/thumb.webp"]; !ok || c.contentType != "image/webp" {
+		t.Fatalf("poster put = %+v (map %v)", c, byKey)
+	}
+	if c, ok := byKey["proc/"+media.ID+"/video.mp4"]; !ok || c.contentType != "video/mp4" {
+		t.Fatalf("video put = %+v (map %v)", c, byKey)
+	}
+	if len(pub.events) != 1 {
+		t.Fatalf("expected 1 published event, got %d", len(pub.events))
 	}
 }
 
