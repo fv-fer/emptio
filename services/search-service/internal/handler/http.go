@@ -93,6 +93,50 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		f.PerPage = v
 	}
 
+	// Category attribute filters: attr_<key>_min / attr_<key>_max for numbers,
+	// attr_<key>_eq for exact string/boolean match. Unknown params are ignored
+	// (the index rejects filters on non-filterable attrs, which is the desired
+	// per-category behavior).
+	for k, vs := range q {
+		if !strings.HasPrefix(k, "attr_") {
+			continue
+		}
+		if len(vs) == 0 {
+			continue
+		}
+		key, op := splitAttrParam(k)
+		if key == "" {
+			continue
+		}
+		switch op {
+		case "min":
+			v, err := strconv.ParseFloat(vs[0], 64)
+			if err != nil {
+				h.writeError(w, sharederrors.ErrInvalidInput("invalid "+k))
+				return
+			}
+			if f.AttrMin == nil {
+				f.AttrMin = map[string]float64{}
+			}
+			f.AttrMin[key] = v
+		case "max":
+			v, err := strconv.ParseFloat(vs[0], 64)
+			if err != nil {
+				h.writeError(w, sharederrors.ErrInvalidInput("invalid "+k))
+				return
+			}
+			if f.AttrMax == nil {
+				f.AttrMax = map[string]float64{}
+			}
+			f.AttrMax[key] = v
+		case "eq":
+			if f.AttrEq == nil {
+				f.AttrEq = map[string]string{}
+			}
+			f.AttrEq[key] = vs[0]
+		}
+	}
+
 	hits, total, err := h.svc.Search(r.Context(), q.Get("q"), f)
 	if err != nil {
 		h.writeError(w, err)
@@ -102,6 +146,20 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		hits = []map[string]any{}
 	}
 	_ = httphelper.EncodeJSON(w, map[string]any{"total": total, "hits": hits})
+}
+
+// splitAttrParam splits "attr_mileage_km_min" into ("mileage_km", "min") and
+// "attr_fuel_eq" into ("fuel", "eq").
+func splitAttrParam(k string) (string, string) {
+	for _, op := range []string{"_min", "_max", "_eq"} {
+		if rest, ok := strings.CutSuffix(k, op); ok && strings.HasPrefix(rest, "attr_") {
+			return rest[len("attr_"):], op[1:]
+		}
+	}
+	if rest, ok := strings.CutPrefix(k, "attr_"); ok {
+		return rest, "eq"
+	}
+	return "", ""
 }
 
 // parseOptionalInt64 parses s into *out; an empty s leaves *out untouched

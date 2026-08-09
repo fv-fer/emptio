@@ -4,8 +4,11 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -20,6 +23,9 @@ type Repository interface {
 	Update(ctx context.Context, l *model.Listing) error
 	SetStatus(ctx context.Context, id, status string) error
 	ListCategories(ctx context.Context) ([]model.Category, error)
+	CategoryExists(ctx context.Context, id string) (bool, error)
+	CategoryRoot(ctx context.Context, id string) (string, error)
+	GetCategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
 	ListCities(ctx context.Context) ([]model.Location, error)
 	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
 	LocationExists(ctx context.Context, id string) (bool, error)
@@ -46,6 +52,9 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description strin
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
+		return nil, err
+	}
+	if err := s.validateCategory(ctx, categoryID, attributes); err != nil {
 		return nil, err
 	}
 	if err := validateImageURLs(imageURLs); err != nil {
@@ -117,6 +126,9 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description str
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
+		return nil, err
+	}
+	if err := s.validateCategory(ctx, categoryID, attributes); err != nil {
 		return nil, err
 	}
 	if err := validateImageURLs(imageURLs); err != nil {
@@ -210,6 +222,105 @@ func (s *Service) validateLocation(ctx context.Context, locationID string) error
 		return sharederrors.ErrInvalidInput("unknown location_id")
 	}
 	return nil
+}
+
+// validateCategory rejects an unknown category_id and validates the listing's
+// attributes against the category's resolved (inherited) schema: required
+// attributes must be present, unknown keys are rejected, and values must match
+// the declared type. Categories with no registered schema accept any
+// attributes (backwards compatible with pre-schema listings).
+func (s *Service) validateCategory(ctx context.Context, categoryID string, attributes map[string]string) error {
+	exists, err := s.repo.CategoryExists(ctx, categoryID)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return sharederrors.ErrInvalidInput("unknown category_id")
+	}
+	defs, err := s.repo.GetCategoryAttributes(ctx, categoryID)
+	if err != nil {
+		return err
+	}
+	if len(defs) == 0 {
+		return nil // no schema registered for this category
+	}
+
+	if attributes == nil {
+		attributes = map[string]string{}
+	}
+	byKey := make(map[string]model.AttributeDef, len(defs))
+	for _, d := range defs {
+		byKey[d.Key] = d
+	}
+
+	var missing []string
+	for _, d := range defs {
+		if !d.Required {
+			continue
+		}
+		if v, ok := attributes[d.Key]; !ok || v == "" {
+			missing = append(missing, d.Key)
+		}
+	}
+	if len(missing) > 0 {
+		return sharederrors.ErrInvalidInput("missing required attributes: " + strings.Join(missing, ", "))
+	}
+
+	var unknown []string
+	for k := range attributes {
+		if _, ok := byKey[k]; !ok {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) > 0 {
+		return sharederrors.ErrInvalidInput("unknown attributes: " + strings.Join(unknown, ", "))
+	}
+
+	for k, v := range attributes {
+		if err := validateAttrValue(byKey[k].Type, v); err != nil {
+			return sharederrors.ErrInvalidInput(fmt.Sprintf("attribute %q: %v", k, err))
+		}
+	}
+	return nil
+}
+
+// validateAttrValue checks a string value against the declared attribute type.
+func validateAttrValue(t model.AttributeType, v string) error {
+	switch t {
+	case model.AttrTypeNumber:
+		if _, err := strconv.ParseFloat(v, 64); err != nil {
+			return fmt.Errorf("must be a number")
+		}
+	case model.AttrTypeBoolean:
+		if v != "true" && v != "false" {
+			return fmt.Errorf("must be true or false")
+		}
+	case model.AttrTypeString:
+		// any non-empty string is fine
+	default:
+		return fmt.Errorf("unknown attribute type %q", t)
+	}
+	return nil
+}
+
+// CategoryAttributes returns the resolved (inherited) attribute schema for a
+// category. Unknown categories yield ErrNotFound.
+func (s *Service) CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error) {
+	exists, err := s.repo.CategoryExists(ctx, categoryID)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, sharederrors.ErrNotFound
+	}
+	defs, err := s.repo.GetCategoryAttributes(ctx, categoryID)
+	if err != nil {
+		return nil, err
+	}
+	if defs == nil {
+		defs = []model.AttributeDef{}
+	}
+	return defs, nil
 }
 
 // publish emits the event. Publish failures are logged, not fatal. lat/lon on

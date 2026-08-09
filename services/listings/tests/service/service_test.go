@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,22 +20,25 @@ func ptr[T any](v T) *T { return &v }
 // that service-side mutations never alias the mock's stored state (mirrors the
 // real repo's fresh-row semantics).
 type mockRepo struct {
-	listing      *model.Listing
-	listings     []model.Listing
-	categories   []model.Category
-	cities       []model.Location
+	listing        *model.Listing
+	listings       []model.Listing
+	categories     []model.Category
+	cities         []model.Location
 	neighbourhoods []model.Location
-	locExists    bool
-	createErr    error
-	getErr       error
-	listErr      error
-	updateErr    error
-	setStatusErr error
-	createCount  int
-	updateCount  int
-	setCount     int
-	updated      *model.Listing
-	statusSet    []string
+	locExists      bool
+	catExists      *bool
+	catRoot        string
+	attrDefs       []model.AttributeDef
+	createErr      error
+	getErr         error
+	listErr        error
+	updateErr      error
+	setStatusErr   error
+	createCount    int
+	updateCount    int
+	setCount       int
+	updated        *model.Listing
+	statusSet      []string
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -79,6 +83,21 @@ func (m *mockRepo) SetStatus(_ context.Context, id, status string) error {
 
 func (m *mockRepo) ListCategories(_ context.Context) ([]model.Category, error) {
 	return m.categories, nil
+}
+
+func (m *mockRepo) CategoryExists(_ context.Context, _ string) (bool, error) {
+	if m.catExists == nil {
+		return true, nil // default: known category (legacy behavior)
+	}
+	return *m.catExists, nil
+}
+
+func (m *mockRepo) CategoryRoot(_ context.Context, _ string) (string, error) {
+	return m.catRoot, nil
+}
+
+func (m *mockRepo) GetCategoryAttributes(_ context.Context, _ string) ([]model.AttributeDef, error) {
+	return m.attrDefs, nil
 }
 
 func (m *mockRepo) ListCities(_ context.Context) ([]model.Location, error) {
@@ -600,5 +619,160 @@ func TestUpdateInvalidImageURLs(t *testing.T) {
 	}
 	if len(pub.updatedEvents) != 0 {
 		t.Fatal("published with invalid image_urls")
+	}
+}
+
+// --- attribute schema validation ---
+
+func carsSchema() []model.AttributeDef {
+	return []model.AttributeDef{
+		{Key: "mileage_km", Label: "Mileage (km)", Type: model.AttrTypeNumber, Required: true, Searchable: true},
+		{Key: "fuel", Label: "Fuel", Type: model.AttrTypeString, Required: true, Searchable: true},
+		{Key: "furnished", Label: "Furnished", Type: model.AttrTypeBoolean, Required: false, Searchable: true},
+	}
+}
+
+func TestCreateValidAttributesPassSchema(t *testing.T) {
+	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	l, err := svc.Create(context.Background(), "user-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "true"}, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if l == nil {
+		t.Fatal("expected listing")
+	}
+	if repo.createCount != 1 {
+		t.Fatalf("createCount = %d, want 1", repo.createCount)
+	}
+	if len(pub.createdEvents) != 1 {
+		t.Fatalf("expected 1 created event, got %d", len(pub.createdEvents))
+	}
+}
+
+func TestCreateMissingRequiredAttribute(t *testing.T) {
+	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	svc := newSvc(repo, &mockPub{})
+
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"fuel": "diesel"}, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if !strings.Contains(appErr.Message, "mileage_km") {
+		t.Fatalf("error must name the missing attribute: %q", appErr.Message)
+	}
+	if repo.createCount != 0 {
+		t.Fatal("repo.Create called with missing required attribute")
+	}
+	if len(repo.statusSet) != 0 {
+		t.Fatal("no status transitions on validation failure")
+	}
+}
+
+func TestCreateUnknownAttributeRejected(t *testing.T) {
+	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	svc := newSvc(repo, &mockPub{})
+
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"mileage_km": "45000", "fuel": "diesel", "horsepower": "300"}, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if !strings.Contains(appErr.Message, "horsepower") {
+		t.Fatalf("error must name the unknown attribute: %q", appErr.Message)
+	}
+	if repo.createCount != 0 {
+		t.Fatal("repo.Create called with unknown attribute")
+	}
+}
+
+func TestCreateInvalidAttributeType(t *testing.T) {
+	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	svc := newSvc(repo, &mockPub{})
+
+	// mileage_km is a number; a non-numeric value must be rejected.
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"mileage_km": "lots", "fuel": "diesel"}, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if !strings.Contains(appErr.Message, "mileage_km") {
+		t.Fatalf("error must name the offending attribute: %q", appErr.Message)
+	}
+
+	// Boolean attribute with a non-boolean value must be rejected.
+	_, err = svc.Create(context.Background(), "user-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "yes"}, nil)
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input for boolean attr, got %v", err)
+	}
+	if repo.createCount != 0 {
+		t.Fatal("repo.Create called with type-invalid attribute")
+	}
+}
+
+func TestCreateUnknownCategoryRejected(t *testing.T) {
+	repo := &mockRepo{locExists: true, catExists: ptr(false)}
+	svc := newSvc(repo, &mockPub{})
+
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", 100000, "nope", "osijek", nil, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if !strings.Contains(appErr.Message, "category") {
+		t.Fatalf("error must mention category: %q", appErr.Message)
+	}
+	if repo.createCount != 0 {
+		t.Fatal("repo.Create called with unknown category")
+	}
+}
+
+func TestUpdateValidAttributesPassSchema(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
+		locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"mileage_km": "45000", "fuel": "diesel"}, nil)
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if l == nil {
+		t.Fatal("expected listing")
+	}
+	if repo.updateCount != 1 {
+		t.Fatalf("updateCount = %d, want 1", repo.updateCount)
+	}
+	if len(pub.updatedEvents) != 1 {
+		t.Fatalf("expected 1 updated event, got %d", len(pub.updatedEvents))
+	}
+}
+
+func TestUpdateInvalidAttributesRejected(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
+		locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", 100000, "cars", "osijek",
+		map[string]string{"fuel": "diesel"}, nil) // missing required mileage_km
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if repo.updateCount != 0 {
+		t.Fatal("repo.Update called with invalid attributes")
+	}
+	if len(pub.updatedEvents) != 0 {
+		t.Fatal("published with invalid attributes")
 	}
 }

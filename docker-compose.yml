@@ -167,6 +167,24 @@ services:
       media-service:
         condition: service_started
 
+  # One-shot seeder: docker compose run --rm seedtaxonomy. Gated behind a
+  # profile so `make up`/`docker compose up` never starts it as a daemon.
+  seedtaxonomy:
+    build:
+      context: .
+      dockerfile: services/listings/Dockerfile
+      target: seedtaxonomy
+    profiles: ["seed"]
+    environment:
+      DATABASE_URL: postgres://emptio:emptio@postgres:5432/listings?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+
   search-service:
     build:
       context: .

@@ -11,6 +11,7 @@ import (
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedkafka "github.com/fv-fer/emptio/internal/pkg/kafka"
 	"github.com/fv-fer/emptio/services/search-service/internal/consumer"
+	"github.com/fv-fer/emptio/services/search-service/internal/taxonomy"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -36,7 +37,9 @@ func (m *mockReader) Close() error { return nil }
 // mockSearch records index calls made by the consumer.
 type mockSearch struct {
 	upserts     []map[string]any
+	upsertIdx   []string
 	deletes     []string
+	deleteIdx   []string
 	ensureCalls int
 	filterable  []string
 	sortable    []string
@@ -52,19 +55,21 @@ func (m *mockSearch) EnsureIndex(_ context.Context, _ string, filterable, sortab
 	return m.ensureErr
 }
 
-func (m *mockSearch) Upsert(_ context.Context, _ string, docs []map[string]any) error {
+func (m *mockSearch) Upsert(_ context.Context, index string, docs []map[string]any) error {
 	if m.upsertErr != nil {
 		return m.upsertErr
 	}
 	m.upserts = append(m.upserts, docs...)
+	m.upsertIdx = append(m.upsertIdx, index)
 	return nil
 }
 
-func (m *mockSearch) Delete(_ context.Context, _ string, ids []string) error {
+func (m *mockSearch) Delete(_ context.Context, index string, ids []string) error {
 	if m.deleteErr != nil {
 		return m.deleteErr
 	}
 	m.deletes = append(m.deletes, ids...)
+	m.deleteIdx = append(m.deleteIdx, index)
 	return nil
 }
 
@@ -86,7 +91,18 @@ func newConsumer(mr *mockReader, ms *mockSearch, mw *mockWriter) *consumer.Consu
 		ConsumerBase: sharedkafka.NewConsumerBase(logger, mw, 1, consumer.ConsumerGroup, "search-service"),
 		Reader:       mr,
 		Search:       ms,
-		Index:        consumer.IndexName,
+		Taxonomy:     taxonomy.NewStore(),
+	}
+}
+
+// newConsumerWithStore builds a consumer sharing the given taxonomy store.
+func newConsumerWithStore(mr *mockReader, ms *mockSearch, mw *mockWriter, store *taxonomy.Store) *consumer.Consumer {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return &consumer.Consumer{
+		ConsumerBase: sharedkafka.NewConsumerBase(logger, mw, 1, consumer.ConsumerGroup, "search-service"),
+		Reader:       mr,
+		Search:       ms,
+		Taxonomy:     store,
 	}
 }
 
@@ -320,3 +336,161 @@ func TestCloseClosesReader(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 }
+
+// --- taxonomy + per-category routing ---
+
+// taxonomyEvent builds a valid TaxonomyEvent payload.
+func taxonomyEvent(cats []map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{"type": "changed", "categories": cats}
+}
+
+func catDef(id, name string, parent *string, attrs []map[string]interface{}) map[string]interface{} {
+	if attrs == nil {
+		attrs = []map[string]interface{}{}
+	}
+	return map[string]interface{}{"id": id, "name": name, "parent_id": parent, "attributes": attrs}
+}
+
+func attrDef(key, label, typ string, required, searchable bool) map[string]interface{} {
+	return map[string]interface{}{
+		"key": key, "label": label, "type": typ, "required": required, "searchable": searchable,
+	}
+}
+
+func wrappedTaxonomy(t *testing.T, data map[string]interface{}) kafka.Message {
+	t.Helper()
+	value, err := sharedavro.EncodeKafka(sharedavro.TaxonomyEventSchema(), data, 1)
+	if err != nil {
+		t.Fatalf("encode taxonomy event: %v", err)
+	}
+	return kafka.Message{Topic: consumer.TaxonomyTopic, Value: value}
+}
+
+func TestRunTaxonomyPopulatesStore(t *testing.T) {
+	store := taxonomy.NewStore()
+	mr := &mockReader{messages: []kafka.Message{wrappedTaxonomy(t, taxonomyEvent([]map[string]interface{}{
+		catDef("vehicles", "Vehicles", nil, nil),
+		catDef("cars", "Cars", ptr("vehicles"), []map[string]interface{}{
+			attrDef("mileage_km", "Mileage (km)", "number", true, true),
+		}),
+	}))}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return store.RootOf("cars") == "vehicles" })
+	if store.RootOf("vehicles") != "vehicles" {
+		t.Fatalf("root of vehicles = %q", store.RootOf("vehicles"))
+	}
+	if got := store.SearchableKeys("vehicles"); len(got) != 1 || got[0] != "mileage_km" {
+		t.Fatalf("searchable keys = %v", got)
+	}
+	if got := store.Schema("cars"); len(got) != 1 || got[0].Key != "mileage_km" || got[0].Type != taxonomy.TypeNumber {
+		t.Fatalf("schema = %v", got)
+	}
+}
+
+func TestRunListingRoutesToRootIndex(t *testing.T) {
+	store := taxonomy.NewStore()
+	store.Apply([]taxonomy.Category{{ID: "vehicles", Name: "Vehicles"}, {ID: "cars", Name: "Cars", ParentID: ptr("vehicles")}})
+
+	data := listingEvent("created", "active")
+	data["category_id"] = "cars"
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, data)}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	if ms.upsertIdx[0] != "listings_vehicles" {
+		t.Fatalf("upsert index = %q, want listings_vehicles", ms.upsertIdx[0])
+	}
+}
+
+func TestRunListingUnknownCategoryFallsBackToLegacy(t *testing.T) {
+	// Empty store: the category is unknown, so the doc lands in the legacy index.
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("created", "active"))}}
+	ms := &mockSearch{}
+	c := newConsumer(mr, ms, &mockWriter{})
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	if ms.upsertIdx[0] != consumer.LegacyIndex {
+		t.Fatalf("upsert index = %q, want %s", ms.upsertIdx[0], consumer.LegacyIndex)
+	}
+}
+
+func TestRunListingTypedAttrs(t *testing.T) {
+	store := taxonomy.NewStore()
+	store.Apply([]taxonomy.Category{{ID: "vehicles", Name: "Vehicles"}, {ID: "cars", Name: "Cars", ParentID: ptr("vehicles"), Attributes: []taxonomy.AttrDef{
+		{Key: "mileage_km", Label: "Mileage (km)", Type: taxonomy.TypeNumber, Required: true},
+		{Key: "fuel", Label: "Fuel", Type: taxonomy.TypeString, Required: true},
+		{Key: "furnished", Label: "Furnished", Type: taxonomy.TypeBoolean, Required: false},
+	}}})
+
+	data := listingEvent("created", "active")
+	data["category_id"] = "cars"
+	data["attributes"] = `{"mileage_km":"45000","fuel":"diesel","furnished":"true"}`
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, data)}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	doc := ms.upserts[0]
+	attrs, ok := doc["attrs"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected typed attrs object, got %v", doc["attrs"])
+	}
+	if attrs["mileage_km"] != float64(45000) {
+		t.Fatalf("mileage_km = %v (%T), want float64(45000)", attrs["mileage_km"], attrs["mileage_km"])
+	}
+	if attrs["fuel"] != "diesel" {
+		t.Fatalf("fuel = %v", attrs["fuel"])
+	}
+	if attrs["furnished"] != true {
+		t.Fatalf("furnished = %v", attrs["furnished"])
+	}
+}
+
+func TestEnsureIndexPerRootIncludesAttrKeys(t *testing.T) {
+	store := taxonomy.NewStore()
+	store.Apply([]taxonomy.Category{
+		{ID: "vehicles", Name: "Vehicles"},
+		{ID: "cars", Name: "Cars", ParentID: ptr("vehicles"), Attributes: []taxonomy.AttrDef{
+			{Key: "mileage_km", Label: "Mileage", Type: taxonomy.TypeNumber, Searchable: true},
+			{Key: "fuel", Label: "Fuel", Type: taxonomy.TypeString, Searchable: true},
+		}},
+		{ID: "realestate", Name: "Real estate"},
+		{ID: "flats", Name: "Flats", ParentID: ptr("realestate"), Attributes: []taxonomy.AttrDef{
+			{Key: "area_m2", Label: "Area", Type: taxonomy.TypeNumber, Searchable: true},
+		}},
+	})
+
+	ms := &mockSearch{}
+	c := newConsumerWithStore(&mockReader{}, ms, &mockWriter{}, store)
+	if err := c.EnsureIndex(context.Background()); err != nil {
+		t.Fatalf("EnsureIndex: %v", err)
+	}
+	if ms.ensureCalls != 3 {
+		t.Fatalf("ensureCalls = %d, want 3 (legacy + 2 roots)", ms.ensureCalls)
+	}
+	// The mock only retains the LAST filterable set (sorted roots: realestate,
+	// vehicles — vehicles wins); assert its subtree keys are present.
+	for _, k := range []string{"attrs.fuel", "attrs.mileage_km"} {
+		if !contains(ms.filterable, k) {
+			t.Fatalf("filterable missing %s: %v", k, ms.filterable)
+		}
+	}
+}
+
+func contains(hay []string, needle string) bool {
+	for _, s := range hay {
+		if s == needle {
+			return true
+		}
+	}
+	return false
+}
+
+func ptr[T any](v T) *T { return &v }
