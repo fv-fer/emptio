@@ -118,6 +118,74 @@ func (r *PostgresRepository) ListCategories(ctx context.Context) ([]model.Catego
 	return out, rows.Err()
 }
 
+// CategoryExists reports whether the category id is known.
+func (r *PostgresRepository) CategoryExists(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM categories WHERE id=$1)`, id).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("category exists: %w", err)
+	}
+	return ok, nil
+}
+
+// CategoryRoot returns the top-level ancestor (root) of the category. The
+// category itself is returned when it has no parent. Unknown categories yield
+// "", nil.
+func (r *PostgresRepository) CategoryRoot(ctx context.Context, id string) (string, error) {
+	var root string
+	err := r.pool.QueryRow(ctx, `
+		WITH RECURSIVE chain(id, parent_id) AS (
+			SELECT id, parent_id FROM categories WHERE id = $1
+			UNION ALL
+			SELECT c.id, c.parent_id FROM categories c JOIN chain ch ON c.id = ch.parent_id
+		)
+		SELECT id FROM chain WHERE parent_id IS NULL`, id).Scan(&root)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", fmt.Errorf("category root: %w", err)
+	}
+	return root, nil
+}
+
+// GetCategoryAttributes returns the attribute schema for the category,
+// resolving inheritance: a category inherits the attributes of all ancestors;
+// a child definition with the same key overrides the ancestor's. Unknown
+// categories yield nil, nil.
+func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error) {
+	rows, err := r.pool.Query(ctx, `
+		WITH RECURSIVE chain(id, parent_id, depth) AS (
+			SELECT id, parent_id, 0 FROM categories WHERE id = $1
+			UNION ALL
+			SELECT c.id, c.parent_id, ch.depth + 1 FROM categories c JOIN chain ch ON c.id = ch.parent_id
+		)
+		SELECT DISTINCT ON (key) key, label, type, required, searchable
+		FROM category_attributes ca
+		JOIN chain ON chain.id = ca.category_id
+		ORDER BY key, depth ASC`, categoryID)
+	if err != nil {
+		return nil, fmt.Errorf("category attributes: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.AttributeDef
+	for rows.Next() {
+		var a model.AttributeDef
+		if err := rows.Scan(&a.Key, &a.Label, &a.Type, &a.Required, &a.Searchable); err != nil {
+			return nil, fmt.Errorf("scan attribute: %w", err)
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
 // ListCities returns the top-level location rows (cities).
 func (r *PostgresRepository) ListCities(ctx context.Context) ([]model.Location, error) {
 	rows, err := r.pool.Query(ctx,

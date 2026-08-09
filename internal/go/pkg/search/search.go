@@ -7,6 +7,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/meilisearch/meilisearch-go"
@@ -27,6 +28,11 @@ type Filters struct {
 	RadiusKm    float64
 	Page        int
 	PerPage     int
+	// AttrMin/AttrMax filter on category attributes (attrs.<key> >=/<= v).
+	AttrMin map[string]float64
+	AttrMax map[string]float64
+	// AttrEq filters on string/boolean attributes (attrs.<key> = "v").
+	AttrEq map[string]string
 }
 
 type Client struct {
@@ -65,6 +71,22 @@ func (c *Client) Delete(ctx context.Context, index string, ids []string) error {
 }
 
 func (c *Client) Search(ctx context.Context, index, query string, f Filters) (hits []map[string]any, total int64, err error) {
+	return c.SearchIndexes(ctx, []string{index}, query, f, nil)
+}
+
+// SearchIndexes searches one or more indexes. A single index uses the plain
+// search endpoint; multiple indexes use federated MultiSearch with the same
+// pagination applied across the union. Returns the merged hits and the total.
+//
+// allowedAttr maps an index name to the attribute keys filterable on it (the
+// index's filterable attrs.* set). When non-nil, attr filters are only sent to
+// indexes that allow that key — filtering by mileage on a global search must
+// not fail the realestate index, which does not expose attrs.mileage_km.
+// Nil means every attr filter is sent to every index.
+func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query string, f Filters, allowedAttr map[string][]string) (hits []map[string]any, total int64, err error) {
+	if len(indexes) == 0 {
+		return nil, 0, nil
+	}
 	page, perPage := f.Page, f.PerPage
 	if page < 1 {
 		page = 1
@@ -72,14 +94,26 @@ func (c *Client) Search(ctx context.Context, index, query string, f Filters) (hi
 	if perPage < 1 || perPage > 100 {
 		perPage = 20
 	}
-	req := &meilisearch.SearchRequest{
-		Filter: BuildFilter(f),
-		Limit:  int64(perPage),
-		Offset: int64((page - 1) * perPage),
+
+	if len(indexes) == 1 {
+		return c.searchOne(ctx, indexes[0], query, f, allowedAttr[indexes[0]], page, perPage)
 	}
-	resp, err := c.mc.Index(index).SearchWithContext(ctx, query, req)
+
+	queries := make([]*meilisearch.SearchRequest, 0, len(indexes))
+	for _, idx := range indexes {
+		queries = append(queries, &meilisearch.SearchRequest{
+			IndexUID: idx,
+			Query:    query,
+			Filter:   BuildFilterFor(f, allowedAttr[idx]),
+		})
+	}
+	req := &meilisearch.MultiSearchRequest{
+		Federation: &meilisearch.MultiSearchFederation{Offset: int64((page - 1) * perPage), Limit: int64(perPage)},
+		Queries:    queries,
+	}
+	resp, err := c.mc.MultiSearchWithContext(ctx, req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("search %s: %w", index, err)
+		return nil, 0, fmt.Errorf("multi-search: %w", err)
 	}
 	for _, h := range resp.Hits {
 		if m, ok := h.(map[string]any); ok {
@@ -88,13 +122,54 @@ func (c *Client) Search(ctx context.Context, index, query string, f Filters) (hi
 	}
 	total = resp.EstimatedTotalHits
 	if total == 0 {
+		// Fall back to summing per-index totals when federation omits the estimate.
+		for _, r := range resp.Results {
+			total += r.TotalHits
+		}
+	}
+	return hits, total, nil
+}
+
+func (c *Client) searchOne(ctx context.Context, index, query string, f Filters, allowedAttr []string, page, perPage int) ([]map[string]any, int64, error) {
+	req := &meilisearch.SearchRequest{
+		Filter: BuildFilterFor(f, allowedAttr),
+		Limit:  int64(perPage),
+		Offset: int64((page - 1) * perPage),
+	}
+	resp, err := c.mc.Index(index).SearchWithContext(ctx, query, req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("search %s: %w", index, err)
+	}
+	var hits []map[string]any
+	for _, h := range resp.Hits {
+		if m, ok := h.(map[string]any); ok {
+			hits = append(hits, m)
+		}
+	}
+	total := resp.EstimatedTotalHits
+	if total == 0 {
 		total = resp.TotalHits
 	}
 	return hits, total, nil
 }
 
 // BuildFilter renders the Meilisearch filter string (exported for tests).
+// Every attribute filter is included.
 func BuildFilter(f Filters) string {
+	return BuildFilterFor(f, nil)
+}
+
+// BuildFilterFor renders the Meilisearch filter string, but only includes
+// attribute filters (attrs.<key> ...) for keys listed in allowedAttr. Base
+// filters (location/category/price/geo) are always included. A nil
+// allowedAttr allows every attribute filter — the legacy behavior.
+func BuildFilterFor(f Filters, allowedAttr []string) string {
+	allowed := map[string]bool{}
+	for _, k := range allowedAttr {
+		allowed[k] = true
+	}
+	allowAll := allowedAttr == nil
+
 	var parts []string
 	if f.LocationID != "" {
 		parts = append(parts, fmt.Sprintf("location_id = %q", f.LocationID))
@@ -124,6 +199,37 @@ func BuildFilter(f Filters) string {
 	}
 	if f.Lat != nil && f.Lon != nil && f.RadiusKm > 0 {
 		parts = append(parts, fmt.Sprintf("_geoRadius(%f, %f, %d)", *f.Lat, *f.Lon, int(f.RadiusKm*1000)))
+	}
+	// Attribute filters render against the nested attrs object
+	// (attrs.<key> >= v / <= v / = "v").
+	attrKeys := make(map[string]bool)
+	for k := range f.AttrMin {
+		attrKeys[k] = true
+	}
+	for k := range f.AttrMax {
+		attrKeys[k] = true
+	}
+	for k := range f.AttrEq {
+		attrKeys[k] = true
+	}
+	keys := make([]string, 0, len(attrKeys))
+	for k := range attrKeys {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !allowAll && !allowed[k] {
+			continue
+		}
+		if v, ok := f.AttrMin[k]; ok {
+			parts = append(parts, fmt.Sprintf("attrs.%s >= %v", k, v))
+		}
+		if v, ok := f.AttrMax[k]; ok {
+			parts = append(parts, fmt.Sprintf("attrs.%s <= %v", k, v))
+		}
+		if v, ok := f.AttrEq[k]; ok {
+			parts = append(parts, fmt.Sprintf("attrs.%s = %q", k, v))
+		}
 	}
 	return strings.Join(parts, " AND ")
 }

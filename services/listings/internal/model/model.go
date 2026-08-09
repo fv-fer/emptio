@@ -60,6 +60,25 @@ type Category struct {
 	ParentID *string `json:"parent_id"`
 }
 
+// AttributeType is the JSON value type of a category attribute.
+type AttributeType string
+
+const (
+	AttrTypeNumber  AttributeType = "number"
+	AttrTypeString  AttributeType = "string"
+	AttrTypeBoolean AttributeType = "boolean"
+)
+
+// AttributeDef describes one attribute of a category (inherited from
+// ancestors unless overridden). Key is the JSON key in listing.attributes.
+type AttributeDef struct {
+	Key        string        `json:"key"`
+	Label      string        `json:"label"`
+	Type       AttributeType `json:"type"`
+	Required   bool          `json:"required"`
+	Searchable bool          `json:"searchable"`
+}
+
 // Location is a single row of the unified locations table: type is "city" or
 // "neighbourhood"; a neighbourhood's ParentID points at its city. Both carry
 // their own lat/lon (small cities simply have no neighbourhood rows).

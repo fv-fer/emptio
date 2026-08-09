@@ -151,6 +151,8 @@ func TestSearchInvalidParams(t *testing.T) {
 		{"radius_km", "/api/v1/search?radius_km=far"},
 		{"page", "/api/v1/search?page=two"},
 		{"per_page", "/api/v1/search?per_page=x"},
+		{"attr_min", "/api/v1/search?attr_mileage_km_min=abc"},
+		{"attr_max", "/api/v1/search?attr_area_m2_max=x"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -162,6 +164,26 @@ func TestSearchInvalidParams(t *testing.T) {
 				t.Fatalf("code = %q, want invalid_input", out["code"])
 			}
 		})
+	}
+}
+
+func TestSearchParsesAttributeFilters(t *testing.T) {
+	svc := &mockService{hits: []map[string]any{}, total: 0}
+	rec := doSearch(t, handler.New(svc), http.MethodGet,
+		"/api/v1/search?attr_mileage_km_min=5000&attr_mileage_km_max=100000&attr_fuel_eq=diesel&attr_furnished_eq=true")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	f := svc.gotFilter
+	if f.AttrMin == nil || f.AttrMin["mileage_km"] != 5000 {
+		t.Fatalf("attr_min = %v, want mileage_km=5000", f.AttrMin)
+	}
+	if f.AttrMax == nil || f.AttrMax["mileage_km"] != 100000 {
+		t.Fatalf("attr_max = %v, want mileage_km=100000", f.AttrMax)
+	}
+	if f.AttrEq == nil || f.AttrEq["fuel"] != "diesel" || f.AttrEq["furnished"] != "true" {
+		t.Fatalf("attr_eq = %v", f.AttrEq)
 	}
 }
 

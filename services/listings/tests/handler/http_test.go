@@ -33,6 +33,7 @@ type mockService struct {
 	listing         *model.Listing
 	listings        []model.Listing
 	categories      []model.Category
+	attrDefs        []model.AttributeDef
 	cities          []model.Location
 	neighbourhoods  []model.Location
 	err             error
@@ -116,6 +117,17 @@ func (m *mockService) ListCategories(_ context.Context) ([]model.Category, error
 	return m.categories, nil
 }
 
+func (m *mockService) CategoryAttributes(_ context.Context, categoryID string) ([]model.AttributeDef, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotID = categoryID
+	if m.attrDefs == nil {
+		return []model.AttributeDef{}, nil
+	}
+	return m.attrDefs, nil
+}
+
 func (m *mockService) ListCities(_ context.Context) ([]model.Location, error) {
 	if m.err != nil {
 		return nil, m.err
@@ -140,6 +152,7 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
 	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
+	mux.Handle("GET /api/v1/categories/{id}/attributes", http.HandlerFunc(h.CategoryAttributes))
 	mux.Handle("GET /api/v1/locations", http.HandlerFunc(h.ListCities))
 	mux.Handle("GET /api/v1/locations/{id}/children", http.HandlerFunc(h.ListNeighbourhoods))
 	return mux
@@ -348,6 +361,63 @@ func TestListCategories(t *testing.T) {
 	}
 	if out.Categories[1].ParentID == nil || *out.Categories[1].ParentID != "electronics" {
 		t.Fatalf("unexpected categories: %+v", out.Categories)
+	}
+}
+
+func TestCategoryAttributes(t *testing.T) {
+	svc := &mockService{attrDefs: []model.AttributeDef{
+		{Key: "mileage_km", Label: "Mileage (km)", Type: model.AttrTypeNumber, Required: true, Searchable: true},
+		{Key: "fuel", Label: "Fuel", Type: model.AttrTypeString, Required: true, Searchable: true},
+	}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/categories/cars/attributes", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Attributes []model.AttributeDef `json:"attributes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out.Attributes) != 2 || out.Attributes[0].Key != "mileage_km" {
+		t.Fatalf("unexpected attributes: %+v", out.Attributes)
+	}
+	if out.Attributes[0].Type != model.AttrTypeNumber || !out.Attributes[0].Required {
+		t.Fatalf("unexpected attributes: %+v", out.Attributes)
+	}
+	if svc.gotID != "cars" {
+		t.Fatalf("category id = %q, want cars", svc.gotID)
+	}
+}
+
+func TestCategoryAttributesEmpty(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/categories/electronics/attributes", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Attributes []model.AttributeDef `json:"attributes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out.Attributes) != 0 {
+		t.Fatalf("expected empty attributes, got %+v", out.Attributes)
+	}
+}
+
+func TestCategoryAttributesNotFound(t *testing.T) {
+	svc := &mockService{err: sharederrors.ErrNotFound}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/categories/nope/attributes", "", "")
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
 }
 
