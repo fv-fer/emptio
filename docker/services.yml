@@ -4,11 +4,15 @@
 #   make up | down | setup | seed-taxonomy
 # Passwords are interpolated from .env by the compose CLI; the
 # ${PG_PASSWORD:-emptio} form falls back to the dev default.
+#
+# NOTE: with include:, relative paths in this file resolve against docker/
+# (the included file's dir), so build contexts use .. to reach the repo root;
+# dockerfile paths are relative to the context (repo root).
 
 services:
   auth-service:
     build:
-      context: .
+      context: ..
       dockerfile: services/auth-service/Dockerfile
     environment:
       LISTEN_ADDR: :8080
@@ -26,7 +30,7 @@ services:
 
   listings:
     build:
-      context: .
+      context: ..
       dockerfile: services/listings/Dockerfile
       target: server
     environment:
@@ -45,7 +49,7 @@ services:
 
   api-gateway:
     build:
-      context: .
+      context: ..
       dockerfile: services/api-gateway/Dockerfile
     environment:
       LISTEN_ADDR: :8080
@@ -70,7 +74,7 @@ services:
   # `make up`/`docker compose up` never starts it as a daemon.
   seedtaxonomy:
     build:
-      context: .
+      context: ..
       dockerfile: services/listings/Dockerfile
       target: seedtaxonomy
     profiles: ["seed"]
@@ -86,7 +90,7 @@ services:
 
   search-service:
     build:
-      context: .
+      context: ..
       dockerfile: services/search-service/Dockerfile
     environment:
       LISTEN_ADDR: :8080
@@ -104,7 +108,7 @@ services:
 
   media-service:
     build:
-      context: .
+      context: ..
       dockerfile: services/media-service/Dockerfile
     environment:
       LISTEN_ADDR: :8080
