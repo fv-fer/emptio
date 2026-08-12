@@ -11,9 +11,9 @@ up: ## start all infra + services, then create databases + topics
 down:
 	$(COMPOSE) down
 
-clean: ## stop everything, remove all volumes + docker build cache
+clean: ## stop everything, remove all volumes 
 	$(COMPOSE) down -v
-	docker builder prune -af
+	docker volume prune -f
 
 setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy seed
 	$(COMPOSE) up -d --wait postgres redpanda redis minio meilisearch console
@@ -22,11 +22,6 @@ setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy seed
 	$(MAKE) seed-taxonomy
 	@echo "emptio ready: gateway http://localhost:8080, Console http://localhost:8082"
 
-ps:
-	$(COMPOSE) ps
-
-logs:
-	$(COMPOSE) logs -f
 
 topics: ## create Kafka topics (idempotent, 3 partitions, auto-create is off)
 	@for t in $(TOPICS); do \

@@ -63,8 +63,10 @@ services:
     image: redpandadata/console:latest
     environment:
       KAFKA_BROKERS: redpanda:9092
-      SCHEMA_REGISTRY_ENABLED: "true"
-      SCHEMA_REGISTRY_URLS: http://redpanda:8081
+      # v3 console: env vars are generated from the schemaRegistry YAML block
+      # (SCHEMAREGISTRY_*), not the old v1 SCHEMA_REGISTRY_* names.
+      SCHEMAREGISTRY_ENABLED: "true"
+      SCHEMAREGISTRY_URLS: http://redpanda:8081
     ports:
       - "8082:8080"
     depends_on:
