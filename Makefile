@@ -18,7 +18,7 @@ clean: ## stop everything, remove all volumes + docker build cache
 setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy seed
 	$(COMPOSE) up -d --wait postgres redpanda redis minio meilisearch console
 	$(MAKE) db topics
-	$(COMPOSE) up -d --build
+	$(MAKE) up
 	$(MAKE) seed-taxonomy
 	@echo "emptio ready: gateway http://localhost:8080, Console http://localhost:8082"
 

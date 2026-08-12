@@ -1,0 +1,126 @@
+# Application services. Infrastructure (postgres, redpanda, redis, minio,
+# meilisearch, console) lives in docker/infrastructure.yml — both are pulled
+# in by the root docker-compose.yml via include:. Run with the Makefile:
+#   make up | down | setup | seed-taxonomy
+# Passwords are interpolated from .env by the compose CLI; the
+# ${PG_PASSWORD:-emptio} form falls back to the dev default.
+
+services:
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/auth?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    ports:
+      - "8091:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+
+  listings:
+    build:
+      context: .
+      dockerfile: services/listings/Dockerfile
+      target: server
+    environment:
+      LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    ports:
+      - "8092:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      AUTH_SERVICE_URL: http://auth-service:8080
+      LISTINGS_SERVICE_URL: http://listings:8080
+      SEARCH_SERVICE_URL: http://search-service:8080
+      MEDIA_SERVICE_URL: http://media-service:8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      auth-service:
+        condition: service_started
+      listings:
+        condition: service_started
+      search-service:
+        condition: service_started
+      media-service:
+        condition: service_started
+
+  # One-shot seeder: make seed-taxonomy. Gated behind a profile so
+  # `make up`/`docker compose up` never starts it as a daemon.
+  seedtaxonomy:
+    build:
+      context: .
+      dockerfile: services/listings/Dockerfile
+      target: seedtaxonomy
+    profiles: ["seed"]
+    environment:
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+
+  search-service:
+    build:
+      context: .
+      dockerfile: services/search-service/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      MEILI_URL: http://meilisearch:7700
+      MEILI_API_KEY: emptio
+    ports:
+      - "8093:8080"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+
+  media-service:
+    build:
+      context: .
+      dockerfile: services/media-service/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/media?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: emptio
+      MINIO_SECRET_KEY: emptio12345
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    ports:
+      - "8094:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
