@@ -51,6 +51,8 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	// Public taxonomy (categories tree + location hierarchy).
 	mux.Handle("GET /api/v1/categories", rl.Middleware(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/categories/{id}/attributes", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations", rl.Middleware(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations/{id}/children", rl.Middleware(

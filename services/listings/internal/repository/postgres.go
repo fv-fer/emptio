@@ -58,6 +58,15 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			created_at TIMESTAMPTZ NOT NULL,
 			updated_at TIMESTAMPTZ NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS category_attributes (
+			category_id TEXT NOT NULL REFERENCES categories(id),
+			key TEXT NOT NULL,
+			label TEXT NOT NULL,
+			type TEXT NOT NULL CHECK (type IN ('number', 'string', 'boolean')),
+			required BOOLEAN NOT NULL DEFAULT false,
+			searchable BOOLEAN NOT NULL DEFAULT true,
+			PRIMARY KEY (category_id, key)
+		)`,
 		`CREATE INDEX IF NOT EXISTS idx_listings_location_category_status ON listings(location_id, category_id, status)`,
 	}
 	return dbutil.InitSchema(ctx, r.pool, queries)

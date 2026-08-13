@@ -12,7 +12,7 @@ import (
 	"github.com/fv-fer/emptio/services/media-service/internal/model"
 )
 
-const maxUploadBytes = 10 << 20 // 10MB multipart body limit
+const maxUploadBytes = 200 << 20 // 200MB multipart body limit (videos)
 
 // Service is the handler's view of the media service.
 type Service interface {

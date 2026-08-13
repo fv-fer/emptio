@@ -1,27 +1,40 @@
 // Package consumer ingests listing events from Kafka and mirrors them into
-// the Meilisearch index.
+// per-category Meilisearch indexes, plus taxonomy.changed snapshots that drive
+// index configuration and attribute typing.
 package consumer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedkafka "github.com/fv-fer/emptio/internal/pkg/kafka"
+	"github.com/fv-fer/emptio/services/search-service/internal/taxonomy"
 	"github.com/segmentio/kafka-go"
 )
 
 const (
-	// IndexName is the Meilisearch index holding listing documents.
-	IndexName = "listings"
+	// LegacyIndex is the fallback index for listing events whose category is
+	// not yet known from a taxonomy snapshot (bootstrap ordering).
+	LegacyIndex = "listings"
+	// IndexPrefix is prepended to the root category id for per-category
+	// indexes, e.g. listings_vehicles.
+	IndexPrefix = "listings_"
 	// ConsumerGroup is the Kafka consumer group for this service.
 	ConsumerGroup = "search-service"
+	// TaxonomyTopic carries the canonical category/attribute snapshots.
+	TaxonomyTopic = "taxonomy.changed"
 )
 
 // ListingTopics are the topics the consumer reads from.
 var ListingTopics = []string{"listings.created", "listings.updated", "listings.status_changed"}
+
+// AllTopics includes the taxonomy snapshot topic.
+var AllTopics = append(append([]string{}, ListingTopics...), TaxonomyTopic)
 
 // MessageReader abstracts kafka.Reader for testability.
 type MessageReader interface {
@@ -35,39 +48,60 @@ type SearchClient interface {
 	Delete(ctx context.Context, index string, ids []string) error
 }
 
-// Consumer reads listing events and mirrors them into Meilisearch. It embeds
-// sharedkafka.ConsumerBase for the logger and DLQ plumbing.
+// baseFilterable are the filterable attributes every listing index shares.
+var baseFilterable = []string{"location_id", "category_id", "price_cents", "status", "_geo"}
+
+var sortable = []string{"price_cents", "created_at"}
+
+// Consumer reads listing events and taxonomy snapshots and mirrors them into
+// Meilisearch. It embeds sharedkafka.ConsumerBase for the logger and DLQ
+// plumbing.
 type Consumer struct {
 	*sharedkafka.ConsumerBase
-	Reader MessageReader
-	Search SearchClient
-	Index  string
+	Reader   MessageReader
+	Search   SearchClient
+	Taxonomy *taxonomy.Store
 }
 
-// New wires a kafka.Reader over the listing topics (consuming from the first
-// offset in the search-service group) with the search client.
-func New(logger *slog.Logger, brokers []string, dlqWriter sharedkafka.MessageWriter, dlqSchemaID int32, searchClient SearchClient) *Consumer {
+// New wires a kafka.Reader over the listing + taxonomy topics (consuming from
+// the first offset in the search-service group) with the search client and
+// taxonomy store.
+func New(logger *slog.Logger, brokers []string, dlqWriter sharedkafka.MessageWriter, dlqSchemaID int32, searchClient SearchClient, store *taxonomy.Store) *Consumer {
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     brokers,
 		GroupID:     ConsumerGroup,
-		GroupTopics: ListingTopics,
+		GroupTopics: AllTopics,
 		StartOffset: kafka.FirstOffset,
 	})
 	return &Consumer{
 		ConsumerBase: sharedkafka.NewConsumerBase(logger, dlqWriter, dlqSchemaID, ConsumerGroup, "search-service"),
 		Reader:       reader,
 		Search:       searchClient,
-		Index:        IndexName,
+		Taxonomy:     store,
 	}
 }
 
-// EnsureIndex configures the index filterable/sortable attributes so filters
-// (city_id, category_id, price, status, geo radius) and sorting (price,
-// created_at) work. _geo must be filterable for _geoRadius to be accepted.
+// EnsureIndex configures the legacy fallback index plus one index per
+// top-level category (root), each with the union of filterable attributes in
+// its subtree. _geo must be filterable for _geoRadius to be accepted.
 func (c *Consumer) EnsureIndex(ctx context.Context) error {
-	return c.Search.EnsureIndex(ctx, c.Index,
-		[]string{"location_id", "category_id", "price_cents", "status", "_geo"},
-		[]string{"price_cents", "created_at"})
+	if err := c.ensureOne(ctx, LegacyIndex, nil); err != nil {
+		return err
+	}
+	for _, root := range c.Taxonomy.Roots() {
+		if err := c.ensureOne(ctx, IndexPrefix+root, c.Taxonomy.AllKeys(root)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Consumer) ensureOne(ctx context.Context, index string, attrKeys []string) error {
+	filterable := append([]string{}, baseFilterable...)
+	for _, k := range attrKeys {
+		filterable = append(filterable, "attrs."+k)
+	}
+	return c.Search.EnsureIndex(ctx, index, filterable, sortable)
 }
 
 // Run blocks reading messages until ctx is cancelled. Messages that fail to
@@ -82,6 +116,12 @@ func (c *Consumer) Run(ctx context.Context) error {
 			c.Logger.Error("kafka read", "error", err)
 			continue
 		}
+		if msg.Topic == TaxonomyTopic {
+			if err := c.processTaxonomy(ctx, msg); err != nil {
+				c.WriteDLQ(ctx, msg, err)
+			}
+			continue
+		}
 		data, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), msg.Value)
 		if err != nil {
 			c.WriteDLQ(ctx, msg, err)
@@ -91,6 +131,51 @@ func (c *Consumer) Run(ctx context.Context) error {
 			c.WriteDLQ(ctx, msg, err)
 		}
 	}
+}
+
+// processTaxonomy applies a taxonomy.changed snapshot and re-configures the
+// per-category indexes.
+func (c *Consumer) processTaxonomy(ctx context.Context, msg kafka.Message) error {
+	data, err := sharedavro.DecodeKafka(sharedavro.TaxonomyEventSchema(), msg.Value)
+	if err != nil {
+		return fmt.Errorf("decode taxonomy: %w", err)
+	}
+	rawCats, ok := data["categories"].([]interface{})
+	if !ok {
+		return fmt.Errorf("taxonomy event missing categories")
+	}
+	cats := make([]taxonomy.Category, 0, len(rawCats))
+	for _, rc := range rawCats {
+		cm, ok := rc.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("taxonomy event: category not a record")
+		}
+		cat := taxonomy.Category{
+			ID:   sharedavro.GetString(cm, "id"),
+			Name: sharedavro.GetString(cm, "name"),
+		}
+		if p, ok := cm["parent_id"].(string); ok {
+			cat.ParentID = &p
+		}
+		if rawAttrs, ok := cm["attributes"].([]interface{}); ok {
+			for _, ra := range rawAttrs {
+				am, ok := ra.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				cat.Attributes = append(cat.Attributes, taxonomy.AttrDef{
+					Key:        sharedavro.GetString(am, "key"),
+					Label:      sharedavro.GetString(am, "label"),
+					Type:       taxonomy.AttrType(sharedavro.GetString(am, "type")),
+					Required:   getBool(am, "required"),
+					Searchable: getBool(am, "searchable"),
+				})
+			}
+		}
+		cats = append(cats, cat)
+	}
+	c.Taxonomy.Apply(cats)
+	return c.EnsureIndex(ctx)
 }
 
 // Close closes the reader and the search client (when it exposes Close).
@@ -114,11 +199,21 @@ func (c *Consumer) Close() error {
 	return nil
 }
 
-// process applies one decoded listing event to the index: created/updated
-// upsert the document, status_changed to archived deletes it.
+// process applies one decoded listing event to the category's index:
+// created/updated upsert the document, status_changed to archived deletes it.
+// Events for categories not yet known from a taxonomy snapshot fall back to
+// the legacy index without attribute typing.
 func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[string]interface{}) error {
 	evtType := sharedavro.GetString(data, "type")
 	id := sharedavro.GetString(data, "id")
+	root := c.Taxonomy.RootOf(sharedavro.GetString(data, "category_id"))
+	index := LegacyIndex
+	var schema []taxonomy.AttrDef
+	if root != "" {
+		index = IndexPrefix + root
+		schema = c.Taxonomy.Schema(sharedavro.GetString(data, "category_id"))
+	}
+
 	switch evtType {
 	case "created", "updated":
 		doc := map[string]any{
@@ -139,14 +234,60 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 				doc["_geo"] = map[string]any{"lat": lat, "lng": lon}
 			}
 		}
-		return c.Search.Upsert(ctx, c.Index, []map[string]any{doc})
+		if attrs := typedAttrs(data, schema); len(attrs) > 0 {
+			doc["attrs"] = attrs
+		}
+		return c.Search.Upsert(ctx, index, []map[string]any{doc})
 	case "status_changed":
 		if sharedavro.GetString(data, "status") == "archived" {
-			return c.Search.Delete(ctx, c.Index, []string{id})
+			return c.Search.Delete(ctx, index, []string{id})
 		}
 		// Other status changes leave the document in the index as-is.
 		return nil
 	default:
 		return fmt.Errorf("unknown listing event type %q", evtType)
 	}
+}
+
+// getBool reads an Avro-decoded boolean field (hamba/avro yields bool).
+func getBool(m map[string]interface{}, key string) bool {
+	if v, ok := m[key].(bool); ok {
+		return v
+	}
+	return false
+}
+
+// typedAttrs parses the event's JSON-encoded attributes string and types each
+// value according to the category's resolved schema. Unknown categories (no
+// schema) yield nil so the doc carries no attrs object.
+func typedAttrs(data map[string]interface{}, schema []taxonomy.AttrDef) map[string]any {
+	raw := sharedavro.GetString(data, "attributes")
+	if raw == "" {
+		return nil
+	}
+	var str map[string]string
+	if err := json.Unmarshal([]byte(raw), &str); err != nil {
+		return nil
+	}
+	if len(str) == 0 {
+		return nil
+	}
+	byKey := make(map[string]taxonomy.AttrType, len(schema))
+	for _, a := range schema {
+		byKey[a.Key] = a.Type
+	}
+	out := map[string]any{}
+	for k, v := range str {
+		switch byKey[k] {
+		case taxonomy.TypeNumber:
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				out[k] = f
+			}
+		case taxonomy.TypeBoolean:
+			out[k] = v == "true"
+		default:
+			out[k] = v
+		}
+	}
+	return out
 }

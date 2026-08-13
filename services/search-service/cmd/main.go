@@ -18,6 +18,7 @@ import (
 	"github.com/fv-fer/emptio/services/search-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/search-service/internal/handler"
 	"github.com/fv-fer/emptio/services/search-service/internal/service"
+	"github.com/fv-fer/emptio/services/search-service/internal/taxonomy"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -64,9 +65,10 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		Topic: "search-service-dlq",
 	}
 
-	cons = consumer.New(logger, cfg.KafkaBrokers, dlqWriter, dlqSchemaID, sc)
+	taxStore := taxonomy.NewStore()
+	cons = consumer.New(logger, cfg.KafkaBrokers, dlqWriter, dlqSchemaID, sc, taxStore)
 
-	svc := service.New(sc)
+	svc := service.New(sc, taxStore)
 	h := handler.New(svc)
 
 	mux.HandleFunc("GET /api/v1/search", h.Search)

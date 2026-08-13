@@ -36,8 +36,10 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		`CREATE TABLE IF NOT EXISTS users (
 			id TEXT PRIMARY KEY,
 			email TEXT UNIQUE NOT NULL,
-			password_hash TEXT NOT NULL,
+			password_hash TEXT,
 			name TEXT NOT NULL,
+			google_id TEXT UNIQUE,
+			facebook_id TEXT UNIQUE,
 			created_at TIMESTAMPTZ NOT NULL
 		)`,
 	}

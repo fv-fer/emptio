@@ -11,6 +11,7 @@ import (
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
 	"github.com/fv-fer/emptio/services/auth-service/internal/handler"
+	"github.com/fv-fer/emptio/services/auth-service/internal/oauth"
 	"github.com/fv-fer/emptio/services/auth-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/auth-service/internal/repository"
 	"github.com/fv-fer/emptio/services/auth-service/internal/service"
@@ -64,12 +65,17 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	}
 	pub = p
 
-	svc := service.New(repo, pub, logger, cfg.JWTSecret)
+	svc := service.New(repo, pub, oauth.NewVerifier(oauth.Config{
+		GoogleClientID:    sharedconfig.Getenv("GOOGLE_CLIENT_ID", ""),
+		FacebookAppID:     sharedconfig.Getenv("FACEBOOK_APP_ID", ""),
+		FacebookAppSecret: sharedconfig.Getenv("FACEBOOK_APP_SECRET", ""),
+	}), logger, cfg.JWTSecret)
 	h := handler.New(svc)
 
 	// Public routes.
 	mux.HandleFunc("POST /api/v1/auth/register", h.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
+	mux.HandleFunc("POST /api/v1/auth/oauth", h.OAuth)
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.Refresh)
 
 	// Protected route (JWT access token required).

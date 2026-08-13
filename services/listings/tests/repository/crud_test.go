@@ -22,17 +22,20 @@ func newTestRepo(t *testing.T) *repository.PostgresRepository {
 	}
 	cleanupTestListings(t)
 	ctx := context.Background()
+	// Create the repo first: its constructor runs initSchema, so a fresh DB
+	// (no service has ever started) has all tables before seedTaxonomy writes.
+	repo, err := repository.NewPostgresRepository(ctx, dsn)
+	if err != nil {
+		t.Fatalf("new postgres repository: %v", err)
+	}
+	t.Cleanup(repo.Close)
+
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("seed pool: %v", err)
 	}
 	seedTaxonomy(t, pool)
 	pool.Close()
-	repo, err := repository.NewPostgresRepository(ctx, dsn)
-	if err != nil {
-		t.Fatalf("new postgres repository: %v", err)
-	}
-	t.Cleanup(repo.Close)
 	return repo
 }
 
@@ -82,6 +85,11 @@ func seedTaxonomy(t *testing.T, pool *pgxpool.Pool) {
 			('donji-grad', 'neighbourhood', 'Donji grad', 'osijek', 45.548, 18.702),
 			('centar', 'neighbourhood', 'Centar', 'zagreb', 45.8131, 15.9775)
 			ON CONFLICT (id) DO NOTHING`,
+		`INSERT INTO category_attributes (category_id, key, label, type, required, searchable) VALUES
+			('vehicles', 'brand', 'Brand', 'string', false, true),
+			('cars', 'mileage_km', 'Mileage (km)', 'number', true, true),
+			('cars', 'fuel', 'Fuel', 'string', true, true)
+			ON CONFLICT (category_id, key) DO NOTHING`,
 	}
 	for _, q := range queries {
 		if _, err := pool.Exec(ctx, q); err != nil {
@@ -368,5 +376,138 @@ func TestLocationExists(t *testing.T) {
 	}
 	if missing {
 		t.Fatal("no-such-location should not exist")
+	}
+}
+
+func TestCategoryExists(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	ok, err := repo.CategoryExists(ctx, "cars")
+	if err != nil {
+		t.Fatalf("category exists: %v", err)
+	}
+	if !ok {
+		t.Fatal("seeded category cars should exist")
+	}
+	missing, err := repo.CategoryExists(ctx, "no-such-category")
+	if err != nil {
+		t.Fatalf("category exists: %v", err)
+	}
+	if missing {
+		t.Fatal("no-such-category should not exist")
+	}
+}
+
+func TestCategoryRoot(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	root, err := repo.CategoryRoot(ctx, "cars")
+	if err != nil {
+		t.Fatalf("category root: %v", err)
+	}
+	if root != "vehicles" {
+		t.Fatalf("root of cars = %q, want vehicles", root)
+	}
+	root, err = repo.CategoryRoot(ctx, "vehicles")
+	if err != nil {
+		t.Fatalf("category root: %v", err)
+	}
+	if root != "vehicles" {
+		t.Fatalf("root of vehicles = %q, want vehicles", root)
+	}
+	root, err = repo.CategoryRoot(ctx, "no-such-category")
+	if err != nil {
+		t.Fatalf("category root: %v", err)
+	}
+	if root != "" {
+		t.Fatalf("root of unknown = %q, want empty", root)
+	}
+}
+
+func TestGetCategoryAttributesInheritsFromAncestors(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	// cars inherits vehicles' 'brand' plus its own mileage_km + fuel.
+	// (Assert containment — other packages may add attrs to the shared DB.)
+	defs, err := repo.GetCategoryAttributes(ctx, "cars")
+	if err != nil {
+		t.Fatalf("category attributes: %v", err)
+	}
+	if defs == nil {
+		t.Fatal("cars should have a schema")
+	}
+	byKey := map[string]model.AttributeDef{}
+	for _, d := range defs {
+		byKey[d.Key] = d
+	}
+	for _, k := range []string{"brand", "mileage_km", "fuel"} {
+		if _, ok := byKey[k]; !ok {
+			t.Fatalf("cars schema missing %s: %+v", k, defs)
+		}
+	}
+	if byKey["mileage_km"].Type != model.AttrTypeNumber || !byKey["mileage_km"].Required {
+		t.Fatalf("mileage_km def = %+v", byKey["mileage_km"])
+	}
+
+	// vehicles keeps its own brand.
+	veh, err := repo.GetCategoryAttributes(ctx, "vehicles")
+	if err != nil {
+		t.Fatalf("category attributes: %v", err)
+	}
+	vehByKey := map[string]model.AttributeDef{}
+	for _, d := range veh {
+		vehByKey[d.Key] = d
+	}
+	if _, ok := vehByKey["brand"]; !ok {
+		t.Fatalf("vehicles schema missing brand: %+v", veh)
+	}
+
+	// Unknown category → nil, nil.
+	none, err := repo.GetCategoryAttributes(ctx, "no-such-category")
+	if err != nil {
+		t.Fatalf("category attributes: %v", err)
+	}
+	if none != nil {
+		t.Fatalf("unknown category schema = %+v, want nil", none)
+	}
+}
+
+func TestGetCategoryAttributesChildOverridesAncestor(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	// initSchema must run before the raw insert below touches
+	// category_attributes on a fresh DB.
+	repo := newTestRepo(t)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("override pool: %v", err)
+	}
+	// Add a parent attr and an overriding child attr, then verify the child wins.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO category_attributes (category_id, key, label, type, required, searchable) VALUES
+			('vehicles', 'brand', 'Brand (parent)', 'string', false, true),
+			('bikes', 'brand', 'Bike brand', 'string', true, true)
+		ON CONFLICT (category_id, key) DO UPDATE SET label = EXCLUDED.label`); err != nil {
+		pool.Close()
+		t.Fatalf("seed override: %v", err)
+	}
+	pool.Close()
+
+	defs, err := repo.GetCategoryAttributes(ctx, "bikes")
+	if err != nil {
+		t.Fatalf("category attributes: %v", err)
+	}
+	var brand *model.AttributeDef
+	for i := range defs {
+		if defs[i].Key == "brand" {
+			brand = &defs[i]
+		}
+	}
+	if brand == nil || brand.Label != "Bike brand" || !brand.Required {
+		t.Fatalf("bikes schema must override parent brand: %+v", defs)
 	}
 }

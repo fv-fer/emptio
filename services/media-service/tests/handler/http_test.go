@@ -184,8 +184,8 @@ func TestUploadInvalidMultipart(t *testing.T) {
 
 func TestUploadOverSizeLimit(t *testing.T) {
 	h := handler.New(&mockService{})
-	big := bytes.Repeat([]byte("a"), 10<<20+1) // 10MB + 1
-	rec := doMultipart(t, newMux(h), "user-1", "lst-1", "file", "big.jpg", big)
+	big := bytes.Repeat([]byte("a"), 200<<20+1) // 200MB + 1
+	rec := doMultipart(t, newMux(h), "user-1", "lst-1", "file", "big.mp4", big)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
 	}

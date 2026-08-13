@@ -1,0 +1,28 @@
+{
+  "type": "record",
+  "name": "TaxonomyEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "type", "type": {"type": "enum", "name": "TaxonomyEventType", "symbols": ["changed"]}},
+    {"name": "categories", "type": {"type": "array", "items": {
+      "type": "record",
+      "name": "CategoryDef",
+      "fields": [
+        {"name": "id", "type": "string"},
+        {"name": "name", "type": "string"},
+        {"name": "parent_id", "type": ["null", "string"], "default": null},
+        {"name": "attributes", "type": {"type": "array", "items": {
+          "type": "record",
+          "name": "AttributeDef",
+          "fields": [
+            {"name": "key", "type": "string"},
+            {"name": "label", "type": "string"},
+            {"name": "type", "type": {"type": "enum", "name": "AttributeType", "symbols": ["number", "string", "boolean"]}},
+            {"name": "required", "type": "boolean", "default": false},
+            {"name": "searchable", "type": "boolean", "default": true}
+          ]
+        }}, "default": []}
+      ]
+    }}, "default": []}
+  ]
+}
