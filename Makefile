@@ -1,21 +1,27 @@
 COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
-TOPICS := listings.created listings.updated listings.status_changed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested search-service-dlq
+TOPICS := listings.created listings.updated listings.status_changed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq
 
-.PHONY: up down ps logs topics test test-repo tidy gen-schemas build run
+.PHONY: up down ps logs topics db seed-taxonomy clean setup test test-repo tidy gen-schemas build run
 
 up: ## start all infra + services, then create databases + topics
-	$(COMPOSE) up -d --wait
+	$(COMPOSE) up -d --wait --build
 	$(MAKE) db topics
 
 down:
 	$(COMPOSE) down
 
-ps:
-	$(COMPOSE) ps
+clean: ## stop everything, remove all volumes 
+	$(COMPOSE) down -v
+	docker volume prune -f
 
-logs:
-	$(COMPOSE) logs -f
+setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy seed
+	$(COMPOSE) up -d --wait postgres redpanda redis minio meilisearch console
+	$(MAKE) db topics
+	$(MAKE) up
+	$(MAKE) seed-taxonomy
+	@echo "emptio ready: gateway http://localhost:8080, Console http://localhost:8082"
+
 
 topics: ## create Kafka topics (idempotent, 3 partitions, auto-create is off)
 	@for t in $(TOPICS); do \
@@ -28,6 +34,9 @@ db: ## create per-service databases (idempotent)
 		docker compose exec -T postgres psql -U emptio -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$db'" | grep -q 1 \
 			|| docker compose exec -T postgres psql -U emptio -d postgres -c "CREATE DATABASE $$db"; \
 	done
+
+seed-taxonomy: ## load canonical category + attribute schemas, publish taxonomy.changed (requires make up)
+	$(COMPOSE) run --rm seedtaxonomy -schemas /schemas/category_attributes.json
 
 test: ## unit + black-box tests (no infra needed)
 	@cd internal/go && go test ./... -count=1
@@ -50,8 +59,3 @@ gen-schemas: ## copy canonical schemas into the shared avro package
 
 build:
 	$(COMPOSE) build
-
-run: ## build + start everything, follow logs
-	$(COMPOSE) up -d --build
-	$(MAKE) topics
-	$(COMPOSE) logs -f

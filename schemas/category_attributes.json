@@ -1,0 +1,88 @@
+{
+  "categories": [
+    {
+      "id": "electronics",
+      "name": "Electronics",
+      "attributes": []
+    },
+    {
+      "id": "phones",
+      "name": "Phones",
+      "parent_id": "electronics",
+      "attributes": [
+        {"key": "brand", "label": "Brand", "type": "string", "required": true, "searchable": true},
+        {"key": "storage_gb", "label": "Storage (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "cameras",
+      "name": "Cameras",
+      "parent_id": "electronics",
+      "attributes": [
+        {"key": "brand", "label": "Brand", "type": "string", "required": true, "searchable": true},
+        {"key": "megapixels", "label": "Megapixels", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "furniture",
+      "name": "Furniture",
+      "attributes": []
+    },
+    {
+      "id": "sofas",
+      "name": "Sofas",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "material", "label": "Material", "type": "string", "required": false, "searchable": true},
+        {"key": "seats", "label": "Seats", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "tables",
+      "name": "Tables",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "material", "label": "Material", "type": "string", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "vehicles",
+      "name": "Vehicles",
+      "attributes": []
+    },
+    {
+      "id": "cars",
+      "name": "Cars",
+      "parent_id": "vehicles",
+      "attributes": [
+        {"key": "mileage_km", "label": "Mileage (km)", "type": "number", "required": true, "searchable": true},
+        {"key": "fuel", "label": "Fuel", "type": "string", "required": true, "searchable": true},
+        {"key": "year", "label": "Year", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "bikes",
+      "name": "Bikes",
+      "parent_id": "vehicles",
+      "attributes": [
+        {"key": "wheel_size_inch", "label": "Wheel size (inch)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "realestate",
+      "name": "Real estate",
+      "attributes": []
+    },
+    {
+      "id": "flats",
+      "name": "Flats",
+      "parent_id": "realestate",
+      "attributes": [
+        {"key": "area_m2", "label": "Area (m²)", "type": "number", "required": true, "searchable": true},
+        {"key": "rooms", "label": "Rooms", "type": "number", "required": true, "searchable": true},
+        {"key": "furnished", "label": "Furnished", "type": "boolean", "required": false, "searchable": true}
+      ]
+    }
+  ]
+}
