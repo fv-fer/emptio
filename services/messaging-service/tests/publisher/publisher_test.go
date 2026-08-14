@@ -67,3 +67,66 @@ func TestPublishCreated(t *testing.T) {
 		t.Fatalf("decoded ids = %v", data)
 	}
 }
+
+func TestPublishCreatedWithAttachment(t *testing.T) {
+	w := &mockWriter{}
+	p := publisher.NewWithWriter(w)
+
+	evt := model.MessageCreatedEvent{
+		ID:             "m-2",
+		ConversationID: "c-1",
+		SenderID:       "u-1",
+		Text:           "photo",
+		CreatedAt:      time.Unix(1700000000, 0).UTC(),
+		Attachment: &model.Attachment{
+			ID:          "att-1",
+			Type:        "image",
+			Keys:        map[string]string{"thumb": "chat/c-1/att-1/thumb.webp"},
+			ContentType: "image/jpeg",
+		},
+	}
+	if err := p.PublishCreated(context.Background(), evt); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	data, err := sharedavro.DecodeKafka(sharedavro.MessageEventSchema(), w.msgs[0].Value)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// The attachment union decodes to a single-key map keyed by the schema's
+	// full name, with the record fields nested inside.
+	innerRaw, ok := data["attachment"].(map[string]any)
+	if !ok || len(innerRaw) != 1 {
+		t.Fatalf("decoded attachment = %v (want 1-key union map)", data["attachment"])
+	}
+	attRaw, ok := innerRaw["emptio.events.MessageAttachment"].(map[string]any)
+	if !ok {
+		t.Fatalf("union key missing: %v", innerRaw)
+	}
+	if attRaw["id"] != "att-1" || attRaw["type"] != "image" {
+		t.Fatalf("decoded attachment = %v", attRaw)
+	}
+	keys, ok := attRaw["keys"].(map[string]any)
+	if !ok || keys["thumb"] != "chat/c-1/att-1/thumb.webp" {
+		t.Fatalf("decoded keys = %v", attRaw["keys"])
+	}
+}
+
+func TestPublishCreatedNoAttachmentDefaultsNull(t *testing.T) {
+	w := &mockWriter{}
+	p := publisher.NewWithWriter(w)
+
+	evt := model.MessageCreatedEvent{
+		ID: "m-3", ConversationID: "c-1", SenderID: "u-1", Text: "hi",
+		CreatedAt: time.Unix(1700000000, 0).UTC(),
+	}
+	if err := p.PublishCreated(context.Background(), evt); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	data, err := sharedavro.DecodeKafka(sharedavro.MessageEventSchema(), w.msgs[0].Value)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if data["attachment"] != nil {
+		t.Fatalf("decoded attachment = %v, want nil", data["attachment"])
+	}
+}

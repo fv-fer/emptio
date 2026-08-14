@@ -10,10 +10,10 @@ import (
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
+	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
 	sharedstorage "github.com/fv-fer/emptio/internal/pkg/storage"
 	"github.com/fv-fer/emptio/services/media-service/internal/handler"
-	"github.com/fv-fer/emptio/services/media-service/internal/processor"
 	"github.com/fv-fer/emptio/services/media-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/media-service/internal/repository"
 	"github.com/fv-fer/emptio/services/media-service/internal/service"
@@ -65,7 +65,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("publisher", "error", err)
 		os.Exit(1)
 	}
-	proc := processor.NewFFmpegProcessor()
+	proc := sharedmedia.NewFFmpegProcessor()
 	svc := service.New(repo, st, proc, pub, logger)
 	h := handler.New(svc)
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)

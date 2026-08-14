@@ -37,6 +37,11 @@ func NewWithWriter(w sharedkafka.MessageWriter) *Publisher {
 	return &Publisher{sharedkafka.NewPublisherWithWriter(w, topic, 1, 2)}
 }
 
+// messageAttachmentUnion is the Avro union key for the MessageAttachment
+// record (full name = namespace + name). hamba/avro encodes unions as
+// single-entry maps keyed by the branch's full name.
+const messageAttachmentUnion = "emptio.events.MessageAttachment"
+
 // PublishCreated emits a messages.created event (key = message id).
 func (p *Publisher) PublishCreated(ctx context.Context, evt model.MessageCreatedEvent) error {
 	data := map[string]interface{}{
@@ -46,6 +51,16 @@ func (p *Publisher) PublishCreated(ctx context.Context, evt model.MessageCreated
 		"sender_id":       evt.SenderID,
 		"text":            evt.Text,
 		"created_at":      evt.CreatedAt.Unix(),
+	}
+	if evt.Attachment != nil {
+		data["attachment"] = map[string]interface{}{
+			messageAttachmentUnion: map[string]interface{}{
+				"id":           evt.Attachment.ID,
+				"type":         evt.Attachment.Type,
+				"keys":         evt.Attachment.Keys,
+				"content_type": evt.Attachment.ContentType,
+			},
+		}
 	}
 	return p.Write(ctx, evt.ID, sharedavro.MessageEventSchema(), data)
 }

@@ -142,6 +142,9 @@ services:
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       REDIS_ADDR: redis:6379
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: emptio
+      MINIO_SECRET_KEY: emptio12345
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
     ports:
       - "8095:8080"
@@ -151,4 +154,6 @@ services:
       redpanda:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy

@@ -10,8 +10,10 @@ import (
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
+	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
 	sharedredis "github.com/fv-fer/emptio/internal/pkg/redis"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
+	sharedstorage "github.com/fv-fer/emptio/internal/pkg/storage"
 	"github.com/fv-fer/emptio/services/messaging-service/internal/handler"
 	"github.com/fv-fer/emptio/services/messaging-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/messaging-service/internal/repository"
@@ -66,7 +68,13 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("redis", "error", err)
 		os.Exit(1)
 	}
-	svc := service.New(repo, pub, rds, logger)
+	st, err := sharedstorage.New(cfg.MinioEndpoint, cfg.MinioAccessKey, cfg.MinioSecretKey, false)
+	if err != nil {
+		logger.Error("storage", "error", err)
+		os.Exit(1)
+	}
+	proc := sharedmedia.NewFFmpegProcessor()
+	svc := service.New(repo, pub, rds, st, proc, logger)
 	h := handler.New(svc)
 	wsH := ws.New(cfg.JWTSecret, svc, &wsClientAdapter{Client: rds}, logger)
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)
@@ -75,6 +83,8 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("GET /api/v1/conversations", protected(http.HandlerFunc(h.ListConversations)))
 	mux.Handle("POST /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.SendMessage)))
 	mux.Handle("GET /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.ListMessages)))
+	mux.Handle("POST /api/v1/conversations/{id}/attachments", protected(http.HandlerFunc(h.UploadAttachment)))
+	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}", protected(http.HandlerFunc(h.AttachmentURL)))
 	mux.Handle("GET /api/v1/ws", wsH) // token passed via query param (WS cannot set headers)
 }
 

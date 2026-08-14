@@ -10,11 +10,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/fv-fer/emptio/services/messaging-service/internal/model"
 )
 
 const base = "http://localhost:8080"
@@ -72,13 +76,47 @@ func main() {
 	}
 	fmt.Println("PASS: message persisted, REST history correct")
 
-	fmt.Println("PHASE 4 E2E OK")
+	// 8. Ann uploads a photo into the conversation, then sends a message
+	//    referencing it; Bob must receive the attachment keys over WS.
+	attID := uploadAttachment(ctx, annTok, convID, "testdata/photo.jpg")
+	sendFrame(annWS, map[string]any{
+		"type": "message", "conversation_id": convID, "text": "here's the photo", "attachment_id": attID,
+	})
+	got = readFrame(bobWS, 5*time.Second)
+	if got == nil {
+		fatal("bob received no attachment frame")
+	}
+	_ = json.Unmarshal(got, &msg)
+	if msg.Type != "message" || msg.Text != "here's the photo" || msg.Attachment == nil || msg.Attachment.ID != attID {
+		fatal(fmt.Sprintf("bob got unexpected attachment frame: %s", got))
+	}
+	if !strings.HasPrefix(msg.Attachment.Keys["thumb"], "chat/"+convID+"/") {
+		fatal(fmt.Sprintf("attachment keys not chat-scoped: %+v", msg.Attachment.Keys))
+	}
+	fmt.Println("PASS: photo uploaded, keys relayed ann->bob over WS")
+
+	// 9. Bob presigns the thumb on demand (keys stored, URLs minted on GET).
+	url := attachmentURL(ctx, bobTok, convID, attID, "thumb")
+	if !strings.HasPrefix(url, "http") {
+		fatal(fmt.Sprintf("presigned url = %q", url))
+	}
+	fmt.Println("PASS: attachment presigned on demand")
+
+	// 10. History still carries the keys after a fresh read (durable).
+	msgs = listMessages(ctx, annTok, convID)
+	if len(msgs) != 2 || msgs[1].Attachment == nil || msgs[1].Attachment.ID != attID {
+		fatal(fmt.Sprintf("history attachment = %+v (len %d)", msgs, len(msgs)))
+	}
+	fmt.Println("PASS: attachment keys durable in history")
+
+	fmt.Println("PHASE 4 E2E OK (with attachments)")
 }
 
 type frame struct {
-	Type           string `json:"type"`
-	Text           string `json:"text"`
-	ConversationID string `json:"conversation_id"`
+	Type           string                `json:"type"`
+	Text           string                `json:"text"`
+	ConversationID string                `json:"conversation_id"`
+	Attachment     *model.Attachment     `json:"attachment,omitempty"`
 }
 
 func ts() string { return fmt.Sprintf("%d", time.Now().UnixNano()%1e9) }
@@ -173,6 +211,67 @@ func listMessages(ctx context.Context, token, convID string) []frame {
 	var resp []frame
 	doJSON(ctx, http.MethodGet, "/api/v1/conversations/"+convID+"/messages", "", token, &resp)
 	return resp
+}
+
+// uploadAttachment POSTs a multipart file to the conversation and returns the
+// attachment id (keys are stored server-side, never sent back as URLs).
+func uploadAttachment(ctx context.Context, token, convID, filePath string) string {
+	f, err := os.Open(filePath)
+	if err != nil {
+		fatal("open testdata: " + err.Error())
+	}
+	defer f.Close()
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filepath.Base(filePath))
+	if err != nil {
+		fatal("form file: " + err.Error())
+	}
+	if _, err := io.Copy(fw, f); err != nil {
+		fatal("copy form: " + err.Error())
+	}
+	if err := mw.Close(); err != nil {
+		fatal("close multipart: " + err.Error())
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/conversations/"+convID+"/attachments", &buf)
+	if err != nil {
+		fatal("upload req: " + err.Error())
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fatal("upload: " + err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusCreated {
+		fatal(fmt.Sprintf("upload -> %d: %s", resp.StatusCode, raw))
+	}
+	var att struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &att); err != nil {
+		fatal("upload decode: " + err.Error())
+	}
+	if att.ID == "" {
+		fatal("upload returned no attachment id")
+	}
+	return att.ID
+}
+
+// attachmentURL presigns one size on demand.
+func attachmentURL(ctx context.Context, token, convID, attID, size string) string {
+	var resp struct {
+		URL string `json:"url"`
+	}
+	doJSON(ctx, http.MethodGet, "/api/v1/conversations/"+convID+"/attachments/"+attID+"/"+size, "", token, &resp)
+	if resp.URL == "" {
+		fatal("attachment url empty")
+	}
+	return resp.URL
 }
 
 func doJSON(ctx context.Context, method, path, body, token string, out any) {

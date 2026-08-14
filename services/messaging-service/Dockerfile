@@ -10,7 +10,7 @@ COPY services/messaging-service .
 RUN CGO_ENABLED=0 go build -o /out/server ./cmd
 
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates && adduser -D -u 10001 app
+RUN apk add --no-cache ffmpeg ca-certificates && adduser -D -u 10001 app
 COPY --from=builder /out/server /usr/local/bin/server
 USER app
 EXPOSE 8080

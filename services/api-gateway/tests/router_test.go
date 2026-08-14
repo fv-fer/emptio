@@ -125,6 +125,8 @@ func TestRouteCoverage(t *testing.T) {
 		{method: http.MethodGet, path: "/api/v1/conversations", public: false},
 		{method: http.MethodPost, path: "/api/v1/conversations/c1/messages", public: false},
 		{method: http.MethodGet, path: "/api/v1/conversations/c1/messages", public: false},
+		{method: http.MethodPost, path: "/api/v1/conversations/c1/attachments", public: false},
+		{method: http.MethodGet, path: "/api/v1/conversations/c1/attachments/a1/thumb", public: false},
 		{method: http.MethodGet, path: "/api/v1/ws?token=abc", public: true},
 	}
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -16,12 +17,17 @@ import (
 
 const defaultPageSize = 50
 
+// maxUploadBytes caps attachment uploads (same limit as media-service).
+const maxUploadBytes = 200 << 20
+
 // Service is the handler's view of the messaging service.
 type Service interface {
 	CreateConversation(ctx context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error)
 	ListConversations(ctx context.Context, userID string) ([]*model.ConversationSummary, error)
 	ListMessages(ctx context.Context, userID, conversationID string, limit, offset int) ([]*model.Message, error)
-	SendMessage(ctx context.Context, userID, conversationID, text string) (*model.Message, error)
+	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID string) (*model.Message, error)
+	UploadAttachment(ctx context.Context, userID, conversationID string, src io.Reader, contentType string) (*model.Attachment, error)
+	AttachmentURL(ctx context.Context, userID, conversationID, attID, size string) (string, error)
 }
 
 type Handler struct {
@@ -66,7 +72,8 @@ func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 }
 
 type sendMessageReq struct {
-	Text string `json:"text"`
+	Text         string `json:"text"`
+	AttachmentID string `json:"attachment_id"`
 }
 
 // SendMessage handles POST /api/v1/conversations/{id}/messages.
@@ -78,12 +85,48 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	convID := r.PathValue("id")
 	userID := sharedauth.UserIDFromContext(r.Context())
-	m, err := h.svc.SendMessage(r.Context(), userID, convID, req.Text)
+	m, err := h.svc.SendMessage(r.Context(), userID, convID, req.Text, req.AttachmentID)
 	if err != nil {
 		h.writeError(w, err)
 		return
 	}
 	_ = httphelper.EncodeJSONStatus(w, m, http.StatusCreated)
+}
+
+// UploadAttachment handles POST /api/v1/conversations/{id}/attachments
+// (multipart form with a "file" field).
+func (h *Handler) UploadAttachment(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid multipart form", http.StatusBadRequest)
+		return
+	}
+	convID := r.PathValue("id")
+	userID := sharedauth.UserIDFromContext(r.Context())
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "file is required", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+	att, err := h.svc.UploadAttachment(r.Context(), userID, convID, file, header.Header.Get("Content-Type"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSONStatus(w, att, http.StatusCreated)
+}
+
+// AttachmentURL handles GET /api/v1/conversations/{id}/attachments/{attID}/{size}.
+func (h *Handler) AttachmentURL(w http.ResponseWriter, r *http.Request) {
+	convID, attID, size := r.PathValue("id"), r.PathValue("attID"), r.PathValue("size")
+	userID := sharedauth.UserIDFromContext(r.Context())
+	url, err := h.svc.AttachmentURL(r.Context(), userID, convID, attID, size)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string]string{"url": url})
 }
 
 // ListMessages handles GET /api/v1/conversations/{id}/messages.

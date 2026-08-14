@@ -14,8 +14,8 @@ import (
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
+	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
 	"github.com/fv-fer/emptio/services/media-service/internal/model"
-	"github.com/fv-fer/emptio/services/media-service/internal/processor"
 )
 
 const (
@@ -59,21 +59,11 @@ func New(repo Repository, storage Storage, processor Processor, pub Publisher, l
 // variants, presigns each variant (24h), and publishes a media.processed
 // event. On processing failure the media row is marked failed.
 func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Reader, size int64, contentType string) (*model.Media, map[string]string, error) {
-	tmpDir, err := os.MkdirTemp("", "media-upload-*")
-	if err != nil {
-		return nil, nil, fmt.Errorf("temp dir: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	// Materialize the upload so it can feed both storage and ffmpeg.
-	srcPath := filepath.Join(tmpDir, "orig")
-	written, err := s.writeTemp(srcPath, src)
+	srcPath, sizes, cleanup, err := sharedmedia.ProcessUpload(ctx, s.processor, src, contentType)
 	if err != nil {
 		return nil, nil, err
 	}
-	if size <= 0 {
-		size = written
-	}
+	defer cleanup()
 
 	id := idgen.NewID()
 	origKey := "orig/" + id
@@ -84,10 +74,18 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 	// reads it. Videos are NOT stored as originals — the 720p/30s mp4 is the
 	// only artifact kept, saving the raw upload's space. Images keep the
 	// original (cheap, and it's the source of truth for the webp variants).
-	if !processor.IsVideoContentType(contentType) {
+	if !sharedmedia.IsVideoContentType(contentType) {
 		orig, err := os.Open(srcPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("open original: %w", err)
+		}
+		st, err := orig.Stat()
+		if err != nil {
+			orig.Close()
+			return nil, nil, fmt.Errorf("stat original: %w", err)
+		}
+		if size <= 0 {
+			size = st.Size()
 		}
 		putErr := s.storage.Put(ctx, bucketMedia, origKey, orig, size, contentType)
 		orig.Close()
@@ -107,16 +105,6 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 	}
 	if err := s.repo.Create(ctx, media); err != nil {
 		return nil, nil, err
-	}
-
-	outDir := filepath.Join(tmpDir, "out")
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return nil, nil, fmt.Errorf("out dir: %w", err)
-	}
-	sizes, err := s.processor.Process(ctx, srcPath, outDir, contentType)
-	if err != nil {
-		_ = s.repo.SetStatus(ctx, id, model.StatusFailed)
-		return nil, nil, fmt.Errorf("process media: %w", err)
 	}
 
 	urls := make(map[string]string, len(sizes))
