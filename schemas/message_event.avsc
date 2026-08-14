@@ -8,6 +8,16 @@
     {"name": "conversation_id", "type": "string"},
     {"name": "sender_id", "type": "string"},
     {"name": "text", "type": "string"},
-    {"name": "created_at", "type": "long"}
+    {"name": "created_at", "type": "long"},
+    {"name": "attachment", "type": ["null", {
+      "type": "record",
+      "name": "MessageAttachment",
+      "fields": [
+        {"name": "id", "type": "string"},
+        {"name": "type", "type": "string"},
+        {"name": "keys", "type": {"type": "map", "values": "string"}},
+        {"name": "content_type", "type": "string"}
+      ]
+    }], "default": null}
   ]
 }

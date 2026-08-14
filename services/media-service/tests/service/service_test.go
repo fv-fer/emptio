@@ -295,7 +295,7 @@ func TestProcessUploadVideo(t *testing.T) {
 	}
 }
 
-func TestProcessUploadProcessorErrorMarksFailed(t *testing.T) {
+func TestProcessUploadProcessorError(t *testing.T) {
 	repo := &mockRepo{}
 	st := &mockStorage{}
 	proc := &mockProcessor{err: errors.New("ffmpeg exploded")}
@@ -306,15 +306,17 @@ func TestProcessUploadProcessorErrorMarksFailed(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	if len(repo.statusSet) != 1 || repo.statusSet[0] != model.StatusFailed {
-		t.Fatalf("statusSet = %v, want [failed]", repo.statusSet)
+	// Processing runs before anything is persisted: on failure there is no
+	// media row, no stored objects, and no event (sharedmedia.ProcessUpload
+	// owns the transcode step and cleans up its temp dir).
+	if len(repo.statusSet) != 0 {
+		t.Fatalf("statusSet = %v, want [] (no row created)", repo.statusSet)
+	}
+	if len(st.putCalls) != 0 {
+		t.Fatalf("Put calls = %d, want 0 (nothing stored)", len(st.putCalls))
 	}
 	if len(pub.events) != 0 {
 		t.Fatal("published despite processing failure")
-	}
-	// The original is still stored before processing begins.
-	if len(st.putCalls) != 1 {
-		t.Fatalf("Put calls = %d, want 1 (orig only)", len(st.putCalls))
 	}
 }
 
