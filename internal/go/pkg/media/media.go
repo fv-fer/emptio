@@ -1,6 +1,6 @@
-// Package processor converts source media into the thumb/web/hd WebP sizes
-// (images) or a poster + H.264 MP4 (videos).
-package processor
+// Package media provides the shared FFmpeg transcode pipeline: source media
+// becomes thumb/web/hd WebP sizes (images) or poster + H.264 MP4 (videos).
+package media
 
 import (
 	"bytes"

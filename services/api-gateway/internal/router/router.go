@@ -69,6 +69,10 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/conversations/{id}/messages", rl.Middleware(authMw(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("POST /api/v1/conversations/{id}/attachments", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/ws", rl.Middleware(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL))))
 }

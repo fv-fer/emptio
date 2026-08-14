@@ -45,6 +45,7 @@ func cleanPool(t *testing.T) {
 	}
 	defer pool.Close()
 	_, _ = pool.Exec(ctx, `DELETE FROM messages WHERE conversation_id LIKE 'test-conv-%'`)
+	_, _ = pool.Exec(ctx, `DELETE FROM attachments WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM conversations WHERE id LIKE 'test-conv-%'`)
 }
 
@@ -154,5 +155,98 @@ func TestIsParticipant(t *testing.T) {
 	ok, err = repo.IsParticipant(ctx, "missing", "test-buyer-part")
 	if err != nil || ok {
 		t.Fatalf("missing conv: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestAttachmentCRUDAndOwnership(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	c := &model.Conversation{ID: "test-conv-att", ListingID: "l1", BuyerID: "test-buyer-att", SellerID: "test-seller-att", CreatedAt: time.Now().UTC()}
+	if err := repo.CreateConversation(ctx, c); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+
+	att := &model.Attachment{
+		ID:          "test-att-1",
+		Type:        "image",
+		Keys:        map[string]string{"thumb": "chat/test-conv-att/test-att-1/thumb.webp", "web": "chat/test-conv-att/test-att-1/web.webp"},
+		ContentType: "image/jpeg",
+	}
+	if err := repo.CreateAttachment(ctx, att, c.ID); err != nil {
+		t.Fatalf("create attachment: %v", err)
+	}
+	got, err := repo.GetAttachment(ctx, att.ID)
+	if err != nil || got == nil {
+		t.Fatalf("get attachment: got=%+v err=%v", got, err)
+	}
+	if got.Type != "image" || len(got.Keys) != 2 || got.Keys["thumb"] != att.Keys["thumb"] {
+		t.Fatalf("attachment round-trip = %+v", got)
+	}
+
+	owns, err := repo.IsAttachmentInConversation(ctx, att.ID, c.ID)
+	if err != nil || !owns {
+		t.Fatalf("own conversation: owns=%v err=%v", owns, err)
+	}
+	owns, err = repo.IsAttachmentInConversation(ctx, att.ID, "other-conv")
+	if err != nil || owns {
+		t.Fatalf("foreign conversation: owns=%v err=%v", owns, err)
+	}
+}
+
+func TestMessageWithAttachmentRoundTrip(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	c := &model.Conversation{ID: "test-conv-attmsg", ListingID: "l1", BuyerID: "test-buyer-attmsg", SellerID: "test-seller-attmsg", CreatedAt: time.Now().UTC()}
+	if err := repo.CreateConversation(ctx, c); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+	att := &model.Attachment{
+		ID:          "test-att-2",
+		Type:        "image",
+		Keys:        map[string]string{"thumb": "chat/test-conv-attmsg/test-att-2/thumb.webp"},
+		ContentType: "image/jpeg",
+	}
+	if err := repo.CreateAttachment(ctx, att, c.ID); err != nil {
+		t.Fatalf("create attachment: %v", err)
+	}
+
+	msg := &model.Message{
+		ID:             "test-msg-att",
+		ConversationID: c.ID,
+		SenderID:       "test-buyer-attmsg",
+		Text:           "photo",
+		Attachment:     att,
+		CreatedAt:      time.Now().UTC(),
+	}
+	if err := repo.CreateMessage(ctx, msg); err != nil {
+		t.Fatalf("create message: %v", err)
+	}
+	list, err := repo.ListMessages(ctx, c.ID, 10, 0)
+	if err != nil {
+		t.Fatalf("list messages: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("got %d messages, want 1", len(list))
+	}
+	if list[0].Attachment == nil || list[0].Attachment.ID != "test-att-2" {
+		t.Fatalf("message attachment = %+v", list[0].Attachment)
+	}
+	if list[0].Attachment.Keys["thumb"] != "chat/test-conv-attmsg/test-att-2/thumb.webp" {
+		t.Fatalf("attachment keys = %+v", list[0].Attachment.Keys)
+	}
+
+	// A message without an attachment stays nil.
+	plain := &model.Message{ID: "test-msg-plain", ConversationID: c.ID, SenderID: "test-buyer-attmsg", Text: "hi", CreatedAt: time.Now().UTC()}
+	if err := repo.CreateMessage(ctx, plain); err != nil {
+		t.Fatalf("create plain message: %v", err)
+	}
+	last, err := repo.LastMessage(ctx, c.ID)
+	if err != nil || last == nil {
+		t.Fatalf("last message: %+v err=%v", last, err)
+	}
+	if last.Attachment != nil {
+		t.Fatalf("plain message attachment = %+v, want nil", last.Attachment)
 	}
 }
