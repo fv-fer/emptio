@@ -57,6 +57,24 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations/{id}/children", rl.Middleware(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL))))
+
+	// Messaging: REST is JWT-protected; the WebSocket route passes the token
+	// in ?token= (WS cannot set headers), so it proxies without gateway auth
+	// and lets messaging-service validate the token itself.
+	mux.Handle("POST /api/v1/conversations", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("GET /api/v1/conversations", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("POST /api/v1/conversations/{id}/messages", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("GET /api/v1/conversations/{id}/messages", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("POST /api/v1/conversations/{id}/attachments", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("GET /api/v1/ws", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL))))
 }
 
 // parseURL parses a proxy target URL, exiting on error: a malformed target

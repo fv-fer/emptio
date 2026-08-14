@@ -1,0 +1,531 @@
+package service_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
+	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
+	"github.com/fv-fer/emptio/services/messaging-service/internal/model"
+	"github.com/fv-fer/emptio/services/messaging-service/internal/service"
+	"github.com/redis/go-redis/v9"
+)
+
+// mockRepo implements service.Repository.
+type mockRepo struct {
+	convs          []*model.Conversation
+	msgs           []*model.Message
+	atts           []*model.Attachment
+	attConvs       map[string]string // attachmentID -> conversationID
+	createConvErr  error
+	isParticipant  bool
+	convErr        error
+	lastErr        error
+	createMsgErr   error
+	listMsgsErr    error
+	createdConvIDs []string
+	createdMsgIDs  []string
+	createdAttIDs  []string
+}
+
+func (m *mockRepo) CreateConversation(_ context.Context, c *model.Conversation) error {
+	if m.createConvErr != nil {
+		return m.createConvErr
+	}
+	for _, ex := range m.convs {
+		if ex.ListingID == c.ListingID && ex.BuyerID == c.BuyerID {
+			return sharederrors.ErrConflict
+		}
+	}
+	m.createdConvIDs = append(m.createdConvIDs, c.ID)
+	m.convs = append(m.convs, c)
+	return nil
+}
+
+func (m *mockRepo) GetConversation(_ context.Context, id string) (*model.Conversation, error) {
+	if m.convErr != nil {
+		return nil, m.convErr
+	}
+	for _, c := range m.convs {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepo) ListConversations(_ context.Context, userID string) ([]*model.Conversation, error) {
+	var out []*model.Conversation
+	for _, c := range m.convs {
+		if c.BuyerID == userID || c.SellerID == userID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *mockRepo) IsParticipant(_ context.Context, _ string, _ string) (bool, error) {
+	return m.isParticipant, nil
+}
+
+func (m *mockRepo) LastMessage(_ context.Context, conversationID string) (*model.Message, error) {
+	if m.lastErr != nil {
+		return nil, m.lastErr
+	}
+	for i := len(m.msgs) - 1; i >= 0; i-- {
+		if m.msgs[i].ConversationID == conversationID {
+			return m.msgs[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepo) CreateMessage(_ context.Context, msg *model.Message) error {
+	if m.createMsgErr != nil {
+		return m.createMsgErr
+	}
+	m.createdMsgIDs = append(m.createdMsgIDs, msg.ID)
+	m.msgs = append(m.msgs, msg)
+	return nil
+}
+
+func (m *mockRepo) ListMessages(_ context.Context, conversationID string, limit, offset int) ([]*model.Message, error) {
+	if m.listMsgsErr != nil {
+		return nil, m.listMsgsErr
+	}
+	var out []*model.Message
+	for _, msg := range m.msgs {
+		if msg.ConversationID == conversationID {
+			out = append(out, msg)
+		}
+	}
+	return out, nil
+}
+
+func (m *mockRepo) CreateAttachment(_ context.Context, a *model.Attachment, conversationID string) error {
+	m.createdAttIDs = append(m.createdAttIDs, a.ID)
+	m.atts = append(m.atts, a)
+	if m.attConvs == nil {
+		m.attConvs = map[string]string{}
+	}
+	m.attConvs[a.ID] = conversationID
+	return nil
+}
+
+func (m *mockRepo) GetAttachment(_ context.Context, id string) (*model.Attachment, error) {
+	for _, a := range m.atts {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepo) IsAttachmentInConversation(_ context.Context, attID, conversationID string) (bool, error) {
+	return m.attConvs != nil && m.attConvs[attID] == conversationID, nil
+}
+
+// mockPub implements service.Publisher.
+type mockPub struct {
+	events []model.MessageCreatedEvent
+	err    error
+}
+
+func (m *mockPub) PublishCreated(_ context.Context, evt model.MessageCreatedEvent) error {
+	m.events = append(m.events, evt)
+	return m.err
+}
+
+// mockRedis implements service.RedisPubSub (Publish returns *redis.IntCmd).
+type mockRedis struct {
+	published []string // channel:payload pairs
+	err       error
+}
+
+func (m *mockRedis) Publish(_ context.Context, channel string, msg any) *redis.IntCmd {
+	cmd := redis.NewIntCmd(context.Background(), "publish", channel, msg)
+	if m.err != nil {
+		cmd.SetErr(m.err)
+		return cmd
+	}
+	m.published = append(m.published, channel)
+	return cmd
+}
+
+// mockStorage implements service.Storage.
+type mockStorage struct {
+	puts       []string // keys
+	putErr     error
+	presigned  map[string]string // key -> url
+	presignErr error
+}
+
+func (m *mockStorage) EnsureBucket(_ context.Context, _ string) error { return nil }
+
+func (m *mockStorage) Put(_ context.Context, _ string, key string, _ io.Reader, _ int64, _ string) error {
+	if m.putErr != nil {
+		return m.putErr
+	}
+	m.puts = append(m.puts, key)
+	return nil
+}
+
+func (m *mockStorage) PresignedURL(_ context.Context, _ string, key string, _ time.Duration) (string, error) {
+	if m.presignErr != nil {
+		return "", m.presignErr
+	}
+	if u, ok := m.presigned[key]; ok {
+		return u, nil
+	}
+	return "https://presigned/" + key, nil
+}
+
+// mockProcessor produces real files so UploadAttachment can stat/put them.
+type mockProcessor struct {
+	err error
+}
+
+func (m *mockProcessor) Process(_ context.Context, _ string, outDir, _ string) (map[string]string, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	sizes := map[string]string{}
+	for _, name := range []string{"thumb", "web", "hd"} {
+		path := filepath.Join(outDir, name+".webp")
+		if err := os.WriteFile(path, []byte("webp"), 0o644); err != nil {
+			return nil, err
+		}
+		sizes[name] = path
+	}
+	return sizes, nil
+}
+
+func newSvc(repo *mockRepo, pub *mockPub, rds *mockRedis, st *mockStorage, proc sharedmedia.Processor) *service.Service {
+	return service.New(repo, pub, rds, st, proc, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+func newTestSvc() (*mockRepo, *mockPub, *mockRedis, *mockStorage, *service.Service) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	rds := &mockRedis{}
+	st := &mockStorage{presigned: map[string]string{}}
+	svc := newSvc(repo, pub, rds, st, &mockProcessor{})
+	return repo, pub, rds, st, svc
+}
+
+// patchSendMessage keeps existing SendMessage tests working with the new
+// attachmentID parameter.
+func send(ctx context.Context, svc *service.Service, userID, convID, text string) (*model.Message, error) {
+	return svc.SendMessage(ctx, userID, convID, text, "")
+}
+
+func TestCreateConversationSuccess(t *testing.T) {
+	repo := &mockRepo{}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	c, err := svc.CreateConversation(context.Background(), "lst-1", "buyer-1", "seller-1")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if c.ID == "" || c.ListingID != "lst-1" || c.BuyerID != "buyer-1" || c.SellerID != "seller-1" {
+		t.Fatalf("conversation = %+v", c)
+	}
+	if len(repo.createdConvIDs) != 1 {
+		t.Fatalf("created %d conversations, want 1", len(repo.createdConvIDs))
+	}
+}
+
+func TestCreateConversationValidation(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	tests := []struct {
+		name                         string
+		listingID, buyerID, sellerID string
+	}{
+		{"missing listing", "", "b", "s"},
+		{"missing seller", "l", "b", ""},
+		{"buyer==seller", "l", "b", "b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := svc.CreateConversation(context.Background(), tt.listingID, tt.buyerID, tt.sellerID)
+			var appErr *sharederrors.AppError
+			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+				t.Fatalf("want invalid_input, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCreateConversationConflict(t *testing.T) {
+	repo := &mockRepo{convs: []*model.Conversation{{ID: "c-1", ListingID: "lst-1", BuyerID: "buyer-1", SellerID: "seller-1"}}}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	_, err := svc.CreateConversation(context.Background(), "lst-1", "buyer-1", "seller-2")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeConflict {
+		t.Fatalf("want conflict, got %v", err)
+	}
+}
+
+func TestSendMessageSuccess(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	pub := &mockPub{}
+	rds := &mockRedis{}
+	svc := newSvc(repo, pub, rds, &mockStorage{}, &mockProcessor{})
+
+	m, err := send(context.Background(), svc, "user-1", "conv-1", "hello")
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if m.ID == "" || m.ConversationID != "conv-1" || m.SenderID != "user-1" || m.Text != "hello" {
+		t.Fatalf("message = %+v", m)
+	}
+	// Persisted.
+	if len(repo.createdMsgIDs) != 1 || repo.createdMsgIDs[0] != m.ID {
+		t.Fatalf("created message ids = %v", repo.createdMsgIDs)
+	}
+	// Kafka event published with the right fields.
+	if len(pub.events) != 1 {
+		t.Fatalf("published %d events, want 1", len(pub.events))
+	}
+	if pub.events[0].ConversationID != "conv-1" || pub.events[0].SenderID != "user-1" || pub.events[0].Text != "hello" {
+		t.Fatalf("event = %+v", pub.events[0])
+	}
+	// Redis fanout to the chat channel.
+	if len(rds.published) != 1 || rds.published[0] != "chat:conv-1" {
+		t.Fatalf("redis published = %v, want [chat:conv-1]", rds.published)
+	}
+}
+
+func TestSendMessageNonParticipant(t *testing.T) {
+	repo := &mockRepo{isParticipant: false}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	_, err := send(context.Background(), svc, "user-1", "conv-1", "hi")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("want not_found, got %v", err)
+	}
+	if len(repo.createdMsgIDs) != 0 {
+		t.Fatal("message persisted for non-participant")
+	}
+}
+
+func TestSendMessageEmptyText(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	_, err := send(context.Background(), svc, "user-1", "conv-1", "  ")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("want invalid_input, got %v", err)
+	}
+}
+
+func TestSendMessagePublishFailureLoggedNotFatal(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	svc := newSvc(repo, &mockPub{err: errors.New("kafka down")}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	m, err := send(context.Background(), svc, "user-1", "conv-1", "hi")
+	if err != nil {
+		t.Fatalf("send must succeed despite publish failure, got %v", err)
+	}
+	if m.Text != "hi" {
+		t.Fatalf("message = %+v", m)
+	}
+	if len(repo.createdMsgIDs) != 1 {
+		t.Fatalf("message not persisted: %v", repo.createdMsgIDs)
+	}
+}
+
+func TestListMessagesOwnership(t *testing.T) {
+	repo := &mockRepo{isParticipant: true, msgs: []*model.Message{
+		{ID: "m1", ConversationID: "conv-1", SenderID: "u1", Text: "a"},
+		{ID: "m2", ConversationID: "conv-1", SenderID: "u2", Text: "b"},
+	}}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	list, err := svc.ListMessages(context.Background(), "u1", "conv-1", 50, 0)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("got %d messages, want 2", len(list))
+	}
+}
+
+func TestListMessagesNonParticipant(t *testing.T) {
+	repo := &mockRepo{isParticipant: false}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	_, err := svc.ListMessages(context.Background(), "u1", "conv-1", 50, 0)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("want not_found, got %v", err)
+	}
+}
+
+func TestRelayTypingPublishesToTypingChannel(t *testing.T) {
+	rds := &mockRedis{}
+	svc := newSvc(&mockRepo{}, &mockPub{}, rds, &mockStorage{}, &mockProcessor{})
+
+	svc.RelayTyping(context.Background(), "conv-1", "user-1")
+	if len(rds.published) != 1 || rds.published[0] != "chat:conv-1:typing" {
+		t.Fatalf("redis published = %v, want [chat:conv-1:typing]", rds.published)
+	}
+}
+
+func TestConversationIDs(t *testing.T) {
+	repo := &mockRepo{convs: []*model.Conversation{
+		{ID: "c1", BuyerID: "u1", SellerID: "u2"},
+		{ID: "c2", BuyerID: "u2", SellerID: "u1"},
+		{ID: "c3", BuyerID: "u3", SellerID: "u1"},
+	}}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	ids, err := svc.ConversationIDs(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+	if len(ids) != 3 {
+		t.Fatalf("got %d ids, want 3", len(ids))
+	}
+}
+
+func TestUploadAttachmentSuccess(t *testing.T) {
+	repo, _, _, st, svc := newTestSvc()
+	repo.isParticipant = true
+
+	att, err := svc.UploadAttachment(context.Background(), "user-1", "conv-1", strings.NewReader("photo"), "image/jpeg")
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if att.ID == "" || att.Type != "image" {
+		t.Fatalf("attachment = %+v", att)
+	}
+	// 3 sizes stored under the chat/{conv}/{attID}/ prefix, keys not URLs.
+	if len(st.puts) != 3 {
+		t.Fatalf("puts = %v, want 3 sizes", st.puts)
+	}
+	prefix := "chat/conv-1/" + att.ID + "/"
+	for _, name := range []string{"thumb", "web", "hd"} {
+		key, ok := att.Keys[name]
+		if !ok {
+			t.Fatalf("missing key %q: %v", name, att.Keys)
+		}
+		if !strings.HasPrefix(key, prefix) || !strings.HasSuffix(key, ".webp") {
+			t.Fatalf("key %q not under %s", key, prefix)
+		}
+	}
+	if len(repo.createdAttIDs) != 1 {
+		t.Fatalf("created attachments = %v, want 1", repo.createdAttIDs)
+	}
+}
+
+func TestUploadAttachmentNonParticipant(t *testing.T) {
+	_, _, _, st, svc := newTestSvc() // isParticipant = false
+	_, err := svc.UploadAttachment(context.Background(), "user-1", "conv-1", strings.NewReader("x"), "image/jpeg")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("want not_found, got %v", err)
+	}
+	if len(st.puts) != 0 {
+		t.Fatalf("stored objects for non-participant: %v", st.puts)
+	}
+}
+
+func TestUploadAttachmentProcessorError(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	st := &mockStorage{presigned: map[string]string{}}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, st, &mockProcessor{err: errors.New("ffmpeg died")})
+
+	_, err := svc.UploadAttachment(context.Background(), "user-1", "conv-1", strings.NewReader("x"), "image/jpeg")
+	if err == nil {
+		t.Fatal("want error, got nil")
+	}
+	if len(st.puts) != 0 {
+		t.Fatalf("stored objects despite transcode failure: %v", st.puts)
+	}
+	if len(repo.createdAttIDs) != 0 {
+		t.Fatalf("attachment row created despite failure: %v", repo.createdAttIDs)
+	}
+}
+
+func TestSendMessageWithAttachment(t *testing.T) {
+	repo, pub, _, _, svc := newTestSvc()
+	repo.isParticipant = true
+	// Pre-create the attachment like a prior upload would.
+	att := &model.Attachment{ID: "att-1", Type: "image", Keys: map[string]string{"thumb": "chat/conv-1/att-1/thumb.webp"}, ContentType: "image/jpeg"}
+	_ = repo.CreateAttachment(context.Background(), att, "conv-1")
+
+	m, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "here's the photo", "att-1")
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if m.Attachment == nil || m.Attachment.ID != "att-1" {
+		t.Fatalf("message attachment = %+v", m.Attachment)
+	}
+	// Kafka event carries the attachment keys.
+	if len(pub.events) != 1 || pub.events[0].Attachment == nil || pub.events[0].Attachment.ID != "att-1" {
+		t.Fatalf("event = %+v", pub.events)
+	}
+}
+
+func TestSendMessageForeignAttachment(t *testing.T) {
+	repo, _, _, _, svc := newTestSvc()
+	repo.isParticipant = true
+	// Attachment belongs to another conversation.
+	att := &model.Attachment{ID: "att-9", Type: "image", Keys: map[string]string{"thumb": "k"}, ContentType: "image/jpeg"}
+	_ = repo.CreateAttachment(context.Background(), att, "conv-OTHER")
+
+	_, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "hi", "att-9")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("want not_found, got %v", err)
+	}
+}
+
+func TestAttachmentURLPresignsStoredKey(t *testing.T) {
+	repo, _, _, _, svc := newTestSvc()
+	repo.isParticipant = true
+	att := &model.Attachment{ID: "att-1", Type: "image", Keys: map[string]string{"thumb": "chat/conv-1/att-1/thumb.webp"}, ContentType: "image/jpeg"}
+	_ = repo.CreateAttachment(context.Background(), att, "conv-1")
+
+	url, err := svc.AttachmentURL(context.Background(), "user-1", "conv-1", "att-1", "thumb")
+	if err != nil {
+		t.Fatalf("presign: %v", err)
+	}
+	if !strings.Contains(url, "chat/conv-1/att-1/thumb.webp") {
+		t.Fatalf("url = %q, want the stored key presigned", url)
+	}
+}
+
+func TestAttachmentURLUnknownSize(t *testing.T) {
+	repo, _, _, _, svc := newTestSvc()
+	repo.isParticipant = true
+	att := &model.Attachment{ID: "att-1", Type: "image", Keys: map[string]string{"thumb": "k"}, ContentType: "image/jpeg"}
+	_ = repo.CreateAttachment(context.Background(), att, "conv-1")
+
+	_, err := svc.AttachmentURL(context.Background(), "user-1", "conv-1", "att-1", "nope")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("want invalid_input, got %v", err)
+	}
+}
+
+func TestAttachmentURLNonParticipant(t *testing.T) {
+	_, _, _, _, svc := newTestSvc() // isParticipant = false
+	_, err := svc.AttachmentURL(context.Background(), "user-1", "conv-1", "att-1", "thumb")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("want not_found, got %v", err)
+	}
+}

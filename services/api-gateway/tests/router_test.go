@@ -21,11 +21,12 @@ import (
 func newMux(t *testing.T) *http.ServeMux {
 	t.Helper()
 	cfg := &sharedconfig.Config{
-		JWTSecret:          "test-secret",
-		AuthServiceURL:     "http://auth-service:8080",
-		ListingsServiceURL: "http://listings:8080",
-		SearchServiceURL:   "http://search-service:8080",
-		MediaServiceURL:    "http://media-service:8080",
+		JWTSecret:           "test-secret",
+		AuthServiceURL:      "http://auth-service:8080",
+		ListingsServiceURL:  "http://listings:8080",
+		SearchServiceURL:    "http://search-service:8080",
+		MediaServiceURL:     "http://media-service:8080",
+		MessagingServiceURL: "http://messaging-service:8080",
 	}
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux, cfg, slog.Default())
@@ -120,6 +121,13 @@ func TestRouteCoverage(t *testing.T) {
 		{method: http.MethodGet, path: "/api/v1/categories", public: true},
 		{method: http.MethodGet, path: "/api/v1/locations", public: true},
 		{method: http.MethodGet, path: "/api/v1/locations/some-id/children", public: true},
+		{method: http.MethodPost, path: "/api/v1/conversations", public: false},
+		{method: http.MethodGet, path: "/api/v1/conversations", public: false},
+		{method: http.MethodPost, path: "/api/v1/conversations/c1/messages", public: false},
+		{method: http.MethodGet, path: "/api/v1/conversations/c1/messages", public: false},
+		{method: http.MethodPost, path: "/api/v1/conversations/c1/attachments", public: false},
+		{method: http.MethodGet, path: "/api/v1/conversations/c1/attachments/a1/thumb", public: false},
+		{method: http.MethodGet, path: "/api/v1/ws?token=abc", public: true},
 	}
 
 	for _, tc := range cases {

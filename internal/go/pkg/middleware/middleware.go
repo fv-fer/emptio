@@ -91,14 +91,15 @@ func (rl *RateLimiter) allow(ip string) bool {
 	now := time.Now()
 	b, ok := rl.clients[ip]
 	if !ok {
-		rl.clients[ip] = &bucket{tokens: rl.burst, lastSeen: now}
-		return true
+		b = &bucket{tokens: rl.burst, lastSeen: now}
+		rl.clients[ip] = b
+	} else {
+		b.tokens += now.Sub(b.lastSeen).Seconds() * rl.rate
+		if b.tokens > rl.burst {
+			b.tokens = rl.burst
+		}
+		b.lastSeen = now
 	}
-	b.tokens += now.Sub(b.lastSeen).Seconds() * rl.rate
-	if b.tokens > rl.burst {
-		b.tokens = rl.burst
-	}
-	b.lastSeen = now
 	if b.tokens < 1 {
 		return false
 	}

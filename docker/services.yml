@@ -58,6 +58,7 @@ services:
       LISTINGS_SERVICE_URL: http://listings:8080
       SEARCH_SERVICE_URL: http://search-service:8080
       MEDIA_SERVICE_URL: http://media-service:8080
+      MESSAGING_SERVICE_URL: http://messaging-service:8080
     ports:
       - "8080:8080"
     depends_on:
@@ -68,6 +69,8 @@ services:
       search-service:
         condition: service_started
       media-service:
+        condition: service_started
+      messaging-service:
         condition: service_started
 
   # One-shot seeder: make seed-taxonomy. Gated behind a profile so
@@ -125,6 +128,32 @@ services:
       postgres:
         condition: service_healthy
       redpanda:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  messaging-service:
+    build:
+      context: ..
+      dockerfile: services/messaging-service/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/messaging?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      REDIS_ADDR: redis:6379
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: emptio
+      MINIO_SECRET_KEY: emptio12345
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    ports:
+      - "8095:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       minio:
         condition: service_healthy

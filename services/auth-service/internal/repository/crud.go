@@ -16,9 +16,12 @@ const userColumns = `id, email, password_hash, name, google_id, facebook_id, cre
 // CreateUser inserts a user row. A unique-violation on email yields
 // sharederrors.ErrConflict.
 func (r *PostgresRepository) CreateUser(ctx context.Context, u *model.User) error {
+	// Empty OAuth ids must insert as NULL: Postgres UNIQUE treats '' as a
+	// value, so two non-OAuth users would collide on google_id/facebook_id.
+	googleID, facebookID := nilString(u.GoogleID), nilString(u.FacebookID)
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO users (`+userColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		u.ID, u.Email, u.PasswordHash, u.Name, u.GoogleID, u.FacebookID, u.CreatedAt,
+		u.ID, u.Email, u.PasswordHash, u.Name, googleID, facebookID, u.CreatedAt,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -30,66 +33,60 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, u *model.User) erro
 	return nil
 }
 
+// nilString converts an empty string to nil (for nullable columns).
+func nilString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
 // GetUserByEmail returns the user or (nil, nil) when not found.
 func (r *PostgresRepository) GetUserByEmail(ctx context.Context, email string) (*model.User, error) {
-	u := &model.User{}
-	err := r.pool.QueryRow(ctx,
-		`SELECT `+userColumns+` FROM users WHERE email = $1`, email,
-	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.GoogleID, &u.FacebookID, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get user by email: %w", err)
-	}
-	return u, nil
+	return r.scanUserBy(ctx, `SELECT `+userColumns+` FROM users WHERE email = $1`, email)
 }
 
 // GetUserByID returns the user or (nil, nil) when not found.
 func (r *PostgresRepository) GetUserByID(ctx context.Context, id string) (*model.User, error) {
-	u := &model.User{}
-	err := r.pool.QueryRow(ctx,
-		`SELECT `+userColumns+` FROM users WHERE id = $1`, id,
-	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.GoogleID, &u.FacebookID, &u.CreatedAt)
+	return r.scanUserBy(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
+}
+
+// scanUserBy runs a single-row query and scans it into a User. google_id and
+// facebook_id are nullable (NULL for password-only accounts), so they are
+// scanned into *string and normalized to "".
+func (r *PostgresRepository) scanUserBy(ctx context.Context, query string, args ...any) (*model.User, error) {
+	var (
+		u          model.User
+		googleID   *string
+		facebookID *string
+	)
+	err := r.pool.QueryRow(ctx, query, args...).Scan(
+		&u.ID, &u.Email, &u.PasswordHash, &u.Name, &googleID, &facebookID, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get user by id: %w", err)
+		return nil, fmt.Errorf("scan user: %w", err)
 	}
-	return u, nil
+	if googleID != nil {
+		u.GoogleID = *googleID
+	}
+	if facebookID != nil {
+		u.FacebookID = *facebookID
+	}
+	return &u, nil
 }
 
 // GetUserByGoogleID returns the user linked to the provider account, or
 // (nil, nil) when not found.
 func (r *PostgresRepository) GetUserByGoogleID(ctx context.Context, googleID string) (*model.User, error) {
-	u := &model.User{}
-	err := r.pool.QueryRow(ctx,
-		`SELECT `+userColumns+` FROM users WHERE google_id = $1`, googleID,
-	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.GoogleID, &u.FacebookID, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get user by google id: %w", err)
-	}
-	return u, nil
+	return r.scanUserBy(ctx, `SELECT `+userColumns+` FROM users WHERE google_id = $1`, googleID)
 }
 
 // GetUserByFacebookID returns the user linked to the provider account, or
 // (nil, nil) when not found.
 func (r *PostgresRepository) GetUserByFacebookID(ctx context.Context, facebookID string) (*model.User, error) {
-	u := &model.User{}
-	err := r.pool.QueryRow(ctx,
-		`SELECT `+userColumns+` FROM users WHERE facebook_id = $1`, facebookID,
-	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.GoogleID, &u.FacebookID, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get user by facebook id: %w", err)
-	}
-	return u, nil
+	return r.scanUserBy(ctx, `SELECT `+userColumns+` FROM users WHERE facebook_id = $1`, facebookID)
 }
 
 // LinkProvider attaches a provider account to an existing user by email. This
