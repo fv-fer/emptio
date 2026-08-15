@@ -364,7 +364,7 @@ func TestUpdateValidationFailures(t *testing.T) {
 func TestUpdateSuccess(t *testing.T) {
 	now := time.Now().UTC()
 	repo := &mockRepo{
-		listing:  withLocation(&model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, CreatedAt: now, UpdatedAt: now}),
+		listing:   withLocation(&model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, CreatedAt: now, UpdatedAt: now}),
 		locExists: true,
 	}
 	pub := &mockPub{}

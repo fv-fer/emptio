@@ -24,9 +24,9 @@ import (
 // category's own definitions; children inherit ancestors' attributes (the
 // repository resolves inheritance at query time).
 type CategoryDef struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	ParentID   *string             `json:"parent_id"`
+	ID         string               `json:"id"`
+	Name       string               `json:"name"`
+	ParentID   *string              `json:"parent_id"`
 	Attributes []model.AttributeDef `json:"attributes"`
 }
 

@@ -1,0 +1,31 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+  # One job per service. Targets are docker compose service DNS names; every
+  # service exposes /metrics via serverutil.Run (health.MetricsHandler).
+  - job_name: "api-gateway"
+    static_configs:
+      - targets: ["api-gateway:8080"]
+  - job_name: "auth-service"
+    static_configs:
+      - targets: ["auth-service:8080"]
+  - job_name: "listings"
+    static_configs:
+      - targets: ["listings:8080"]
+  - job_name: "search-service"
+    static_configs:
+      - targets: ["search-service:8080"]
+  - job_name: "media-service"
+    static_configs:
+      - targets: ["media-service:8080"]
+  - job_name: "messaging-service"
+    static_configs:
+      - targets: ["messaging-service:8080"]
+  - job_name: "trust-service"
+    static_configs:
+      - targets: ["trust-service:8080"]
