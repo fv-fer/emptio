@@ -15,7 +15,7 @@ const mediaCols = `id, listing_id, orig_key, status, created_at`
 func (r *PostgresRepository) Create(ctx context.Context, m *model.Media) error {
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO media (`+mediaCols+`) VALUES ($1,$2,$3,$4,$5)`,
-		m.ID, m.ListingID, m.OrigKey, m.Status, m.CreatedAt)
+		m.ID, nilListingID(m.ListingID), m.OrigKey, m.Status, m.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("insert media: %w", err)
 	}
@@ -43,13 +43,28 @@ type scanner interface {
 }
 
 func scanMedia(s scanner) (*model.Media, error) {
-	var m model.Media
-	err := s.Scan(&m.ID, &m.ListingID, &m.OrigKey, &m.Status, &m.CreatedAt)
+	var (
+		m         model.Media
+		listingID *string
+	)
+	err := s.Scan(&m.ID, &listingID, &m.OrigKey, &m.Status, &m.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("scan media: %w", err)
 	}
+	if listingID != nil {
+		m.ListingID = *listingID
+	}
 	return &m, nil
+}
+
+// nilListingID normalizes an empty listing id to NULL: pre-creation uploads
+// have no listing yet, and pgx inserts empty strings as '' not NULL.
+func nilListingID(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

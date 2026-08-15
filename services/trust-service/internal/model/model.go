@@ -14,18 +14,21 @@ const (
 )
 
 // Listing is the trust service's view of a listing, decoded from
-// listings.created events.
+// listings.created events. ImageData/ImageContentType are populated only on
+// the live suggest path when a media_id was provided (image-aware scoring).
 type Listing struct {
-	ID          string
-	SellerID    string
-	Title       string
-	Description string
-	PriceCents  int64
-	CategoryID  string
-	LocationID  string
-	Status      string
-	ImageURLs   []string
-	CreatedAt   time.Time
+	ID               string
+	SellerID         string
+	Title            string
+	Description      string
+	PriceCents       int64
+	CategoryID       string
+	LocationID       string
+	Status           string
+	ImageURLs        []string
+	ImageData        []byte
+	ImageContentType string
+	CreatedAt        time.Time
 }
 
 // ScoreResult is the output of a Scorer.

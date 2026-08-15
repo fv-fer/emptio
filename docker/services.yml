@@ -170,6 +170,9 @@ services:
       DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/trust?sslmode=disable
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: emptio
+      MINIO_SECRET_KEY: emptio12345
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
     ports:
       - "8097:8080"
@@ -177,4 +180,6 @@ services:
       postgres:
         condition: service_healthy
       redpanda:
+        condition: service_healthy
+      minio:
         condition: service_healthy

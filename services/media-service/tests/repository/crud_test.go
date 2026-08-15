@@ -75,6 +75,29 @@ func TestGetByIDNotFoundReturnsNil(t *testing.T) {
 	}
 }
 
+func TestCreateWithoutListingIDRoundTrip(t *testing.T) {
+	// Pre-creation uploads have no listing yet: an empty listing_id must
+	// persist as NULL and come back as "" (pgx cannot scan NULL into string).
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	m := newMedia(time.Now().UnixNano())
+	m.ListingID = ""
+
+	if err := repo.Create(ctx, m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got, err := repo.GetByID(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected media, got nil")
+	}
+	if got.ListingID != "" {
+		t.Fatalf("listing_id = %q, want empty (NULL round-trip)", got.ListingID)
+	}
+}
+
 func TestSetStatus(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()

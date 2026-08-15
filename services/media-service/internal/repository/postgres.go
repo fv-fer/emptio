@@ -31,11 +31,13 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 	queries := []string{
 		`CREATE TABLE IF NOT EXISTS media (
 			id TEXT PRIMARY KEY,
-			listing_id TEXT NOT NULL,
+			listing_id TEXT,
 			orig_key TEXT NOT NULL,
 			status TEXT NOT NULL,
 			created_at TIMESTAMPTZ NOT NULL
 		)`,
+		// Evolve existing deployments (no migration tool).
+		`ALTER TABLE media ALTER COLUMN listing_id DROP NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_media_listing_id ON media(listing_id)`,
 	}
 	return dbutil.InitSchema(ctx, r.pool, queries)

@@ -91,7 +91,28 @@ func (m *mockPub) PublishCategorySuggested(_ context.Context, evt model.TrustEve
 
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return service.New(repo, pub, scorer.New(), logger)
+	return service.New(repo, pub, scorer.New(), nil, logger)
+}
+
+func newSvcWithMedia(repo *mockRepo, pub *mockPub, media *fakeMediaFetcher) *service.Service {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return service.New(repo, pub, scorer.New(), media, logger)
+}
+
+// fakeMediaFetcher records fetch calls and returns canned bytes.
+type fakeMediaFetcher struct {
+	gotIDs []string
+	data   []byte
+	ct     string
+	err    error
+}
+
+func (f *fakeMediaFetcher) Fetch(_ context.Context, mediaID string) ([]byte, string, error) {
+	f.gotIDs = append(f.gotIDs, mediaID)
+	if f.err != nil {
+		return nil, "", f.err
+	}
+	return f.data, f.ct, nil
 }
 
 func legitListing() model.Listing {
@@ -223,7 +244,7 @@ func TestGetScoreNotFound(t *testing.T) {
 func TestSuggestUsesScorerRules(t *testing.T) {
 	svc := newSvc(&mockRepo{}, &mockPub{})
 
-	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "great condition")
+	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "")
 	if err != nil {
 		t.Fatalf("Suggest: %v", err)
 	}
@@ -241,5 +262,49 @@ func TestSuggestNoMatch(t *testing.T) {
 	}
 	if cat != "" || conf != 0 {
 		t.Fatalf("Suggest = (%q, %v), want empty", cat, conf)
+	}
+}
+
+func TestSuggestWithMediaFetchesAndAttaches(t *testing.T) {
+	media := &fakeMediaFetcher{data: []byte("webp-bytes"), ct: "image/webp"}
+	svc := newSvcWithMedia(&mockRepo{}, &mockPub{}, media)
+
+	// Heuristic rules ignore image bytes, but the fetch must run and the
+	// suggestion must still come from the title.
+	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "med-123")
+	if err != nil {
+		t.Fatalf("Suggest: %v", err)
+	}
+	if len(media.gotIDs) != 1 || media.gotIDs[0] != "med-123" {
+		t.Fatalf("fetcher calls = %v, want [med-123]", media.gotIDs)
+	}
+	if cat != "furniture" || conf != 0.85 {
+		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", cat, conf)
+	}
+}
+
+func TestSuggestMediaFetchFailureFallsBack(t *testing.T) {
+	media := &fakeMediaFetcher{err: errors.New("object not found")}
+	svc := newSvcWithMedia(&mockRepo{}, &mockPub{}, media)
+
+	// A fetch failure must NOT fail the request — name-only suggestion.
+	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "med-404")
+	if err != nil {
+		t.Fatalf("Suggest must not fail on fetch error, got %v", err)
+	}
+	if cat != "furniture" || conf != 0.85 {
+		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", cat, conf)
+	}
+}
+
+func TestSuggestWithoutMediaSkipsFetch(t *testing.T) {
+	media := &fakeMediaFetcher{}
+	svc := newSvcWithMedia(&mockRepo{}, &mockPub{}, media)
+
+	if _, _, err := svc.Suggest(context.Background(), "ikea sofa", ""); err != nil {
+		t.Fatalf("Suggest: %v", err)
+	}
+	if len(media.gotIDs) != 0 {
+		t.Fatalf("fetcher must not be called without media_id, got %v", media.gotIDs)
 	}
 }
