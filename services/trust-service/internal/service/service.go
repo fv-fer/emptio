@@ -47,9 +47,11 @@ func New(repo Repository, pub Publisher, sc scorer.Scorer, media MediaFetcher, l
 	return &Service{repo: repo, pub: pub, scorer: sc, media: media, logger: logger}
 }
 
-// Process scores one listings.created event. The score is committed before
-// events are published; publish failures are logged, not fatal (outbox
-// deferred deliberately).
+// Process scores one listing event (created or updated). An update re-runs
+// the full flow: the new price/title/images are scored against the stored
+// category stats and the score row is overwritten. The score is committed
+// before events are published; publish failures are logged, not fatal
+// (outbox deferred deliberately).
 func (s *Service) Process(ctx context.Context, l model.Listing) error {
 	if err := s.repo.RecordListing(ctx, l); err != nil {
 		return fmt.Errorf("record listing: %w", err)

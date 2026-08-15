@@ -1,5 +1,5 @@
-// Package consumer ingests listings.created events and hands each decoded
-// listing to the trust processor (service).
+// Package consumer ingests listings.created and listings.updated events and
+// hands each decoded listing to the trust processor (service).
 package consumer
 
 import (
@@ -17,8 +17,12 @@ import (
 // ConsumerGroup is the Kafka consumer group for this service.
 const ConsumerGroup = "trust-service"
 
-// ListingCreatedTopic is the single topic the trust consumer reads.
+// ListingCreatedTopic is the topic of created events (also used as the mock
+// topic in tests). The consumer reads created AND updated via GroupTopics.
 const ListingCreatedTopic = "listings.created"
+const ListingUpdatedTopic = "listings.updated"
+
+var AllListingTopics = []string{ListingCreatedTopic, ListingUpdatedTopic}
 
 // Processor is the consumer's view of the service.
 type Processor interface {
@@ -44,7 +48,7 @@ func New(logger *slog.Logger, brokers []string, dlqWriter sharedkafka.MessageWri
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     brokers,
 		GroupID:     ConsumerGroup,
-		Topic:       ListingCreatedTopic,
+		GroupTopics: AllListingTopics,
 		StartOffset: kafka.FirstOffset,
 	})
 	return &Consumer{
