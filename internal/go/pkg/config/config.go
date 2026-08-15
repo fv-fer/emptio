@@ -24,6 +24,7 @@ type Config struct {
 	SearchServiceURL    string
 	MediaServiceURL     string
 	MessagingServiceURL string
+	TrustServiceURL     string
 }
 
 func Load() *Config {
@@ -44,6 +45,7 @@ func Load() *Config {
 		SearchServiceURL:    Getenv("SEARCH_SERVICE_URL", "http://search-service:8080"),
 		MediaServiceURL:     Getenv("MEDIA_SERVICE_URL", "http://media-service:8080"),
 		MessagingServiceURL: Getenv("MESSAGING_SERVICE_URL", "http://messaging-service:8080"),
+		TrustServiceURL:     Getenv("TRUST_SERVICE_URL", "http://trust-service:8080"),
 	}
 }
 
