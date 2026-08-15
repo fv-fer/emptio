@@ -157,14 +157,17 @@ func TestUploadMissingFile(t *testing.T) {
 	}
 }
 
-func TestUploadMissingListingID(t *testing.T) {
-	h := handler.New(&mockService{})
+func TestUploadWithoutListingID(t *testing.T) {
+	// Pre-creation uploads have no listing yet: listing_id is optional and
+	// must pass through as empty instead of being rejected.
+	svc := &mockService{media: &model.Media{ID: "med-1", Status: model.StatusProcessed}}
+	h := handler.New(svc)
 	rec := doMultipart(t, newMux(h), "user-1", "", "file", "photo.jpg", []byte("fake-jpeg"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (body %s)", rec.Code, rec.Body.String())
 	}
-	if out := decodeError(t, rec); out["code"] != "invalid_input" {
-		t.Fatalf("code = %q, want invalid_input", out["code"])
+	if svc.gotListingID != "" {
+		t.Fatalf("listing id = %q, want empty", svc.gotListingID)
 	}
 }
 

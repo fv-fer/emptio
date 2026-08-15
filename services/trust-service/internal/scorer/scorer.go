@@ -88,9 +88,11 @@ func (h *Heuristic) Score(l model.Listing, s Stats) model.ScoreResult {
 	return res
 }
 
-// Suggest maps title/description keywords to a taxonomy category id.
+// Suggest maps title keywords to a taxonomy category id. The description is
+// deliberately NOT used — the live suggest endpoint sends only the name (and
+// optionally an image), so the suggestion contract is name + photo only.
 func (h *Heuristic) Suggest(l model.Listing) (string, float64) {
-	text := strings.ToLower(l.Title + " " + l.Description)
+	text := strings.ToLower(l.Title)
 	for _, r := range suggestionRules {
 		for _, kw := range r.keywords {
 			if strings.Contains(text, kw) {

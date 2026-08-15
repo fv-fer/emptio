@@ -29,18 +29,16 @@ func New(svc Service) *Handler {
 }
 
 // Upload handles POST /api/v1/media: multipart form with the file in the
-// "file" field and the target listing in the "listing_id" field.
+// "file" field and the target listing in the optional "listing_id" field
+// (pre-creation uploads have no listing yet; the client attaches the URLs to
+// the listing when it is created).
 func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
 		httphelper.ErrorJSON(w, "invalid_input", "invalid multipart form", http.StatusBadRequest)
 		return
 	}
-	listingID := r.FormValue("listing_id")
-	if listingID == "" {
-		httphelper.ErrorJSON(w, "invalid_input", "listing_id is required", http.StatusBadRequest)
-		return
-	}
+	listingID := r.FormValue("listing_id") // may be ""
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		httphelper.ErrorJSON(w, "invalid_input", "file is required", http.StatusBadRequest)

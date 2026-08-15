@@ -14,8 +14,10 @@ import (
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
+	sharedstorage "github.com/fv-fer/emptio/internal/pkg/storage"
 	"github.com/fv-fer/emptio/services/trust-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/trust-service/internal/handler"
+	"github.com/fv-fer/emptio/services/trust-service/internal/mediafetch"
 	"github.com/fv-fer/emptio/services/trust-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/trust-service/internal/repository"
 	"github.com/fv-fer/emptio/services/trust-service/internal/scorer"
@@ -85,7 +87,17 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		Topic: "trust-service-dlq",
 	}
 
-	svc := service.New(repo, pub, scorer.New(), logger)
+	// Media fetcher: downloads the uploaded image for the live suggest call
+	// (image-aware scoring). Not fatal if MinIO is misconfigured — suggestion
+	// degrades to text-only rules.
+	var media service.MediaFetcher
+	if sc, err := sharedstorage.New(cfg.MinioEndpoint, cfg.MinioAccessKey, cfg.MinioSecretKey, false); err == nil {
+		media = mediafetch.New(sc)
+	} else {
+		logger.Error("storage client", "error", err)
+	}
+
+	svc := service.New(repo, pub, scorer.New(), media, logger)
 	cons = consumer.New(logger, cfg.KafkaBrokers, dlqWriter, dlqSchemaID, svc)
 
 	h := handler.New(svc)

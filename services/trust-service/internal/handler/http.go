@@ -16,7 +16,7 @@ import (
 // Service is the handler's view of the service.
 type Service interface {
 	GetScore(ctx context.Context, listingID string) (*model.Score, error)
-	Suggest(ctx context.Context, title, description string) (string, float64, error)
+	Suggest(ctx context.Context, title, mediaID string) (string, float64, error)
 }
 
 type Handler struct {
@@ -48,10 +48,12 @@ func (h *Handler) GetScore(w http.ResponseWriter, r *http.Request) {
 	httphelper.EncodeJSON(w, score)
 }
 
-// suggestReq is the body of POST /api/v1/trust/suggest.
+// suggestReq is the body of POST /api/v1/trust/suggest: the listing name and
+// an optional media_id. media_id is optional: when present, the uploaded
+// image is fetched and included in the suggestion.
 type suggestReq struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
+	Title   string `json:"title"`
+	MediaID string `json:"media_id"`
 }
 
 // suggestResp is the live category-suggestion response. suggested_category is
@@ -74,7 +76,7 @@ func (h *Handler) Suggest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cat, conf, err := h.svc.Suggest(r.Context(), req.Title, req.Description)
+	cat, conf, err := h.svc.Suggest(r.Context(), req.Title, req.MediaID)
 	if err != nil {
 		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
 		return

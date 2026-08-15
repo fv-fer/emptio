@@ -27,16 +27,24 @@ type Publisher interface {
 	PublishCategorySuggested(ctx context.Context, evt model.TrustEvent) error
 }
 
+// MediaFetcher downloads an uploaded media's bytes for image-aware scoring.
+// nil-safe: a nil fetcher (or a fetch failure) degrades to text-only
+// suggestion instead of failing the request.
+type MediaFetcher interface {
+	Fetch(ctx context.Context, mediaID string) ([]byte, string, error)
+}
+
 // Service processes listing events and serves stored scores.
 type Service struct {
 	repo   Repository
 	pub    Publisher
 	scorer scorer.Scorer
+	media  MediaFetcher
 	logger *slog.Logger
 }
 
-func New(repo Repository, pub Publisher, sc scorer.Scorer, logger *slog.Logger) *Service {
-	return &Service{repo: repo, pub: pub, scorer: sc, logger: logger}
+func New(repo Repository, pub Publisher, sc scorer.Scorer, media MediaFetcher, logger *slog.Logger) *Service {
+	return &Service{repo: repo, pub: pub, scorer: sc, media: media, logger: logger}
 }
 
 // Process scores one listings.created event. The score is committed before
@@ -102,10 +110,23 @@ func (s *Service) GetScore(ctx context.Context, listingID string) (*model.Score,
 	return s.repo.GetScore(ctx, listingID)
 }
 
-// Suggest runs the category-suggestion rules on the given title/description
+// Suggest runs the category-suggestion rules on the listing name (title)
 // without touching the database (live suggestion during the create flow).
-// Returns ("", 0) when no rule matches.
-func (s *Service) Suggest(ctx context.Context, title, description string) (string, float64, error) {
-	cat, conf := s.scorer.Suggest(model.Listing{Title: title, Description: description})
+// When mediaID is set, the uploaded image is fetched and attached to the
+// listing so an image-aware scorer can use it; a fetch failure degrades to
+// name-only suggestion (logged, not fatal). Returns ("", 0) when no rule
+// matches.
+func (s *Service) Suggest(ctx context.Context, title, mediaID string) (string, float64, error) {
+	l := model.Listing{Title: title}
+	if mediaID != "" && s.media != nil {
+		if data, ct, err := s.media.Fetch(ctx, mediaID); err == nil {
+			l.ImageData = data
+			l.ImageContentType = ct
+			s.logger.Info("media fetched for suggestion", "media_id", mediaID, "bytes", len(data), "content_type", ct)
+		} else {
+			s.logger.Warn("media fetch failed, falling back to text-only suggestion", "media_id", mediaID, "error", err)
+		}
+	}
+	cat, conf := s.scorer.Suggest(l)
 	return cat, conf, nil
 }

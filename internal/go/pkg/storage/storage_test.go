@@ -149,3 +149,63 @@ func TestPutError(t *testing.T) {
 		t.Fatalf("err = %v, want wrapped 'put bucket/k.webp' error", err)
 	}
 }
+
+// getServer serves object downloads: GET /bucket/key returns the body,
+// anything else answers region discovery / not found.
+func getServer(t *testing.T, body string, status int) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/bucket/k.webp" {
+			if status == http.StatusOK {
+				w.Header().Set("Last-Modified", "Mon, 2 Jan 2006 15:04:05 GMT")
+			}
+			w.WriteHeader(status)
+			if status == http.StatusOK {
+				_, _ = io.WriteString(w, body)
+			}
+			return
+		}
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = io.WriteString(w, `<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`)
+			return
+		}
+		http.Error(w, "nope", http.StatusMethodNotAllowed)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestGetSuccess(t *testing.T) {
+	srv := getServer(t, "webp-bytes", http.StatusOK)
+	c, err := sharedstorage.New(hostOnly(srv.URL), "ak", "sk", false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	data, err := c.Get(context.Background(), "bucket", "k.webp")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if string(data) != "webp-bytes" {
+		t.Fatalf("data = %q, want %q", data, "webp-bytes")
+	}
+}
+
+func TestGetMissingObject(t *testing.T) {
+	srv := getServer(t, "", http.StatusNotFound)
+	c, err := sharedstorage.New(hostOnly(srv.URL), "ak", "sk", false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	_, err = c.Get(context.Background(), "bucket", "k.webp")
+	if err == nil {
+		t.Fatal("want error for missing object")
+	}
+	// minio-go defers the object request to the first read, so the wrapped
+	// error surfaces on the read path.
+	if !strings.Contains(err.Error(), "bucket/k.webp") {
+		t.Fatalf("err = %v, want wrapped 'bucket/k.webp' error", err)
+	}
+}

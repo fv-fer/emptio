@@ -89,16 +89,18 @@ func TestGetScoreInternalError(t *testing.T) {
 // --- live category suggestion ---
 
 type mockSuggestService struct {
-	cat  string
-	conf float64
-	err  error
+	cat        string
+	conf       float64
+	err        error
+	gotMediaID string
 }
 
 func (m *mockSuggestService) GetScore(_ context.Context, _ string) (*model.Score, error) {
 	return nil, sharederrors.ErrNotFound
 }
 
-func (m *mockSuggestService) Suggest(_ context.Context, _, _ string) (string, float64, error) {
+func (m *mockSuggestService) Suggest(_ context.Context, _ string, mediaID string) (string, float64, error) {
+	m.gotMediaID = mediaID
 	return m.cat, m.conf, m.err
 }
 
@@ -106,7 +108,7 @@ func TestSuggestOK(t *testing.T) {
 	h := handler.New(&mockSuggestService{cat: "furniture", conf: 0.85})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest",
-		strings.NewReader(`{"title":"ikea sofa","description":"great condition"}`))
+		strings.NewReader(`{"title":"ikea sofa"}`))
 	rr := httptest.NewRecorder()
 	h.Suggest(rr, req)
 
@@ -119,6 +121,23 @@ func TestSuggestOK(t *testing.T) {
 	}
 	if got["suggested_category"] != "furniture" || got["confidence"] != 0.85 {
 		t.Fatalf("body = %v", got)
+	}
+}
+
+func TestSuggestWithMediaIDPassesThrough(t *testing.T) {
+	svc := &mockSuggestService{cat: "electronics", conf: 0.9}
+	h := handler.New(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest",
+		strings.NewReader(`{"title":"iphone 15","media_id":"med-123"}`))
+	rr := httptest.NewRecorder()
+	h.Suggest(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rr.Code, rr.Body.String())
+	}
+	if svc.gotMediaID != "med-123" {
+		t.Fatalf("media id = %q, want med-123", svc.gotMediaID)
 	}
 }
 
