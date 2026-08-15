@@ -59,6 +59,7 @@ services:
       SEARCH_SERVICE_URL: http://search-service:8080
       MEDIA_SERVICE_URL: http://media-service:8080
       MESSAGING_SERVICE_URL: http://messaging-service:8080
+      TRUST_SERVICE_URL: http://trust-service:8080
     ports:
       - "8080:8080"
     depends_on:
@@ -71,6 +72,8 @@ services:
       media-service:
         condition: service_started
       messaging-service:
+        condition: service_started
+      trust-service:
         condition: service_started
 
   # One-shot seeder: make seed-taxonomy. Gated behind a profile so
@@ -156,4 +159,22 @@ services:
       redis:
         condition: service_healthy
       minio:
+        condition: service_healthy
+
+  trust-service:
+    build:
+      context: ..
+      dockerfile: services/trust-service/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/trust?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    ports:
+      - "8097:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy

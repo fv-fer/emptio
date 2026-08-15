@@ -27,6 +27,7 @@ func newMux(t *testing.T) *http.ServeMux {
 		SearchServiceURL:    "http://search-service:8080",
 		MediaServiceURL:     "http://media-service:8080",
 		MessagingServiceURL: "http://messaging-service:8080",
+		TrustServiceURL:     "http://trust-service:8080",
 	}
 	mux := http.NewServeMux()
 	router.RegisterRoutes(mux, cfg, slog.Default())
@@ -128,6 +129,8 @@ func TestRouteCoverage(t *testing.T) {
 		{method: http.MethodPost, path: "/api/v1/conversations/c1/attachments", public: false},
 		{method: http.MethodGet, path: "/api/v1/conversations/c1/attachments/a1/thumb", public: false},
 		{method: http.MethodGet, path: "/api/v1/ws?token=abc", public: true},
+		{method: http.MethodGet, path: "/api/v1/trust/listings/lst-1", public: false},
+		{method: http.MethodPost, path: "/api/v1/trust/suggest", public: false},
 	}
 
 	for _, tc := range cases {

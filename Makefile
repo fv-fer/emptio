@@ -1,6 +1,6 @@
 COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
-TOPICS := listings.created listings.updated listings.status_changed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq
+TOPICS := listings.created listings.updated listings.status_changed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq trust-service-dlq
 
 .PHONY: up down ps logs topics db seed-taxonomy clean setup test test-repo tidy gen-schemas build run
 
