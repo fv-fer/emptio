@@ -21,15 +21,15 @@ const testJWTSecret = "test-secret"
 // --- mocks ---
 
 type mockRepo struct {
-	createErr     error
-	userByEmail   *model.User
-	userByID      *model.User
-	userByGoogle  *model.User
-	userByFb      *model.User
-	createCount   int
-	linkErr       error
-	linkEmail     string
-	linkProvider  string
+	createErr      error
+	userByEmail    *model.User
+	userByID       *model.User
+	userByGoogle   *model.User
+	userByFb       *model.User
+	createCount    int
+	linkErr        error
+	linkEmail      string
+	linkProvider   string
 	linkProviderID string
 }
 

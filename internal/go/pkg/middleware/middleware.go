@@ -1,14 +1,20 @@
 // Package middleware provides shared HTTP middleware: CORS, request ID, JSON
-// content type, request logging, and a per-IP token-bucket rate limiter.
+// content type, request logging, per-IP token-bucket rate limiter, and HTTP
+// request metrics.
 package middleware
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/fv-fer/emptio/internal/pkg/health"
 )
 
 func CORS(next http.Handler) http.Handler {
@@ -35,6 +41,46 @@ func RequestID(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", id)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// Metrics counts every request (service, method, status) into the shared
+// health registry, exported at /metrics as emptio_http_requests_total. It
+// must wrap the OUTERMOST handler so it sees the final status written by
+// inner middleware, reverse proxies, and the app.
+func Metrics(service string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+			next.ServeHTTP(sw, r)
+			health.RecordRequest(service, r.Method, sw.status)
+		})
+	}
+}
+
+// statusWriter captures the response status code while passing through
+// streaming and hijacking (websocket upgrades via the gateway proxy).
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("hijack not supported")
+	}
+	return h.Hijack()
 }
 
 func JSONContentType(next http.Handler) http.Handler {

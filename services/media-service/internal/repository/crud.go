@@ -61,7 +61,7 @@ func scanMedia(s scanner) (*model.Media, error) {
 }
 
 // nilListingID normalizes an empty listing id to NULL: pre-creation uploads
-// have no listing yet, and pgx inserts empty strings as '' not NULL.
+// have no listing yet, and pgx inserts empty strings as ” not NULL.
 func nilListingID(s string) any {
 	if s == "" {
 		return nil

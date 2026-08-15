@@ -7,7 +7,7 @@ const (
 	StatusSold     = "sold"
 	StatusArchived = "archived"
 
-	LocationTypeCity         = "city"
+	LocationTypeCity          = "city"
 	LocationTypeNeighbourhood = "neighbourhood"
 )
 

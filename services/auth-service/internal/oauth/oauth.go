@@ -134,7 +134,7 @@ func (v *Verifier) verifyFacebook(ctx context.Context, accessToken string) (Iden
 // belongs to our app. The app access token is APP_ID|APP_SECRET.
 func (v *Verifier) validateFacebookToken(ctx context.Context, accessToken string) error {
 	u := "https://graph.facebook.com/debug_token?" + url.Values{
-		"input_token": {accessToken},
+		"input_token":  {accessToken},
 		"access_token": {v.cfg.FacebookAppID + "|" + v.cfg.FacebookAppSecret},
 	}.Encode()
 	var info struct {
