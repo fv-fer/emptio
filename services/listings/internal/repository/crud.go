@@ -13,12 +13,12 @@ import (
 )
 
 // listingCols are the writable listings columns (used by INSERT/UPDATE).
-const listingCols = `id, seller_id, title, description, price_cents, category_id, location_id, attributes, image_urls, status, created_at, updated_at`
+const listingCols = `id, seller_id, title, description, price_cents, condition, category_id, location_id, attributes, image_urls, status, created_at, updated_at`
 
 // listingSelectCols adds the JOIN-resolved display fields: category name,
 // location name, and the location's own lat/lon (a neighbourhood row when the
 // listing points at one, else the city row).
-const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
+const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
 
 const listingJoins = `FROM listings l
 	JOIN categories c ON l.category_id = c.id
@@ -56,8 +56,8 @@ func (r *PostgresRepository) CreateListing(ctx context.Context, l *model.Listing
 		return fmt.Errorf("marshal attributes: %w", err)
 	}
 	_, err = r.pool.Exec(ctx,
-		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		l.ID, l.SellerID, l.Title, l.Description, l.PriceCents, l.CategoryID, l.LocationID,
+		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		l.ID, l.SellerID, l.Title, l.Description, l.PriceCents, l.Condition, l.CategoryID, l.LocationID,
 		attrs, l.ImageURLs, l.Status, l.CreatedAt, l.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -105,9 +105,9 @@ func (r *PostgresRepository) Update(ctx context.Context, l *model.Listing) error
 		return fmt.Errorf("marshal attributes: %w", err)
 	}
 	_, err = r.pool.Exec(ctx,
-		`UPDATE listings SET title=$2, description=$3, price_cents=$4, category_id=$5, location_id=$6,
-		 attributes=$7, image_urls=$8, status=$9, updated_at=$10 WHERE id=$1`,
-		l.ID, l.Title, l.Description, l.PriceCents, l.CategoryID, l.LocationID,
+		`UPDATE listings SET title=$2, description=$3, price_cents=$4, condition=$5, category_id=$6, location_id=$7,
+		 attributes=$8, image_urls=$9, status=$10, updated_at=$11 WHERE id=$1`,
+		l.ID, l.Title, l.Description, l.PriceCents, l.Condition, l.CategoryID, l.LocationID,
 		attrs, l.ImageURLs, l.Status, l.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("update listing: %w", err)
@@ -274,7 +274,7 @@ func scanListing(s scanner) (*model.Listing, error) {
 	var l model.Listing
 	var attrs []byte
 	var categoryName, locationName string
-	err := s.Scan(&l.ID, &l.SellerID, &l.Title, &l.Description, &l.PriceCents, &l.CategoryID,
+	err := s.Scan(&l.ID, &l.SellerID, &l.Title, &l.Description, &l.PriceCents, &l.Condition, &l.CategoryID,
 		&l.LocationID, &attrs, &l.ImageURLs, &l.Status, &l.CreatedAt, &l.UpdatedAt,
 		&categoryName, &locationName, &l.Lat, &l.Lon)
 	if err != nil {

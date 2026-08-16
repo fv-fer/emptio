@@ -65,7 +65,7 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) map[string]string
 func TestSearchParsesAllParams(t *testing.T) {
 	svc := &mockService{hits: []map[string]any{{"id": "lst-1"}}, total: 42}
 	rec := doSearch(t, handler.New(svc), http.MethodGet,
-		"/api/v1/search?q=road+bike&location_id=loc-vienna&category_id=cat-vehicles&price_min=100&price_max=1000&lat=48.2&lon=16.3&radius_km=10&page=2&per_page=25")
+		"/api/v1/search?q=road+bike&location_id=loc-vienna&category_id=cat-vehicles&condition=new&price_min=100&price_max=1000&lat=48.2&lon=16.3&radius_km=10&page=2&per_page=25")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -76,6 +76,9 @@ func TestSearchParsesAllParams(t *testing.T) {
 	f := svc.gotFilter
 	if f.LocationID != "loc-vienna" || f.CategoryID != "cat-vehicles" {
 		t.Fatalf("location_id/category_id = %q/%q", f.LocationID, f.CategoryID)
+	}
+	if f.Condition != "new" {
+		t.Fatalf("condition = %q, want new", f.Condition)
 	}
 	if f.PriceMin == nil || *f.PriceMin != 100 {
 		t.Fatalf("price_min = %v, want 100", f.PriceMin)

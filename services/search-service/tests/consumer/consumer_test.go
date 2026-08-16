@@ -111,7 +111,7 @@ func newConsumerWithStore(mr *mockReader, ms *mockSearch, mw *mockWriter, store 
 func listingEvent(evtType, status string) map[string]interface{} {
 	return map[string]interface{}{
 		"type": evtType, "id": "lst-1", "seller_id": "user-1", "title": "Road bike",
-		"description": "Lightweight", "price_cents": int64(150000), "category_id": "cat-vehicles",
+		"description": "Lightweight", "price_cents": int64(150000), "condition": "used", "category_id": "cat-vehicles",
 		"location_id": "loc-vienna", "lat": nil, "lon": nil,
 		"attributes": "{}", "status": status, "created_at": int64(1700000000),
 		"updated_at": int64(1700000000),
@@ -176,6 +176,9 @@ func TestRunCreatedUpsertsDocument(t *testing.T) {
 	}
 	if doc["status"] != "active" || doc["created_at"] != int64(1700000000) {
 		t.Fatalf("unexpected doc: %v", doc)
+	}
+	if doc["condition"] != "used" {
+		t.Fatalf("condition = %v, want used", doc["condition"])
 	}
 	// lat/lon were nil in the event: no plain lat/lon fields and no _geo
 	// object (Meilisearch geo filters match on _geo only).
@@ -301,7 +304,7 @@ func TestEnsureIndexConfiguresAttributes(t *testing.T) {
 	if ms.ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ms.ensureCalls)
 	}
-	wantFilterable := []string{"location_id", "category_id", "price_cents", "status", "_geo"}
+	wantFilterable := []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
 	if len(ms.filterable) != len(wantFilterable) {
 		t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
 	}

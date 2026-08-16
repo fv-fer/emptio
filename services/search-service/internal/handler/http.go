@@ -34,6 +34,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	f := sharedsearch.Filters{
 		LocationID: q.Get("location_id"),
 		CategoryID: q.Get("category_id"),
+		Condition:  q.Get("condition"),
 		Page:       1,
 		PerPage:    20,
 	}
