@@ -230,7 +230,42 @@ func TestCloseClosesAllWriters(t *testing.T) {
 	if err := p.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if w.closeCount != 3 {
-		t.Fatalf("closeCount = %d, want 3 (one per topic)", w.closeCount)
+	if w.closeCount != 4 {
+		t.Fatalf("closeCount = %d, want 4 (one per topic)", w.closeCount)
+	}
+}
+
+// TestPublishReportedRoundTrip encodes a report event and decodes it back
+// with the real shared schema, proving the payload carries the report count.
+func TestPublishReportedRoundTrip(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+
+	err := p.PublishReported(context.Background(), model.ListingReportEvent{
+		ListingID:   "lst-1",
+		ReporterID:  "user-9",
+		Reason:      "fraud",
+		ReportCount: 5,
+		CreatedAt:   time.Unix(1700000000, 0).UTC(),
+	})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("wrote %d messages, want 1", len(w.messages))
+	}
+	msg := w.messages[0]
+	if msg.Topic != "listings.reported" {
+		t.Fatalf("topic = %q, want listings.reported", msg.Topic)
+	}
+	data, err := sharedavro.DecodeKafka(sharedavro.ListingReportEventSchema(), msg.Value)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if sharedavro.GetString(data, "listing_id") != "lst-1" {
+		t.Fatalf("listing_id = %v", data["listing_id"])
+	}
+	if int(sharedavro.GetInt64(data, "report_count")) != 5 {
+		t.Fatalf("report_count = %v, want 5", data["report_count"])
 	}
 }

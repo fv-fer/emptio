@@ -4,10 +4,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
+	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/services/trust-service/internal/model"
 	"github.com/fv-fer/emptio/services/trust-service/internal/scorer"
 )
@@ -36,15 +38,16 @@ type MediaFetcher interface {
 
 // Service processes listing events and serves stored scores.
 type Service struct {
-	repo   Repository
-	pub    Publisher
-	scorer scorer.Scorer
-	media  MediaFetcher
-	logger *slog.Logger
+	repo            Repository
+	pub             Publisher
+	scorer          scorer.Scorer
+	media           MediaFetcher
+	logger          *slog.Logger
+	reportThreshold int
 }
 
-func New(repo Repository, pub Publisher, sc scorer.Scorer, media MediaFetcher, logger *slog.Logger) *Service {
-	return &Service{repo: repo, pub: pub, scorer: sc, media: media, logger: logger}
+func New(repo Repository, pub Publisher, sc scorer.Scorer, media MediaFetcher, logger *slog.Logger, reportThreshold int) *Service {
+	return &Service{repo: repo, pub: pub, scorer: sc, media: media, logger: logger, reportThreshold: reportThreshold}
 }
 
 // Process scores one listing event (created or updated). An update re-runs
@@ -110,6 +113,37 @@ func (s *Service) Process(ctx context.Context, l model.Listing) error {
 // GetScore returns the stored score for a listing.
 func (s *Service) GetScore(ctx context.Context, listingID string) (*model.Score, error) {
 	return s.repo.GetScore(ctx, listingID)
+}
+
+// OnReport escalates a listing once its report count crosses the threshold.
+// The count is computed by listings at publish time (option b — trust stays
+// stateless w.r.t. reports). The existing stored score is carried over (or 0
+// on first-ever flag) and the report reason is appended.
+func (s *Service) OnReport(ctx context.Context, r model.ListingReport) error {
+	if s.reportThreshold <= 0 || r.ReportCount < s.reportThreshold {
+		return nil
+	}
+	score, err := s.repo.GetScore(ctx, r.ListingID)
+	if err != nil && !errors.Is(err, sharederrors.ErrNotFound) {
+		return err
+	}
+	sc := 0
+	reasons := []string{}
+	if score != nil {
+		sc = score.Score
+		reasons = append(reasons, score.Reasons...)
+	}
+	reasons = append(reasons, fmt.Sprintf("%d user reports (%s)", r.ReportCount, r.Reason))
+	if err := s.pub.PublishFlagged(ctx, model.TrustEvent{
+		Type:      model.EventFlagged,
+		ListingID: r.ListingID,
+		Score:     sc,
+		Reasons:   reasons,
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		s.logger.Error("publish trust.flagged", "error", err, "listing_id", r.ListingID)
+	}
+	return nil
 }
 
 // Suggest runs the category-suggestion rules on the listing name (title)

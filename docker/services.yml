@@ -177,6 +177,9 @@ services:
       MINIO_ACCESS_KEY: emptio
       MINIO_SECRET_KEY: emptio12345
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # Report count at/above which listings.reported escalates to
+      # trust.flagged (default 5).
+      REPORTS_THRESHOLD: ${REPORTS_THRESHOLD:-5}
     ports:
       - "8097:8080"
     depends_on:
