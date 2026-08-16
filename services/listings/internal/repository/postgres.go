@@ -67,6 +67,15 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			searchable BOOLEAN NOT NULL DEFAULT true,
 			PRIMARY KEY (category_id, key)
 		)`,
+		`CREATE TABLE IF NOT EXISTS reports (
+			id TEXT PRIMARY KEY,
+			listing_id TEXT NOT NULL REFERENCES listings(id),
+			reporter_id TEXT NOT NULL,
+			reason TEXT NOT NULL CHECK (reason IN ('fraud', 'counterfeit', 'prohibited', 'other')),
+			created_at TIMESTAMPTZ NOT NULL,
+			UNIQUE (listing_id, reporter_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_reports_listing ON reports(listing_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_listings_location_category_status ON listings(location_id, category_id, status)`,
 	}
 	return dbutil.InitSchema(ctx, r.pool, queries)

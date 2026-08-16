@@ -24,6 +24,32 @@ const listingJoins = `FROM listings l
 	JOIN categories c ON l.category_id = c.id
 	JOIN locations loc ON l.location_id = loc.id`
 
+// CreateReport inserts a report row. A duplicate (listing_id, reporter_id)
+// surfaces as sharederrors.ErrConflict.
+func (r *PostgresRepository) CreateReport(ctx context.Context, rep *model.Report) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO reports (id, listing_id, reporter_id, reason, created_at) VALUES ($1, $2, $3, $4, $5)`,
+		rep.ID, rep.ListingID, rep.ReporterID, rep.Reason, rep.CreatedAt,
+	)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return sharederrors.ErrConflict
+		}
+		return fmt.Errorf("create report: %w", err)
+	}
+	return nil
+}
+
+// CountReports returns the number of reports on a listing.
+func (r *PostgresRepository) CountReports(ctx context.Context, listingID string) (int, error) {
+	var n int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM reports WHERE listing_id = $1`, listingID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count reports: %w", err)
+	}
+	return n, nil
+}
+
 func (r *PostgresRepository) CreateListing(ctx context.Context, l *model.Listing) error {
 	attrs, err := json.Marshal(l.Attributes)
 	if err != nil {

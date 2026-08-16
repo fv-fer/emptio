@@ -51,6 +51,7 @@ func SchemaJSON(name string) (string, error) {
 }
 
 func ListingEventSchema() *avro.RecordSchema  { return mustSchema("listing_event") }
+func ListingReportEventSchema() *avro.RecordSchema { return mustSchema("listing_report_event") }
 func UserEventSchema() *avro.RecordSchema     { return mustSchema("user_event") }
 func MediaEventSchema() *avro.RecordSchema    { return mustSchema("media_event") }
 func MessageEventSchema() *avro.RecordSchema  { return mustSchema("message_event") }

@@ -20,6 +20,7 @@ type Service interface {
 	List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error)
 	Update(ctx context.Context, userID, id, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
 	SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error)
+	Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error)
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
 	ListCities(ctx context.Context) ([]model.Location, error)
@@ -123,6 +124,30 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSON(w, l)
+}
+
+// Report handles POST /api/v1/listings/{id}/reports (JWT, any logged-in
+// user). One report per user per listing; duplicate → 409; unknown listing →
+// 404; unknown reason → 400.
+func (h *Handler) Report(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
+		return
+	}
+	rep, err := h.svc.Report(r.Context(), userID, r.PathValue("id"), b.Reason)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSONStatus(w, rep, http.StatusCreated)
 }
 
 // ListCategories is a public taxonomy endpoint.

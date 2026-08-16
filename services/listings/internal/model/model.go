@@ -11,6 +11,22 @@ const (
 	LocationTypeNeighbourhood = "neighbourhood"
 )
 
+// Report reasons accepted by POST /api/v1/listings/{id}/reports.
+const (
+	ReportReasonFraud       = "fraud"
+	ReportReasonCounterfeit = "counterfeit"
+	ReportReasonProhibited  = "prohibited"
+	ReportReasonOther       = "other"
+)
+
+// ValidReportReasons is the allowlist for the report reason field.
+var ValidReportReasons = map[string]bool{
+	ReportReasonFraud:       true,
+	ReportReasonCounterfeit: true,
+	ReportReasonProhibited:  true,
+	ReportReasonOther:       true,
+}
+
 // Listing carries normalized taxonomy IDs (category_id/location_id) plus
 // display-only fields resolved by the repository JOINs: Category/Location are
 // the lookup names, Lat/Lon come from the location row (a neighbourhood row
@@ -90,4 +106,25 @@ type Location struct {
 	ParentID *string  `json:"parent_id"`
 	Lat      *float64 `json:"lat"`
 	Lon      *float64 `json:"lon"`
+}
+
+// Report is one user's report on a listing (UNIQUE per listing+reporter).
+type Report struct {
+	ID         string    `json:"id"`
+	ListingID  string    `json:"listing_id"`
+	ReporterID string    `json:"reporter_id"`
+	Reason     string    `json:"reason"`
+	ReportCount int      `json:"report_count"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// ListingReportEvent is the listings.reported Avro payload. ReportCount is
+// the TOTAL count for the listing after this report (computed at publish
+// time in listings — trust-service just compares it to its threshold).
+type ListingReportEvent struct {
+	ListingID   string
+	ReporterID  string
+	Reason      string
+	ReportCount int
+	CreatedAt   time.Time
 }

@@ -40,6 +40,8 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", rl.Middleware(authMw(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("POST /api/v1/listings/{id}/reports", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.ListingsServiceURL)))))
 
 	// Search is public (browse without login); media uploads are JWT-protected.
 	mux.Handle("GET /api/v1/search", rl.Middleware(

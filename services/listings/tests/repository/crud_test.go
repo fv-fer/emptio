@@ -53,8 +53,10 @@ func cleanupTestListings(t *testing.T) {
 		t.Fatalf("cleanup pool: %v", err)
 	}
 	_, _ = pool.Exec(context.Background(), `DELETE FROM listings WHERE id LIKE 'test-lst-%'`)
+	_, _ = pool.Exec(context.Background(), `DELETE FROM reports WHERE id LIKE 'test-rep-%'`)
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM listings WHERE id LIKE 'test-lst-%'`)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM reports WHERE id LIKE 'test-rep-%'`)
 		pool.Close()
 	})
 }
@@ -509,5 +511,71 @@ func TestGetCategoryAttributesChildOverridesAncestor(t *testing.T) {
 	}
 	if brand == nil || brand.Label != "Bike brand" || !brand.Required {
 		t.Fatalf("bikes schema must override parent brand: %+v", defs)
+	}
+}
+
+func TestCreateReportAndCount(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	l := newListing(suffix)
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create listing: %v", err)
+	}
+
+	rep := &model.Report{
+		ID:         fmt.Sprintf("test-rep-%d", suffix),
+		ListingID:  l.ID,
+		ReporterID: "user-9",
+		Reason:     "fraud",
+		CreatedAt:  time.Now().UTC(),
+	}
+	if err := repo.CreateReport(ctx, rep); err != nil {
+		t.Fatalf("create report: %v", err)
+	}
+	n, err := repo.CountReports(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("count = %d, want 1", n)
+	}
+	// Second reporter increments.
+	if err := repo.CreateReport(ctx, &model.Report{
+		ID: fmt.Sprintf("test-rep-%d-b", suffix), ListingID: l.ID, ReporterID: "user-8",
+		Reason: "other", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create second report: %v", err)
+	}
+	n, err = repo.CountReports(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("count = %d, want 2", n)
+	}
+}
+
+func TestCreateReportDuplicateIsConflict(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	l := newListing(suffix)
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create listing: %v", err)
+	}
+	rep := &model.Report{
+		ID: fmt.Sprintf("test-rep-%d", suffix), ListingID: l.ID, ReporterID: "user-9",
+		Reason: "fraud", CreatedAt: time.Now().UTC(),
+	}
+	if err := repo.CreateReport(ctx, rep); err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+	dup := &model.Report{
+		ID: fmt.Sprintf("test-rep-%d-dup", suffix), ListingID: l.ID, ReporterID: "user-9",
+		Reason: "other", CreatedAt: time.Now().UTC(),
+	}
+	if err := repo.CreateReport(ctx, dup); !errors.Is(err, sharederrors.ErrConflict) {
+		t.Fatalf("expected ErrConflict, got %v", err)
 	}
 }
