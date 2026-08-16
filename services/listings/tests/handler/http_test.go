@@ -168,7 +168,7 @@ func doJSON(t *testing.T, mux *http.ServeMux, method, path, userID, body string)
 	}
 	req := httptest.NewRequest(method, path, r)
 	if userID != "" {
-		access, _, err := sharedauth.GenerateTokens("test-secret", userID)
+		access, _, err := sharedauth.GenerateTokensBasic("test-secret", userID)
 		if err != nil {
 			t.Fatalf("generate tokens: %v", err)
 		}

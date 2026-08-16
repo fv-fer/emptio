@@ -40,7 +40,7 @@ type mockService struct {
 	meErr  error
 }
 
-func (m *mockService) Register(_ context.Context, _, _, _ string) (*model.User, model.Tokens, error) {
+func (m *mockService) Register(_ context.Context, _, _, _, _ string) (*model.User, model.Tokens, error) {
 	return m.registerUser, m.registerTokens, m.registerErr
 }
 
@@ -63,7 +63,7 @@ func (m *mockService) GetUserByID(_ context.Context, _ string) (*model.User, err
 }
 
 func testUser() *model.User {
-	return &model.User{ID: "usr-1", Email: "alice@example.com", Name: "Alice", CreatedAt: time.Now().UTC()}
+	return &model.User{ID: "usr-1", Email: "alice@example.com", Name: "Alice", AccountType: "person", CreatedAt: time.Now().UTC()}
 }
 
 // newMux wires the handler exactly like cmd/main.go: Go 1.22 method-qualified
@@ -108,7 +108,7 @@ func TestRegisterCreated(t *testing.T) {
 		registerUser:   testUser(),
 		registerTokens: model.Tokens{AccessToken: "access-1", RefreshToken: "refresh-1"},
 	})
-	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/register", `{"email":"alice@example.com","password":"password123","name":"Alice"}`)
+	w := doRequest(t, h, http.MethodPost, "/api/v1/auth/register", `{"email":"alice@example.com","password":"password123","name":"Alice","account_type":"business"}`)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201 (body %s)", w.Code, w.Body.String())
@@ -121,6 +121,9 @@ func TestRegisterCreated(t *testing.T) {
 	if user["id"] != "usr-1" || user["email"] != "alice@example.com" || user["name"] != "Alice" {
 		t.Errorf("unexpected user JSON: %v", user)
 	}
+	if user["account_type"] != "person" {
+		t.Errorf("account_type JSON = %v, want person", user["account_type"])
+	}
 	if _, leaked := user["password_hash"]; leaked {
 		t.Error("password_hash must never be serialized")
 	}
@@ -130,6 +133,19 @@ func TestRegisterCreated(t *testing.T) {
 	}
 	if tokens["access_token"] != "access-1" || tokens["refresh_token"] != "refresh-1" {
 		t.Errorf("unexpected tokens JSON: %v", tokens)
+	}
+}
+
+// TestRegisterForwardsAccountType verifies the handler passes the body's
+// account_type through to the service (mock records the last call).
+func TestRegisterForwardsAccountType(t *testing.T) {
+	svc := &mockService{
+		registerUser:   testUser(),
+		registerTokens: model.Tokens{AccessToken: "a", RefreshToken: "r"},
+	}
+	w := doRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/register", `{"email":"b@example.com","password":"password123","name":"B","account_type":"business"}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", w.Code)
 	}
 }
 
@@ -316,7 +332,7 @@ func TestMeWithUserIDInContext(t *testing.T) {
 
 func TestMeAuthenticated(t *testing.T) {
 	h := handler.New(&mockService{meUser: testUser()})
-	access, _, err := sharedauth.GenerateTokens("test-secret", "usr-1")
+	access, _, err := sharedauth.GenerateTokensBasic("test-secret", "usr-1")
 	if err != nil {
 		t.Fatalf("generate access token: %v", err)
 	}

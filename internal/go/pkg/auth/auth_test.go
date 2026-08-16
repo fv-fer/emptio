@@ -9,7 +9,7 @@ import (
 )
 
 func TestTokenRoundTrip(t *testing.T) {
-	access, refresh, err := sharedauth.GenerateTokens("secret", "user-42")
+	access, refresh, err := sharedauth.GenerateTokens("secret", "user-42", sharedauth.RoleUser, sharedauth.AccountTypePerson)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
@@ -23,22 +23,52 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 }
 
+func TestValidateUserReturnsRoleAndAccountType(t *testing.T) {
+	access, _, err := sharedauth.GenerateTokens("secret", "user-42", sharedauth.RoleAdmin, sharedauth.AccountTypeBusiness)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	u, err := sharedauth.ValidateUser("secret", access, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if u.ID != "user-42" || u.Role != sharedauth.RoleAdmin || u.AccountType != sharedauth.AccountTypeBusiness {
+		t.Fatalf("user = %+v", u)
+	}
+}
+
+// Tokens minted before roles existed (no role/act claims) default to
+// user/person — old refresh tokens stay valid.
+func TestValidateUserDefaultsMissingClaims(t *testing.T) {
+	access, _, err := sharedauth.GenerateTokensBasic("secret", "user-42")
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	u, err := sharedauth.ValidateUser("secret", access, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if u.Role != sharedauth.RoleUser || u.AccountType != sharedauth.AccountTypePerson {
+		t.Fatalf("user = %+v, want user/person defaults", u)
+	}
+}
+
 func TestWrongTokenTypeRejected(t *testing.T) {
-	access, _, _ := sharedauth.GenerateTokens("secret", "user-42")
+	access, _, _ := sharedauth.GenerateTokensBasic("secret", "user-42")
 	if _, err := sharedauth.ValidateToken("secret", access, sharedauth.TokenRefresh); err == nil {
 		t.Fatal("access token accepted as refresh")
 	}
 }
 
 func TestWrongSecretRejected(t *testing.T) {
-	access, _, _ := sharedauth.GenerateTokens("secret", "user-42")
+	access, _, _ := sharedauth.GenerateTokensBasic("secret", "user-42")
 	if _, err := sharedauth.ValidateToken("other", access, sharedauth.TokenAccess); err == nil {
 		t.Fatal("token accepted with wrong secret")
 	}
 }
 
 func TestAuthMiddleware(t *testing.T) {
-	access, _, _ := sharedauth.GenerateTokens("secret", "user-42")
+	access, _, _ := sharedauth.GenerateTokensBasic("secret", "user-42")
 	mw := sharedauth.AuthMiddleware("secret")
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -60,6 +90,39 @@ func TestAuthMiddleware(t *testing.T) {
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("code=%d want 401", rec.Code)
+		}
+	})
+}
+
+func TestAdminMiddleware(t *testing.T) {
+	adminTok, _, _ := sharedauth.GenerateTokens("secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson)
+	userTok, _, _ := sharedauth.GenerateTokensBasic("secret", "user-1")
+
+	// AdminMiddleware alone has no user in context (AuthMiddleware injects it).
+	// Compose both like the gateway does.
+	stack := sharedauth.AuthMiddleware("secret")(sharedauth.AdminMiddleware("secret")(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	))
+
+	t.Run("admin allowed", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("Authorization", "Bearer "+adminTok)
+		rec := httptest.NewRecorder()
+		stack.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("code=%d want 200", rec.Code)
+		}
+	})
+
+	t.Run("normal user forbidden", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("Authorization", "Bearer "+userTok)
+		rec := httptest.NewRecorder()
+		stack.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("code=%d want 403", rec.Code)
 		}
 	})
 }

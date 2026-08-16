@@ -125,7 +125,7 @@ func doJSON(t *testing.T, mux *http.ServeMux, method, path, body string, withUse
 	req := httptest.NewRequest(method, path, &buf)
 	req.Header.Set("Content-Type", "application/json")
 	if withUser {
-		access, _, err := sharedauth.GenerateTokens("test-secret", "user-1")
+		access, _, err := sharedauth.GenerateTokensBasic("test-secret", "user-1")
 		if err != nil {
 			t.Fatalf("token: %v", err)
 		}
@@ -264,7 +264,7 @@ func doMultipartUpload(t *testing.T, mux *http.ServeMux, path string, withUser b
 	req := httptest.NewRequest(http.MethodPost, path, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if withUser {
-		access, _, err := sharedauth.GenerateTokens("test-secret", "user-1")
+		access, _, err := sharedauth.GenerateTokensBasic("test-secret", "user-1")
 		if err != nil {
 			t.Fatalf("token: %v", err)
 		}

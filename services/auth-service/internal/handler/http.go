@@ -15,7 +15,7 @@ import (
 
 // Service is the business-logic surface the handler needs.
 type Service interface {
-	Register(ctx context.Context, email, password, name string) (*model.User, model.Tokens, error)
+	Register(ctx context.Context, email, password, name, accountType string) (*model.User, model.Tokens, error)
 	Login(ctx context.Context, email, password string) (*model.User, model.Tokens, error)
 	OAuthLogin(ctx context.Context, provider, accessToken string) (*model.User, model.Tokens, error)
 	Refresh(ctx context.Context, refreshToken string) (model.Tokens, error)
@@ -33,15 +33,16 @@ func New(svc Service) *Handler { return &Handler{svc: svc} }
 // Register handles POST /api/v1/auth/register.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-		Name     string `json:"name"`
+		Email       string `json:"email"`
+		Password    string `json:"password"`
+		Name        string `json:"name"`
+		AccountType string `json:"account_type"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
 		return
 	}
-	user, tokens, err := h.svc.Register(r.Context(), req.Email, req.Password, req.Name)
+	user, tokens, err := h.svc.Register(r.Context(), req.Email, req.Password, req.Name, req.AccountType)
 	if err != nil {
 		h.writeError(w, err)
 		return

@@ -40,8 +40,11 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			name TEXT NOT NULL,
 			google_id TEXT UNIQUE,
 			facebook_id TEXT UNIQUE,
+			account_type TEXT NOT NULL DEFAULT 'person',
 			created_at TIMESTAMPTZ NOT NULL
 		)`,
+		// Evolve existing deployments (no migration tool).
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type TEXT NOT NULL DEFAULT 'person'`,
 	}
 	return dbutil.InitSchema(ctx, r.pool, queries)
 }

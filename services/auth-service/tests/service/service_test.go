@@ -27,14 +27,16 @@ type mockRepo struct {
 	userByGoogle   *model.User
 	userByFb       *model.User
 	createCount    int
+	createdUsers   []*model.User
 	linkErr        error
 	linkEmail      string
 	linkProvider   string
 	linkProviderID string
 }
 
-func (m *mockRepo) CreateUser(_ context.Context, _ *model.User) error {
+func (m *mockRepo) CreateUser(_ context.Context, u *model.User) error {
 	m.createCount++
+	m.createdUsers = append(m.createdUsers, u)
 	return m.createErr
 }
 
@@ -94,11 +96,11 @@ func (m *mockPub) PublishCreated(_ context.Context, evt model.UserEvent) error {
 }
 
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
-	return service.New(repo, pub, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret)
+	return service.New(repo, pub, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "")
 }
 
 func newSvcWithVerifier(repo *mockRepo, pub *mockPub, verifier service.OAuthVerifier) *service.Service {
-	return service.New(repo, pub, verifier, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret)
+	return service.New(repo, pub, verifier, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "")
 }
 
 func hashPassword(t *testing.T, pw string) string {
@@ -117,7 +119,7 @@ func TestRegisterSuccess(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	user, tokens, err := svc.Register(context.Background(), "alice@example.com", "password123", "Alice")
+	user, tokens, err := svc.Register(context.Background(), "alice@example.com", "password123", "Alice", "")
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -169,7 +171,7 @@ func TestRegisterInvalidInput(t *testing.T) {
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
 
-			user, tokens, err := svc.Register(context.Background(), tc.email, tc.password, tc.username)
+			user, tokens, err := svc.Register(context.Background(), tc.email, tc.password, tc.username, "")
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
@@ -201,7 +203,7 @@ func TestRegisterDuplicateEmail(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	user, tokens, err := svc.Register(context.Background(), "alice@example.com", "password123", "Alice")
+	user, tokens, err := svc.Register(context.Background(), "alice@example.com", "password123", "Alice", "")
 	if !errors.Is(err, sharederrors.ErrConflict) {
 		t.Fatalf("expected ErrConflict, got %v", err)
 	}
@@ -213,12 +215,133 @@ func TestRegisterDuplicateEmail(t *testing.T) {
 	}
 }
 
+func TestRegisterBusinessAccountType(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	user, tokens, err := svc.Register(context.Background(), "biz@example.com", "password123", "Biz", "business")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if user.AccountType != sharedauth.AccountTypeBusiness {
+		t.Fatalf("account_type = %q, want business", user.AccountType)
+	}
+	// Token claims carry act=business.
+	u, err := sharedauth.ValidateUser(testJWTSecret, tokens.AccessToken, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if u.AccountType != sharedauth.AccountTypeBusiness || u.Role != sharedauth.RoleUser {
+		t.Fatalf("claims = %+v, want business/user", u)
+	}
+	// Event carries account_type.
+	if len(pub.published) != 1 || pub.published[0].AccountType != sharedauth.AccountTypeBusiness {
+		t.Fatalf("event = %+v, want account_type business", pub.published)
+	}
+}
+
+func TestRegisterDefaultAccountTypePerson(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	user, _, err := svc.Register(context.Background(), "person@example.com", "password123", "Person", "")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if user.AccountType != sharedauth.AccountTypePerson {
+		t.Fatalf("account_type = %q, want person (default)", user.AccountType)
+	}
+}
+
+func TestRegisterInvalidAccountType(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+	_, _, err := svc.Register(context.Background(), "x@example.com", "password123", "X", "corp")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("want invalid_input, got %v", err)
+	}
+}
+
+func TestRegisterAdminEmailGetsAdminRole(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := service.New(repo, pub, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "boss@example.com, other@example.com")
+
+	_, tokens, err := svc.Register(context.Background(), "boss@example.com", "password123", "Boss", "")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	u, err := sharedauth.ValidateUser(testJWTSecret, tokens.AccessToken, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if u.Role != sharedauth.RoleAdmin {
+		t.Fatalf("role = %q, want admin", u.Role)
+	}
+
+	// A non-admin email in the same service stays user.
+	_, tokens2, err := svc.Register(context.Background(), "worker@example.com", "password123", "Worker", "")
+	if err != nil {
+		t.Fatalf("register worker: %v", err)
+	}
+	u2, err := sharedauth.ValidateUser(testJWTSecret, tokens2.AccessToken, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate worker: %v", err)
+	}
+	if u2.Role != sharedauth.RoleUser {
+		t.Fatalf("worker role = %q, want user", u2.Role)
+	}
+}
+
+func TestLoginAdminEmailGetsAdminRole(t *testing.T) {
+	repo := &mockRepo{userByEmail: &model.User{ID: "u-1", Email: "boss@example.com", PasswordHash: hashPassword(t, "password123"), AccountType: "person"}}
+	svc := service.New(repo, &mockPub{}, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "boss@example.com")
+
+	_, tokens, err := svc.Login(context.Background(), "boss@example.com", "password123")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	u, err := sharedauth.ValidateUser(testJWTSecret, tokens.AccessToken, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if u.Role != sharedauth.RoleAdmin {
+		t.Fatalf("role = %q, want admin", u.Role)
+	}
+}
+
+func TestRefreshDerivesAdminRole(t *testing.T) {
+	repo := &mockRepo{userByID: &model.User{ID: "u-1", Email: "boss@example.com", AccountType: "person"}}
+	svc := service.New(repo, &mockPub{}, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "boss@example.com")
+
+	_, oldRefresh, err := sharedauth.GenerateTokensBasic(testJWTSecret, "u-1")
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	// Cross a second boundary so the rotated token differs.
+	time.Sleep(time.Until(time.Unix(time.Now().Unix()+1, 0).Add(50 * time.Millisecond)))
+
+	tokens, err := svc.Refresh(context.Background(), oldRefresh)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	u, err := sharedauth.ValidateUser(testJWTSecret, tokens.AccessToken, sharedauth.TokenAccess)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if u.Role != sharedauth.RoleAdmin {
+		t.Fatalf("role = %q, want admin (derived on refresh)", u.Role)
+	}
+}
+
 func TestRegisterPublishFailureIsLoggedNotFatal(t *testing.T) {
 	repo := &mockRepo{}
 	pub := &mockPub{publishErr: errors.New("kafka down")}
 	svc := newSvc(repo, pub)
 
-	user, tokens, err := svc.Register(context.Background(), "alice@example.com", "password123", "Alice")
+	user, tokens, err := svc.Register(context.Background(), "alice@example.com", "password123", "Alice", "")
 	if err != nil {
 		t.Fatalf("register must succeed despite publish failure, got %v", err)
 	}
@@ -481,8 +604,9 @@ func TestRefreshWithGarbageToken(t *testing.T) {
 }
 
 func TestRefreshRotatesTokens(t *testing.T) {
-	svc := newSvc(&mockRepo{}, &mockPub{})
-	_, oldRefresh, err := sharedauth.GenerateTokens(testJWTSecret, "usr-1")
+	repo := &mockRepo{userByID: &model.User{ID: "usr-1", Email: "alice@example.com", AccountType: "person"}}
+	svc := newSvc(repo, &mockPub{})
+	_, oldRefresh, err := sharedauth.GenerateTokensBasic(testJWTSecret, "usr-1")
 	if err != nil {
 		t.Fatalf("generate tokens: %v", err)
 	}
@@ -513,7 +637,7 @@ func TestRefreshRotatesTokens(t *testing.T) {
 
 func TestRefreshRejectsAccessToken(t *testing.T) {
 	svc := newSvc(&mockRepo{}, &mockPub{})
-	access, _, err := sharedauth.GenerateTokens(testJWTSecret, "usr-1")
+	access, _, err := sharedauth.GenerateTokensBasic(testJWTSecret, "usr-1")
 	if err != nil {
 		t.Fatalf("generate tokens: %v", err)
 	}

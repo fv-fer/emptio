@@ -20,6 +20,9 @@ services:
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # Comma-separated emails whose users get the admin role (derived at
+      # token issuance, no DB storage; re-login promotes/demotes).
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
     ports:
       - "8091:8080"
     depends_on:
