@@ -39,6 +39,7 @@ func TestCreateUserAndGetByEmailRoundTrip(t *testing.T) {
 		Name:         "Alice",
 		GoogleID:     fmt.Sprintf("google-%d", suffix),
 		FacebookID:   fmt.Sprintf("fb-%d", suffix),
+		AccountType:  "business",
 		CreatedAt:    now.UTC().Truncate(time.Second),
 	}
 	if err := repo.CreateUser(ctx, &u); err != nil {
@@ -57,6 +58,9 @@ func TestCreateUserAndGetByEmailRoundTrip(t *testing.T) {
 	}
 	if got.GoogleID != u.GoogleID || got.FacebookID != u.FacebookID {
 		t.Fatalf("provider ids mismatch: got %+v want %+v", got, u)
+	}
+	if got.AccountType != "business" {
+		t.Fatalf("account_type = %q, want business", got.AccountType)
 	}
 	if !got.CreatedAt.Equal(u.CreatedAt) {
 		t.Fatalf("created_at = %v, want %v", got.CreatedAt, u.CreatedAt)
@@ -113,6 +117,8 @@ func TestLinkProvider(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	suffix := now.UnixNano()
+	googleID := fmt.Sprintf("google-linked-%d", suffix)
+	fbID := fmt.Sprintf("fb-linked-%d", suffix)
 	u := model.User{
 		ID:           fmt.Sprintf("usr-%d", suffix),
 		Email:        fmt.Sprintf("link-%d@example.com", suffix),
@@ -124,25 +130,25 @@ func TestLinkProvider(t *testing.T) {
 		t.Fatalf("create user: %v", err)
 	}
 
-	if err := repo.LinkProvider(ctx, u.Email, "google", "google-linked-1"); err != nil {
+	if err := repo.LinkProvider(ctx, u.Email, "google", googleID); err != nil {
 		t.Fatalf("link google: %v", err)
 	}
 	got, err := repo.GetUserByEmail(ctx, u.Email)
 	if err != nil {
 		t.Fatalf("get user: %v", err)
 	}
-	if got.GoogleID != "google-linked-1" || got.FacebookID != "" {
+	if got.GoogleID != googleID || got.FacebookID != "" {
 		t.Fatalf("after google link: %+v", got)
 	}
 
-	if err := repo.LinkProvider(ctx, u.Email, "facebook", "fb-linked-1"); err != nil {
+	if err := repo.LinkProvider(ctx, u.Email, "facebook", fbID); err != nil {
 		t.Fatalf("link facebook: %v", err)
 	}
 	got, err = repo.GetUserByEmail(ctx, u.Email)
 	if err != nil {
 		t.Fatalf("get user: %v", err)
 	}
-	if got.GoogleID != "google-linked-1" || got.FacebookID != "fb-linked-1" {
+	if got.GoogleID != googleID || got.FacebookID != fbID {
 		t.Fatalf("after facebook link: %+v", got)
 	}
 }
@@ -180,5 +186,29 @@ func TestGetUserByEmailNotFound(t *testing.T) {
 	}
 	if got != nil {
 		t.Fatalf("expected nil user, got %+v", got)
+	}
+}
+
+// TestAccountTypeDefaultsToPerson verifies the DB default applies when the
+// column is left empty.
+func TestAccountTypeDefaultsToPerson(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	u := model.User{
+		ID:        fmt.Sprintf("usr-def-%d", suffix),
+		Email:     fmt.Sprintf("def-%d@example.com", suffix),
+		Name:      "Default",
+		CreatedAt: time.Now().UTC().Truncate(time.Second),
+	}
+	if err := repo.CreateUser(ctx, &u); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	got, err := repo.GetUserByID(ctx, u.ID)
+	if err != nil || got == nil {
+		t.Fatalf("get user: got=%+v err=%v", got, err)
+	}
+	if got.AccountType != "person" {
+		t.Fatalf("account_type = %q, want person (default)", got.AccountType)
 	}
 }

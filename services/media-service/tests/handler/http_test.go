@@ -86,7 +86,7 @@ func doMultipart(t *testing.T, mux *http.ServeMux, userID, listingID, field, fil
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/media", &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if userID != "" {
-		access, _, err := sharedauth.GenerateTokens("test-secret", userID)
+		access, _, err := sharedauth.GenerateTokensBasic("test-secret", userID)
 		if err != nil {
 			t.Fatalf("generate tokens: %v", err)
 		}

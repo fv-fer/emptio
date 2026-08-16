@@ -39,6 +39,9 @@ type mockRepo struct {
 	setCount       int
 	updated        *model.Listing
 	statusSet      []string
+	reportErr      error
+	reportCount    int
+	reportCountErr error
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -112,11 +115,20 @@ func (m *mockRepo) LocationExists(_ context.Context, _ string) (bool, error) {
 	return m.locExists, nil
 }
 
+func (m *mockRepo) CreateReport(_ context.Context, _ *model.Report) error {
+	return m.reportErr
+}
+
+func (m *mockRepo) CountReports(_ context.Context, _ string) (int, error) {
+	return m.reportCount, m.reportCountErr
+}
+
 type mockPub struct {
 	err           error
 	createdEvents []model.ListingEvent
 	updatedEvents []model.ListingEvent
 	statusEvents  []model.ListingEvent
+	reportEvents  []model.ListingReportEvent
 }
 
 func (m *mockPub) PublishCreated(_ context.Context, evt model.ListingEvent) error {
@@ -131,6 +143,11 @@ func (m *mockPub) PublishUpdated(_ context.Context, evt model.ListingEvent) erro
 
 func (m *mockPub) PublishStatusChanged(_ context.Context, evt model.ListingEvent) error {
 	m.statusEvents = append(m.statusEvents, evt)
+	return m.err
+}
+
+func (m *mockPub) PublishReported(_ context.Context, evt model.ListingReportEvent) error {
+	m.reportEvents = append(m.reportEvents, evt)
 	return m.err
 }
 
@@ -774,5 +791,94 @@ func TestUpdateInvalidAttributesRejected(t *testing.T) {
 	}
 	if len(pub.updatedEvents) != 0 {
 		t.Fatal("published with invalid attributes")
+	}
+}
+
+func TestReportSuccess(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}, reportCount: 3}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	rep, err := svc.Report(context.Background(), "user-9", "lst-1", model.ReportReasonFraud)
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if rep.ListingID != "lst-1" || rep.ReporterID != "user-9" || rep.Reason != "fraud" {
+		t.Fatalf("report = %+v", rep)
+	}
+	if rep.ReportCount != 3 {
+		t.Fatalf("report_count = %d, want 3", rep.ReportCount)
+	}
+	if rep.ID == "" {
+		t.Fatal("report id must be generated")
+	}
+	if len(pub.reportEvents) != 1 {
+		t.Fatalf("published %d events, want 1", len(pub.reportEvents))
+	}
+	evt := pub.reportEvents[0]
+	if evt.ListingID != "lst-1" || evt.ReportCount != 3 || evt.Reason != "fraud" {
+		t.Fatalf("event = %+v", evt)
+	}
+}
+
+func TestReportUnknownListing(t *testing.T) {
+	repo := &mockRepo{} // no listing → GetByID nil
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	_, err := svc.Report(context.Background(), "user-9", "nope", "fraud")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("expected not found, got %v", err)
+	}
+	if len(pub.reportEvents) != 0 {
+		t.Fatal("published for unknown listing")
+	}
+}
+
+func TestReportInvalidReason(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	_, err := svc.Report(context.Background(), "user-9", "lst-1", "spammy")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if len(pub.reportEvents) != 0 {
+		t.Fatal("published with invalid reason")
+	}
+}
+
+func TestReportDuplicateIsConflict(t *testing.T) {
+	repo := &mockRepo{
+		listing:     &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
+		reportErr:   sharederrors.ErrConflict,
+		reportCount: 1,
+	}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	_, err := svc.Report(context.Background(), "user-9", "lst-1", "fraud")
+	if !errors.Is(err, sharederrors.ErrConflict) {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	if len(pub.reportEvents) != 0 {
+		t.Fatal("published on duplicate report")
+	}
+}
+
+func TestReportPublishFailureLoggedNotFatal(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}, reportCount: 2}
+	pub := &mockPub{err: errors.New("kafka down")}
+	svc := newSvc(repo, pub)
+
+	rep, err := svc.Report(context.Background(), "user-9", "lst-1", "other")
+	if err != nil {
+		t.Fatalf("report must succeed despite publish failure, got %v", err)
+	}
+	if rep == nil || rep.ReportCount != 2 {
+		t.Fatalf("report = %+v", rep)
 	}
 }

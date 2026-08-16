@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
@@ -28,9 +29,10 @@ import (
 // Package-level handles so the shutdown hooks can close them (Routes runs
 // before the server starts; hooks run during graceful shutdown).
 var (
-	cons *consumer.Consumer
-	pub  *publisher.Publisher
-	repo *repository.PostgresRepository
+	cons    *consumer.Consumer
+	repCons *consumer.ReportConsumer
+	pub     *publisher.Publisher
+	repo    *repository.PostgresRepository
 )
 
 func main() {
@@ -43,6 +45,11 @@ func main() {
 				var errs []error
 				if cons != nil {
 					if err := cons.Close(); err != nil {
+						errs = append(errs, err)
+					}
+				}
+				if repCons != nil {
+					if err := repCons.Close(); err != nil {
 						errs = append(errs, err)
 					}
 				}
@@ -97,22 +104,58 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("storage client", "error", err)
 	}
 
-	svc := service.New(repo, pub, scorer.New(), media, logger)
+	svc := service.New(repo, pub, scorer.New(), media, logger, reportsThreshold(logger))
 	cons = consumer.New(logger, cfg.KafkaBrokers, dlqWriter, dlqSchemaID, svc)
+
+	// Second consumer: listings.reported → threshold → trust.flagged. Its
+	// DLQ payloads are report events, so the DLQ subject uses the report
+	// schema.
+	reportSchemaJSON, err := sharedavro.SchemaJSON("listing_report_event")
+	if err != nil {
+		logger.Error("report schema", "error", err)
+		os.Exit(1)
+	}
+	repDLQSchemaID, err := sharedavro.EnsureSubject(cfg.SchemaRegistryURL, "trust-service-reports-dlq-value", reportSchemaJSON)
+	if err != nil {
+		logger.Error("report dlq subject", "error", err)
+		os.Exit(1)
+	}
+	repDLQWriter := &kafka.Writer{
+		Addr:  kafka.TCP(cfg.KafkaBrokers...),
+		Topic: "trust-service-reports-dlq",
+	}
+	repCons = consumer.NewReportConsumer(logger, cfg.KafkaBrokers, repDLQWriter, repDLQSchemaID, svc)
 
 	h := handler.New(svc)
 	mux.HandleFunc("GET /api/v1/trust/listings/{id}", h.GetScore)
 	mux.HandleFunc("POST /api/v1/trust/suggest", h.Suggest)
 }
 
-// startConsumer runs the consumer loop in a goroutine until shutdown.
+// reportsThreshold reads REPORTS_THRESHOLD (default 5); malformed values fall
+// back to the default.
+func reportsThreshold(logger *slog.Logger) int {
+	raw := sharedconfig.Getenv("REPORTS_THRESHOLD", "5")
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		logger.Warn("invalid REPORTS_THRESHOLD, using 5", "value", raw)
+		return 5
+	}
+	return n
+}
+
+// startConsumer runs the consumer loops in goroutines until shutdown.
 func startConsumer(ctx context.Context, cfg *sharedconfig.Config, logger *slog.Logger) error {
-	if cons == nil {
-		return errors.New("consumer not initialized")
+	if cons == nil || repCons == nil {
+		return errors.New("consumers not initialized")
 	}
 	go func() {
 		if err := cons.Run(ctx); err != nil && ctx.Err() == nil {
 			logger.Error("consumer stopped", "error", err)
+		}
+	}()
+	go func() {
+		if err := repCons.Run(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("report consumer stopped", "error", err)
 		}
 	}()
 	return nil

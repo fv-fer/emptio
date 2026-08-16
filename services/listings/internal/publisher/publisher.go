@@ -14,15 +14,20 @@ import (
 )
 
 type Publisher struct {
-	created *sharedkafka.Publisher
-	updated *sharedkafka.Publisher
-	status  *sharedkafka.Publisher
+	created  *sharedkafka.Publisher
+	updated  *sharedkafka.Publisher
+	status   *sharedkafka.Publisher
+	reported *sharedkafka.Publisher
 }
 
 // New creates one shared publisher per topic and registers the
 // {topic}-value/{topic}-key subjects. Fails if the schema registry is down.
 func New(brokers []string, schemaRegistryURL string) (*Publisher, error) {
 	schema, err := sharedavro.SchemaJSON("listing_event")
+	if err != nil {
+		return nil, err
+	}
+	reportSchema, err := sharedavro.SchemaJSON("listing_report_event")
 	if err != nil {
 		return nil, err
 	}
@@ -38,22 +43,27 @@ func New(brokers []string, schemaRegistryURL string) (*Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Publisher{created: created, updated: updated, status: status}, nil
+	reported, err := sharedkafka.NewPublisher(brokers, "listings.reported", schemaRegistryURL, reportSchema)
+	if err != nil {
+		return nil, err
+	}
+	return &Publisher{created: created, updated: updated, status: status, reported: reported}, nil
 }
 
 // NewWithWriter is the test-friendly constructor (schema IDs 1/2 are fine for
 // tests).
 func NewWithWriter(w sharedkafka.MessageWriter) *Publisher {
 	return &Publisher{
-		created: sharedkafka.NewPublisherWithWriter(w, "listings.created", 1, 2),
-		updated: sharedkafka.NewPublisherWithWriter(w, "listings.updated", 1, 2),
-		status:  sharedkafka.NewPublisherWithWriter(w, "listings.status_changed", 1, 2),
+		created:  sharedkafka.NewPublisherWithWriter(w, "listings.created", 1, 2),
+		updated:  sharedkafka.NewPublisherWithWriter(w, "listings.updated", 1, 2),
+		status:   sharedkafka.NewPublisherWithWriter(w, "listings.status_changed", 1, 2),
+		reported: sharedkafka.NewPublisherWithWriter(w, "listings.reported", 1, 2),
 	}
 }
 
 func (p *Publisher) Close() error {
 	var errs []error
-	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status} {
+	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported} {
 		if pub != nil {
 			if err := pub.Close(); err != nil {
 				errs = append(errs, err)
@@ -76,6 +86,26 @@ func (p *Publisher) PublishUpdated(ctx context.Context, evt model.ListingEvent) 
 
 func (p *Publisher) PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error {
 	return p.write(ctx, p.status, evt)
+}
+
+// PublishReported emits a listings.reported event keyed by the listing id.
+func (p *Publisher) PublishReported(ctx context.Context, evt model.ListingReportEvent) error {
+	value, err := sharedavro.EncodeKafka(sharedavro.ListingReportEventSchema(), map[string]interface{}{
+		"listing_id":   evt.ListingID,
+		"reporter_id":  evt.ReporterID,
+		"reason":       evt.Reason,
+		"report_count": evt.ReportCount,
+		"created_at":   evt.CreatedAt.Unix(),
+	}, p.reported.ValueSchemaID)
+	if err != nil {
+		return fmt.Errorf("avro encode: %w", err)
+	}
+	msg := kafka.Message{
+		Topic: p.reported.Topic,
+		Key:   sharedavro.EncodeStringKey(evt.ListingID, p.reported.KeySchemaID),
+		Value: value,
+	}
+	return p.reported.Writer.WriteMessages(ctx, msg)
 }
 
 // write encodes evt with the topic's value schema (Confluent wire format) and
