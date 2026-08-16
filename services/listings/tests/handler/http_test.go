@@ -56,7 +56,7 @@ func (m *mockService) Report(_ context.Context, _, _ string, _ string) (*model.R
 	return m.report, nil
 }
 
-func (m *mockService) Create(_ context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (m *mockService) Create(_ context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -93,7 +93,7 @@ func (m *mockService) List(_ context.Context, locationID, categoryID string) ([]
 	return m.listings, nil
 }
 
-func (m *mockService) Update(_ context.Context, userID, id, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (m *mockService) Update(_ context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}

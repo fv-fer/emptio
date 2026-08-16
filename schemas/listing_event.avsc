@@ -9,6 +9,7 @@
     {"name": "title", "type": "string"},
     {"name": "description", "type": "string", "default": ""},
     {"name": "price_cents", "type": "long"},
+    {"name": "condition", "type": "string", "default": "used"},
     {"name": "category_id", "type": "string"},
     {"name": "location_id", "type": "string"},
     {"name": "lat", "type": ["null", "double"], "default": null},

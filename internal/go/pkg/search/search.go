@@ -16,6 +16,9 @@ import (
 type Filters struct {
 	LocationID string
 	CategoryID string
+	// Condition filters on the listing condition (new | used). Empty means
+	// no condition filter.
+	Condition string
 	// LocationIDs is an explicit ID list (city expanded to its neighbourhoods
 	// by the client). When set it takes precedence over LocationID and
 	// renders as a Meilisearch IN filter.
@@ -57,7 +60,9 @@ func (c *Client) EnsureIndex(ctx context.Context, name string, filterable, sorta
 }
 
 func (c *Client) Upsert(ctx context.Context, index string, docs []map[string]any) error {
-	if _, err := c.mc.Index(index).AddDocumentsWithContext(ctx, docs); err != nil {
+	// The primary key is declared explicitly: meili's inference rejects
+	// documents carrying several *id fields (id, category_id, location_id).
+	if _, err := c.mc.Index(index).AddDocumentsWithContext(ctx, docs, "id"); err != nil {
 		return fmt.Errorf("upsert %s: %w", index, err)
 	}
 	return nil
@@ -183,6 +188,9 @@ func BuildFilterFor(f Filters, allowedAttr []string) string {
 	}
 	if f.CategoryID != "" {
 		parts = append(parts, fmt.Sprintf("category_id = %q", f.CategoryID))
+	}
+	if f.Condition != "" {
+		parts = append(parts, fmt.Sprintf("condition = %q", f.Condition))
 	}
 	if len(f.CategoryIDs) > 0 {
 		quoted := make([]string, 0, len(f.CategoryIDs))

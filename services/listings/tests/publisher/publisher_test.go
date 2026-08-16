@@ -50,6 +50,7 @@ func testEvent() model.ListingEvent {
 		CategoryID:  "vehicles",
 		LocationID:  "centar",
 		PriceCents:  150000,
+		Condition:   "new",
 		Lat:         &lat,
 		Lon:         &lon,
 		Attributes:  map[string]string{"brand": "cannondale"},
@@ -99,6 +100,9 @@ func TestPublishCreatedWritesToCreatedTopic(t *testing.T) {
 	}
 	if got := sharedavro.GetInt64(raw, "price_cents"); got != 150000 {
 		t.Fatalf("price_cents = %d", got)
+	}
+	if got := sharedavro.GetString(raw, "condition"); got != "new" {
+		t.Fatalf("condition = %q, want new", got)
 	}
 	if got := sharedavro.GetString(raw, "category_id"); got != "vehicles" {
 		t.Fatalf("category_id = %q", got)

@@ -49,7 +49,7 @@ type SearchClient interface {
 }
 
 // baseFilterable are the filterable attributes every listing index shares.
-var baseFilterable = []string{"location_id", "category_id", "price_cents", "status", "_geo"}
+var baseFilterable = []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
 
 var sortable = []string{"price_cents", "created_at"}
 
@@ -221,6 +221,7 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 			"title":       sharedavro.GetString(data, "title"),
 			"description": sharedavro.GetString(data, "description"),
 			"price_cents": sharedavro.GetInt64(data, "price_cents"),
+			"condition":   sharedavro.GetString(data, "condition"),
 			"category_id": sharedavro.GetString(data, "category_id"),
 			"location_id": sharedavro.GetString(data, "location_id"),
 			"status":      sharedavro.GetString(data, "status"),

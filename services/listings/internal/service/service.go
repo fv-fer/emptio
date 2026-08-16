@@ -50,8 +50,14 @@ func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
 	return &Service{repo: repo, pub: pub, logger: logger}
 }
 
-func (s *Service) Create(ctx context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
+		return nil, err
+	}
+	if condition == "" {
+		condition = model.ConditionUsed
+	}
+	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
@@ -76,6 +82,7 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description strin
 		Title:       title,
 		Description: description,
 		PriceCents:  priceCents,
+		Condition:   condition,
 		CategoryID:  categoryID,
 		LocationID:  locationID,
 		Attributes:  attributes,
@@ -114,7 +121,7 @@ func (s *Service) List(ctx context.Context, locationID, categoryID string) ([]mo
 	return s.repo.List(ctx, locationID, categoryID)
 }
 
-func (s *Service) Update(ctx context.Context, userID, id, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -126,6 +133,9 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description str
 		return nil, sharederrors.ErrNotFound
 	}
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
+		return nil, err
+	}
+	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
@@ -144,7 +154,7 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description str
 		imageURLs = []string{}
 	}
 	l.Title, l.Description = title, description
-	l.PriceCents, l.CategoryID, l.LocationID = priceCents, categoryID, locationID
+	l.PriceCents, l.Condition, l.CategoryID, l.LocationID = priceCents, condition, categoryID, locationID
 	l.Attributes = attributes
 	l.ImageURLs = imageURLs
 	l.UpdatedAt = time.Now().UTC()
@@ -415,6 +425,14 @@ func validate(title string, priceCents int64, categoryID, locationID string) err
 	return nil
 }
 
+// validateCondition rejects anything outside {new, used}.
+func validateCondition(condition string) error {
+	if condition != model.ConditionNew && condition != model.ConditionUsed {
+		return sharederrors.ErrInvalidInput("condition must be new or used")
+	}
+	return nil
+}
+
 // validateImageURLs rejects entries that are not absolute http(s) URLs.
 func validateImageURLs(imageURLs []string) error {
 	for _, u := range imageURLs {
@@ -427,9 +445,13 @@ func validateImageURLs(imageURLs []string) error {
 }
 
 func toEvent(typ string, l model.Listing) model.ListingEvent {
+	condition := l.Condition
+	if condition == "" {
+		condition = model.ConditionUsed
+	}
 	return model.ListingEvent{
 		Type: typ, ID: l.ID, SellerID: l.SellerID, Title: l.Title, Description: l.Description,
-		PriceCents: l.PriceCents, CategoryID: l.CategoryID, LocationID: l.LocationID,
+		PriceCents: l.PriceCents, Condition: condition, CategoryID: l.CategoryID, LocationID: l.LocationID,
 		Lat: l.Lat, Lon: l.Lon, Attributes: l.Attributes, ImageURLs: l.ImageURLs, Status: l.Status,
 		CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt,
 	}

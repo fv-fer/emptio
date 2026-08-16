@@ -9,6 +9,9 @@ const (
 
 	LocationTypeCity          = "city"
 	LocationTypeNeighbourhood = "neighbourhood"
+
+	ConditionNew  = "new"
+	ConditionUsed = "used"
 )
 
 // Report reasons accepted by POST /api/v1/listings/{id}/reports.
@@ -37,6 +40,7 @@ type Listing struct {
 	Title       string            `json:"title"`
 	Description string            `json:"description"`
 	PriceCents  int64             `json:"price_cents"`
+	Condition   string            `json:"condition"`
 	CategoryID  string            `json:"category_id"`
 	LocationID  string            `json:"location_id"`
 	Category    string            `json:"category_name"`
@@ -59,6 +63,7 @@ type ListingEvent struct {
 	Title       string            `json:"title"`
 	Description string            `json:"description"`
 	PriceCents  int64             `json:"price_cents"`
+	Condition   string            `json:"condition"`
 	CategoryID  string            `json:"category_id"`
 	LocationID  string            `json:"location_id"`
 	Lat         *float64          `json:"lat"`
