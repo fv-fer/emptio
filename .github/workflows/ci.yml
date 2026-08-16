@@ -12,6 +12,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23"
+
+      - name: Generate Avro Schemas
+        run: make gen-schemas
       - name: gofmt check
         run: |
           unformatted=$(gofmt -l internal/go services)
@@ -48,6 +51,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23"
+      - name: Generate Avro Schemas
+        run: make gen-schemas
       - name: build
         working-directory: ${{ matrix.module }}
         run: go build ./...
