@@ -110,12 +110,12 @@ type Location struct {
 
 // Report is one user's report on a listing (UNIQUE per listing+reporter).
 type Report struct {
-	ID         string    `json:"id"`
-	ListingID  string    `json:"listing_id"`
-	ReporterID string    `json:"reporter_id"`
-	Reason     string    `json:"reason"`
-	ReportCount int      `json:"report_count"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	ListingID   string    `json:"listing_id"`
+	ReporterID  string    `json:"reporter_id"`
+	Reason      string    `json:"reason"`
+	ReportCount int       `json:"report_count"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // ListingReportEvent is the listings.reported Avro payload. ReportCount is
