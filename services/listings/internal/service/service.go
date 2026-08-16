@@ -29,12 +29,15 @@ type Repository interface {
 	ListCities(ctx context.Context) ([]model.Location, error)
 	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
 	LocationExists(ctx context.Context, id string) (bool, error)
+	CreateReport(ctx context.Context, rep *model.Report) error
+	CountReports(ctx context.Context, listingID string) (int, error)
 }
 
 type Publisher interface {
 	PublishCreated(ctx context.Context, evt model.ListingEvent) error
 	PublishUpdated(ctx context.Context, evt model.ListingEvent) error
 	PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error
+	PublishReported(ctx context.Context, evt model.ListingReportEvent) error
 }
 
 type Service struct {
@@ -188,6 +191,49 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string) (*mo
 	}
 	s.publish(ctx, "status_changed", updated)
 	return updated, nil
+}
+
+// Report records a user's report on a listing and publishes listings.reported
+// (best-effort). The listing must exist; a duplicate report from the same
+// user surfaces as ErrConflict. Returns the report with the new total count.
+func (s *Service) Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error) {
+	l, err := s.repo.GetByID(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	if !model.ValidReportReasons[reason] {
+		return nil, sharederrors.ErrInvalidInput("reason must be one of fraud, counterfeit, prohibited, other")
+	}
+	rep := &model.Report{
+		ID:         idgen.NewID(),
+		ListingID:  listingID,
+		ReporterID: userID,
+		Reason:     reason,
+		CreatedAt:  time.Now().UTC(),
+	}
+	if err := s.repo.CreateReport(ctx, rep); err != nil {
+		return nil, err
+	}
+	count, err := s.repo.CountReports(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	rep.ReportCount = count
+
+	// Publish-after-commit: a failed publish is logged, never fatal.
+	if err := s.pub.PublishReported(ctx, model.ListingReportEvent{
+		ListingID:   listingID,
+		ReporterID:  userID,
+		Reason:      reason,
+		ReportCount: count,
+		CreatedAt:   rep.CreatedAt,
+	}); err != nil {
+		s.logger.Error("publish listing reported", "listing_id", listingID, "error", err)
+	}
+	return rep, nil
 }
 
 func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) {

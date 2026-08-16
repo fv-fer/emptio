@@ -46,6 +46,14 @@ type mockService struct {
 	gotPrice       int64
 	gotAttrs       map[string]string
 	gotImages      []string
+	report         *model.Report
+}
+
+func (m *mockService) Report(_ context.Context, _, _ string, _ string) (*model.Report, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.report, nil
 }
 
 func (m *mockService) Create(_ context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
@@ -151,6 +159,7 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("POST /api/v1/listings", protected(http.HandlerFunc(h.Create)))
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
+	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
 	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
 	mux.Handle("GET /api/v1/categories/{id}/attributes", http.HandlerFunc(h.CategoryAttributes))
 	mux.Handle("GET /api/v1/locations", http.HandlerFunc(h.ListCities))
@@ -168,7 +177,7 @@ func doJSON(t *testing.T, mux *http.ServeMux, method, path, userID, body string)
 	}
 	req := httptest.NewRequest(method, path, r)
 	if userID != "" {
-		access, _, err := sharedauth.GenerateTokens("test-secret", userID)
+		access, _, err := sharedauth.GenerateTokensBasic("test-secret", userID)
 		if err != nil {
 			t.Fatalf("generate tokens: %v", err)
 		}
@@ -581,5 +590,55 @@ func TestUpdateWithImageURLs(t *testing.T) {
 	}
 	if len(svc.gotImages) != 1 || svc.gotImages[0] != "https://example.com/c.jpg" {
 		t.Fatalf("image_urls = %v", svc.gotImages)
+	}
+}
+
+func TestReportCreated(t *testing.T) {
+	svc := &mockService{report: &model.Report{ID: "rep-1", ListingID: "lst-1", ReporterID: "user-1", Reason: "fraud", ReportCount: 1}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings/lst-1/reports", "user-1", `{"reason":"fraud"}`)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	var out model.Report
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.ID != "rep-1" || out.Reason != "fraud" || out.ReportCount != 1 {
+		t.Fatalf("report = %+v", out)
+	}
+}
+
+func TestReportInvalidBody(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings/lst-1/reports", "user-1", `{"reason":`)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReportErrorMapping(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		code int
+	}{
+		{"not found", sharederrors.ErrNotFound, http.StatusNotFound},
+		{"conflict", sharederrors.ErrConflict, http.StatusConflict},
+		{"invalid input", sharederrors.ErrInvalidInput("bad"), http.StatusBadRequest},
+		{"internal", errors.New("boom"), http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &mockService{err: tc.err}
+			h := handler.New(svc)
+			rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings/lst-1/reports", "user-1", `{"reason":"fraud"}`)
+			if rec.Code != tc.code {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.code)
+			}
+		})
 	}
 }

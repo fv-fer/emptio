@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "ListingReportEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "listing_id", "type": "string"},
+    {"name": "reporter_id", "type": "string"},
+    {"name": "reason", "type": "string"},
+    {"name": "report_count", "type": "int"},
+    {"name": "created_at", "type": "long"}
+  ]
+}

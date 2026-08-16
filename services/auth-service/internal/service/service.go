@@ -41,16 +41,45 @@ type Publisher interface {
 
 // Service orchestrates auth flows.
 type Service struct {
-	repo      Repository
-	pub       Publisher
-	verifier  OAuthVerifier
-	logger    *slog.Logger
-	jwtSecret string
+	repo        Repository
+	pub         Publisher
+	verifier    OAuthVerifier
+	logger      *slog.Logger
+	jwtSecret   string
+	adminEmails map[string]bool
 }
 
-// New builds the service.
-func New(repo Repository, pub Publisher, verifier OAuthVerifier, logger *slog.Logger, jwtSecret string) *Service {
-	return &Service{repo: repo, pub: pub, verifier: verifier, logger: logger, jwtSecret: jwtSecret}
+// New builds the service. adminEmails is the comma-separated ADMIN_EMAILS
+// config (may be empty); a user whose email is in the set is issued an admin
+// role. The role is derived at token issuance, not stored.
+func New(repo Repository, pub Publisher, verifier OAuthVerifier, logger *slog.Logger, jwtSecret, adminEmails string) *Service {
+	set := map[string]bool{}
+	for _, e := range strings.Split(adminEmails, ",") {
+		if e = strings.TrimSpace(strings.ToLower(e)); e != "" {
+			set[e] = true
+		}
+	}
+	return &Service{repo: repo, pub: pub, verifier: verifier, logger: logger, jwtSecret: jwtSecret, adminEmails: set}
+}
+
+// roleFor derives the JWT role from the user's email: admin when the email is
+// in ADMIN_EMAILS, user otherwise. Re-login promotes/demotes.
+func (s *Service) roleFor(email string) string {
+	if s.adminEmails[strings.ToLower(email)] {
+		return sharedauth.RoleAdmin
+	}
+	return sharedauth.RoleUser
+}
+
+// accountTypeFor validates and normalizes account_type (person|business).
+func accountTypeFor(accountType string) string {
+	if accountType == "" {
+		return sharedauth.AccountTypePerson
+	}
+	if accountType == sharedauth.AccountTypePerson || accountType == sharedauth.AccountTypeBusiness {
+		return accountType
+	}
+	return "" // invalid → caller rejects
 }
 
 var errUnauthorized = &sharederrors.AppError{
@@ -60,8 +89,9 @@ var errUnauthorized = &sharederrors.AppError{
 }
 
 // Register validates input, creates the user (bcrypt-hashed password), emits a
-// users.created event (best-effort), and issues the token pair.
-func (s *Service) Register(ctx context.Context, email, password, name string) (*model.User, model.Tokens, error) {
+// users.created event (best-effort), and issues the token pair. accountType is
+// person|business; empty defaults to person.
+func (s *Service) Register(ctx context.Context, email, password, name, accountType string) (*model.User, model.Tokens, error) {
 	if email == "" || !strings.Contains(email, "@") {
 		return nil, model.Tokens{}, sharederrors.ErrInvalidInput("email is required and must be valid")
 	}
@@ -70,6 +100,10 @@ func (s *Service) Register(ctx context.Context, email, password, name string) (*
 	}
 	if name == "" {
 		return nil, model.Tokens{}, sharederrors.ErrInvalidInput("name is required")
+	}
+	accountType = accountTypeFor(accountType)
+	if accountType == "" {
+		return nil, model.Tokens{}, sharederrors.ErrInvalidInput("account_type must be person or business")
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -82,6 +116,7 @@ func (s *Service) Register(ctx context.Context, email, password, name string) (*
 		Email:        email,
 		PasswordHash: string(hash),
 		Name:         name,
+		AccountType:  accountType,
 		CreatedAt:    time.Now().UTC(),
 	}
 	if err := s.repo.CreateUser(ctx, u); err != nil {
@@ -91,12 +126,12 @@ func (s *Service) Register(ctx context.Context, email, password, name string) (*
 
 	// Publish-after-commit: a failed publish is logged, never fatal.
 	if err := s.pub.PublishCreated(ctx, model.UserEvent{
-		ID: u.ID, Email: u.Email, Name: u.Name, CreatedAt: u.CreatedAt,
+		ID: u.ID, Email: u.Email, Name: u.Name, AccountType: u.AccountType, CreatedAt: u.CreatedAt,
 	}); err != nil {
 		s.logger.Error("publish user created", "user_id", u.ID, "error", err)
 	}
 
-	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID)
+	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID, s.roleFor(u.Email), u.AccountType)
 	if err != nil {
 		return nil, model.Tokens{}, err
 	}
@@ -121,7 +156,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (*model.Use
 		return nil, model.Tokens{}, errUnauthorized
 	}
 
-	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID)
+	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID, s.roleFor(u.Email), u.AccountType)
 	if err != nil {
 		return nil, model.Tokens{}, err
 	}
@@ -157,7 +192,7 @@ func (s *Service) OAuthLogin(ctx context.Context, provider, accessToken string) 
 		}
 	}
 
-	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID)
+	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, u.ID, s.roleFor(u.Email), u.AccountType)
 	if err != nil {
 		return nil, model.Tokens{}, err
 	}
@@ -173,10 +208,11 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 		return nil, sharederrors.ErrInvalidInput("provider account has no email")
 	}
 	u := &model.User{
-		ID:        idgen.NewID(),
-		Email:     ident.Email,
-		Name:      ident.Name,
-		CreatedAt: time.Now().UTC(),
+		ID:          idgen.NewID(),
+		Email:       ident.Email,
+		Name:        ident.Name,
+		AccountType: sharedauth.AccountTypePerson,
+		CreatedAt:   time.Now().UTC(),
 	}
 	if ident.Provider == "google" {
 		u.GoogleID = ident.ProviderID
@@ -210,20 +246,29 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 
 	// Publish-after-commit: a failed publish is logged, never fatal.
 	if err := s.pub.PublishCreated(ctx, model.UserEvent{
-		ID: u.ID, Email: u.Email, Name: u.Name, CreatedAt: u.CreatedAt,
+		ID: u.ID, Email: u.Email, Name: u.Name, AccountType: u.AccountType, CreatedAt: u.CreatedAt,
 	}); err != nil {
 		s.logger.Error("publish user created", "user_id", u.ID, "error", err)
 	}
 	return u, nil
 }
 
-// Refresh validates the refresh token and rotates the token pair.
+// Refresh validates the refresh token and rotates the token pair. The role is
+// re-derived from the user's email so a newly added admin email promotes on
+// the next refresh (no DB hit for account_type? there is — we load the user).
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (model.Tokens, error) {
 	userID, err := sharedauth.ValidateToken(s.jwtSecret, refreshToken, sharedauth.TokenRefresh)
 	if err != nil {
 		return model.Tokens{}, errUnauthorized
 	}
-	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, userID)
+	u, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil {
+		return model.Tokens{}, err
+	}
+	if u == nil {
+		return model.Tokens{}, errUnauthorized
+	}
+	access, refresh, err := sharedauth.GenerateTokens(s.jwtSecret, userID, s.roleFor(u.Email), u.AccountType)
 	if err != nil {
 		return model.Tokens{}, err
 	}

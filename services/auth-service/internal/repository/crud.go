@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const userColumns = `id, email, password_hash, name, google_id, facebook_id, created_at`
+const userColumns = `id, email, password_hash, name, google_id, facebook_id, account_type, created_at`
 
 // CreateUser inserts a user row. A unique-violation on email yields
 // sharederrors.ErrConflict.
@@ -19,9 +19,15 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, u *model.User) erro
 	// Empty OAuth ids must insert as NULL: Postgres UNIQUE treats '' as a
 	// value, so two non-OAuth users would collide on google_id/facebook_id.
 	googleID, facebookID := nilString(u.GoogleID), nilString(u.FacebookID)
+	// Empty account_type gets the person default (matches the DB default so
+	// old callers that don't set it still land on person).
+	accountType := u.AccountType
+	if accountType == "" {
+		accountType = "person"
+	}
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO users (`+userColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		u.ID, u.Email, u.PasswordHash, u.Name, googleID, facebookID, u.CreatedAt,
+		`INSERT INTO users (`+userColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		u.ID, u.Email, u.PasswordHash, u.Name, googleID, facebookID, accountType, u.CreatedAt,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -61,7 +67,7 @@ func (r *PostgresRepository) scanUserBy(ctx context.Context, query string, args 
 		facebookID *string
 	)
 	err := r.pool.QueryRow(ctx, query, args...).Scan(
-		&u.ID, &u.Email, &u.PasswordHash, &u.Name, &googleID, &facebookID, &u.CreatedAt)
+		&u.ID, &u.Email, &u.PasswordHash, &u.Name, &googleID, &facebookID, &u.AccountType, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

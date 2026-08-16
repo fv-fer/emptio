@@ -91,12 +91,12 @@ func (m *mockPub) PublishCategorySuggested(_ context.Context, evt model.TrustEve
 
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return service.New(repo, pub, scorer.New(), nil, logger)
+	return service.New(repo, pub, scorer.New(), nil, logger, 5)
 }
 
 func newSvcWithMedia(repo *mockRepo, pub *mockPub, media *fakeMediaFetcher) *service.Service {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return service.New(repo, pub, scorer.New(), media, logger)
+	return service.New(repo, pub, scorer.New(), media, logger, 5)
 }
 
 // fakeMediaFetcher records fetch calls and returns canned bytes.
@@ -306,5 +306,118 @@ func TestSuggestWithoutMediaSkipsFetch(t *testing.T) {
 	}
 	if len(media.gotIDs) != 0 {
 		t.Fatalf("fetcher must not be called without media_id, got %v", media.gotIDs)
+	}
+}
+
+func TestOnReportBelowThresholdNoPublish(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 4, Reason: "fraud"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 0 {
+		t.Fatalf("flagged = %v, want none below threshold", pub.flagged)
+	}
+}
+
+func TestOnReportAtThresholdPublishesFlagged(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 5, Reason: "counterfeit"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 1 {
+		t.Fatalf("flagged = %d, want 1", len(pub.flagged))
+	}
+	evt := pub.flagged[0]
+	if evt.ListingID != "lst-1" || evt.Score != 0 {
+		t.Fatalf("flagged event = %+v", evt)
+	}
+	found := false
+	for _, r := range evt.Reasons {
+		if r == "5 user reports (counterfeit)" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("reasons = %v, want report reason appended", evt.Reasons)
+	}
+}
+
+func TestOnReportCarriesExistingScore(t *testing.T) {
+	repo := &mockRepo{scoreByID: map[string]*model.Score{
+		"lst-1": {ListingID: "lst-1", Score: 42, Reasons: []string{"price anomaly"}},
+	}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 10, Reason: "fraud"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 1 {
+		t.Fatalf("flagged = %d, want 1", len(pub.flagged))
+	}
+	evt := pub.flagged[0]
+	if evt.Score != 42 {
+		t.Fatalf("score = %d, want 42 carried over", evt.Score)
+	}
+	if len(evt.Reasons) != 2 || evt.Reasons[0] != "price anomaly" {
+		t.Fatalf("reasons = %v, want existing + report reason", evt.Reasons)
+	}
+}
+
+func TestOnReportNoScoreYetStillPublishes(t *testing.T) {
+	// GetScore returns ErrNotFound for an unknown listing — OnReport must
+	// treat that as "no stored score" (score 0) and still flag.
+	repo := &mockRepo{} // empty scoreByID → GetScore returns ErrNotFound
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "unknown", ReportCount: 5, Reason: "other"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 1 || pub.flagged[0].Score != 0 {
+		t.Fatalf("flagged = %+v, want one event with score 0", pub.flagged)
+	}
+}
+
+func TestOnReportNonMultipleOfThresholdNoPublish(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	// 13 reports: multiples 5 and 10 fire; 13 itself does not.
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 13, Reason: "fraud"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 0 {
+		t.Fatalf("flagged = %v, want none at 13 (not a multiple of 5)", pub.flagged)
+	}
+}
+
+func TestOnReportSecondThresholdMultiplePublishesAgain(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	// 10 reports → second escalation (5 and 10 both fire).
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 10, Reason: "fraud"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 1 {
+		t.Fatalf("flagged = %d, want 1", len(pub.flagged))
+	}
+	if pub.flagged[0].Reasons[len(pub.flagged[0].Reasons)-1] != "10 user reports (fraud)" {
+		t.Fatalf("reasons = %v, want 10 user reports", pub.flagged[0].Reasons)
 	}
 }
