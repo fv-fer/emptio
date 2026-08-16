@@ -39,12 +39,17 @@ func NewWithWriter(w sharedkafka.MessageWriter) *Publisher {
 
 // PublishCreated emits a users.created event for a freshly registered user.
 func (p *Publisher) PublishCreated(ctx context.Context, evt model.UserEvent) error {
+	accountType := evt.AccountType
+	if accountType == "" {
+		accountType = "person"
+	}
 	data := map[string]interface{}{
-		"type":       "created",
-		"id":         evt.ID,
-		"email":      evt.Email,
-		"name":       evt.Name,
-		"created_at": evt.CreatedAt.Unix(),
+		"type":         "created",
+		"id":           evt.ID,
+		"email":        evt.Email,
+		"name":         evt.Name,
+		"account_type": accountType,
+		"created_at":   evt.CreatedAt.Unix(),
 	}
 	return p.Write(ctx, evt.ID, sharedavro.UserEventSchema(), data)
 }

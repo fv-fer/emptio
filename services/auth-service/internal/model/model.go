@@ -5,7 +5,8 @@ import "time"
 
 // User is a registered marketplace user. PasswordHash is never serialized.
 // GoogleID/FacebookID are set when the account was created or linked via an
-// OAuth provider; password_hash is NULL for OAuth-only accounts.
+// OAuth provider; password_hash is NULL for OAuth-only accounts. AccountType
+// is person|business (default person).
 type User struct {
 	ID           string    `json:"id"`
 	Email        string    `json:"email"`
@@ -13,6 +14,7 @@ type User struct {
 	Name         string    `json:"name"`
 	GoogleID     string    `json:"-"`
 	FacebookID   string    `json:"-"`
+	AccountType  string    `json:"account_type"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -24,8 +26,9 @@ type Tokens struct {
 
 // UserEvent is the users.created Kafka event payload.
 type UserEvent struct {
-	ID        string
-	Email     string
-	Name      string
-	CreatedAt time.Time
+	ID          string
+	Email       string
+	Name        string
+	AccountType string
+	CreatedAt   time.Time
 }

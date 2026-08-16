@@ -1,6 +1,6 @@
 // Package auth provides JWT access/refresh token generation, validation, and
-// HTTP middleware that injects the authenticated user ID into the request
-// context.
+// HTTP middleware that injects the authenticated user (ID + role + account
+// type) into the request context.
 package auth
 
 import (
@@ -19,6 +19,15 @@ const (
 	RefreshTTL = 7 * 24 * time.Hour
 )
 
+// Roles and account types carried in the JWT.
+const (
+	RoleUser  = "user"
+	RoleAdmin = "admin"
+
+	AccountTypePerson   = "person"
+	AccountTypeBusiness = "business"
+)
+
 type TokenType string
 
 const (
@@ -27,25 +36,50 @@ const (
 )
 
 type claims struct {
-	UserID    string    `json:"uid"`
-	TokenType TokenType `json:"ttp"`
+	UserID      string    `json:"uid"`
+	TokenType   TokenType `json:"ttp"`
+	Role        string    `json:"role"`
+	AccountType string    `json:"act"`
 	jwt.RegisteredClaims
 }
 
+// User is the authenticated identity: ID plus the role/account-type claims.
+type User struct {
+	ID          string
+	Role        string
+	AccountType string
+}
+
 // GenerateTokens issues a short-lived access token and a long-lived refresh
-// token for the user.
-func GenerateTokens(secret, userID string) (access, refresh string, err error) {
-	access, err = sign(secret, userID, TokenAccess, AccessTTL)
+// token for the user, embedding role and account type in both.
+func GenerateTokens(secret, userID, role, accountType string) (access, refresh string, err error) {
+	access, err = sign(secret, userID, role, accountType, TokenAccess, AccessTTL)
 	if err != nil {
 		return "", "", err
 	}
-	refresh, err = sign(secret, userID, TokenRefresh, RefreshTTL)
+	refresh, err = sign(secret, userID, role, accountType, TokenRefresh, RefreshTTL)
 	return access, refresh, err
 }
 
+// GenerateTokensBasic issues tokens with default role/account type (user,
+// person). Convenience wrapper for tests and callers that predate roles.
+func GenerateTokensBasic(secret, userID string) (access, refresh string, err error) {
+	return GenerateTokens(secret, userID, RoleUser, AccountTypePerson)
+}
+
 // ValidateToken parses and verifies a token of the given type, returning the
-// user ID.
+// user ID. Thin wrapper over ValidateUser for callers that only need the ID.
 func ValidateToken(secret, tokenStr string, want TokenType) (string, error) {
+	u, err := ValidateUser(secret, tokenStr, want)
+	if err != nil {
+		return "", err
+	}
+	return u.ID, nil
+}
+
+// ValidateUser parses and verifies a token of the given type and returns the
+// authenticated identity (ID + role + account type).
+func ValidateUser(secret, tokenStr string, want TokenType) (*User, error) {
 	c := &claims{}
 	_, err := jwt.ParseWithClaims(tokenStr, c, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -54,19 +88,28 @@ func ValidateToken(secret, tokenStr string, want TokenType) (string, error) {
 		return []byte(secret), nil
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if c.TokenType != want || c.UserID == "" {
-		return "", errors.New("invalid token type")
+		return nil, errors.New("invalid token type")
 	}
-	return c.UserID, nil
+	u := &User{ID: c.UserID, Role: c.Role, AccountType: c.AccountType}
+	if u.Role == "" {
+		u.Role = RoleUser
+	}
+	if u.AccountType == "" {
+		u.AccountType = AccountTypePerson
+	}
+	return u, nil
 }
 
-func sign(secret, userID string, tt TokenType, ttl time.Duration) (string, error) {
+func sign(secret, userID, role, accountType string, tt TokenType, ttl time.Duration) (string, error) {
 	now := time.Now()
 	c := claims{
-		UserID:    userID,
-		TokenType: tt,
+		UserID:      userID,
+		TokenType:   tt,
+		Role:        role,
+		AccountType: accountType,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -78,36 +121,68 @@ func sign(secret, userID string, tt TokenType, ttl time.Duration) (string, error
 
 type ctxKey struct{}
 
-// AuthMiddleware validates the Bearer access token and injects the user ID
-// into the request context. Rejects with 401 on missing/invalid tokens.
+// AuthMiddleware validates the Bearer access token and injects the user
+// identity into the request context. Rejects with 401 on missing/invalid
+// tokens.
 func AuthMiddleware(secret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			userID, err := userIDFromHeader(secret, r)
+			u, err := userFromHeader(secret, r)
 			if err != nil {
 				httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, userID)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
 		})
 	}
 }
 
-func userIDFromHeader(secret string, r *http.Request) (string, error) {
+// AdminMiddleware requires a valid access token whose role is admin. Must be
+// composed AFTER AuthMiddleware (it reads the identity from context). Rejects
+// with 403 when the user is not an admin.
+func AdminMiddleware(_ string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			u, ok := UserFromContext(r.Context())
+			if !ok || u.Role != RoleAdmin {
+				httphelper.ErrorJSON(w, "forbidden", "admin role required", http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func userFromHeader(secret string, r *http.Request) (*User, error) {
 	h := r.Header.Get("Authorization")
 	if !strings.HasPrefix(h, "Bearer ") {
-		return "", errors.New("missing bearer token")
+		return nil, errors.New("missing bearer token")
 	}
-	return ValidateToken(secret, strings.TrimPrefix(h, "Bearer "), TokenAccess)
+	return ValidateUser(secret, strings.TrimPrefix(h, "Bearer "), TokenAccess)
+}
+
+// UserFromContext returns the authenticated user, or (nil, false) when absent.
+func UserFromContext(ctx context.Context) (*User, bool) {
+	u, ok := ctx.Value(ctxKey{}).(*User)
+	return u, ok
 }
 
 // UserIDFromContext returns the authenticated user ID, or "" when absent.
 func UserIDFromContext(ctx context.Context) string {
-	uid, _ := ctx.Value(ctxKey{}).(string)
-	return uid
+	u, ok := UserFromContext(ctx)
+	if !ok {
+		return ""
+	}
+	return u.ID
 }
 
-// WithUserID attaches a user ID to the request context (test helper).
+// WithUserID attaches a user identity to the request context (test helper).
 func WithUserID(r *http.Request, userID string) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, userID))
+	return WithUser(r, &User{ID: userID, Role: RoleUser, AccountType: AccountTypePerson})
+}
+
+// WithUser attaches an explicit user identity to the request context (test
+// helper, e.g. for admin tests).
+func WithUser(r *http.Request, u *User) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
 }

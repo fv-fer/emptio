@@ -20,6 +20,7 @@ import (
 func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger) {
 	rl := sharedmiddleware.NewRateLimiter(100, 10)
 	authMw := sharedauth.AuthMiddleware(cfg.JWTSecret)
+	adminMw := sharedauth.AdminMiddleware(cfg.JWTSecret)
 
 	// Public auth routes (login/register): rate-limited only, no JWT.
 	mux.Handle("/api/v1/auth/", rl.Middleware(
@@ -76,10 +77,10 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	mux.Handle("GET /api/v1/ws", rl.Middleware(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL))))
 
-	// Trust scores are JWT-protected (any authenticated user can view them);
-	// the live category suggestion is also JWT (used inside the create flow).
-	mux.Handle("GET /api/v1/trust/listings/{id}", rl.Middleware(authMw(
-		httputil.NewSingleHostReverseProxy(parseURL(cfg.TrustServiceURL)))))
+	// Trust scores are ADMIN-ONLY (moderation data); the live category
+	// suggestion stays any-authenticated (used inside the create flow).
+	mux.Handle("GET /api/v1/trust/listings/{id}", rl.Middleware(authMw(adminMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.TrustServiceURL))))))
 	mux.Handle("POST /api/v1/trust/suggest", rl.Middleware(authMw(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.TrustServiceURL)))))
 }

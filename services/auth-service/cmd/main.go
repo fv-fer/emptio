@@ -69,7 +69,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		GoogleClientID:    sharedconfig.Getenv("GOOGLE_CLIENT_ID", ""),
 		FacebookAppID:     sharedconfig.Getenv("FACEBOOK_APP_ID", ""),
 		FacebookAppSecret: sharedconfig.Getenv("FACEBOOK_APP_SECRET", ""),
-	}), logger, cfg.JWTSecret)
+	}), logger, cfg.JWTSecret, sharedconfig.Getenv("ADMIN_EMAILS", ""))
 	h := handler.New(svc)
 
 	// Public routes.

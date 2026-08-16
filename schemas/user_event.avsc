@@ -7,6 +7,7 @@
     {"name": "id", "type": "string"},
     {"name": "email", "type": "string"},
     {"name": "name", "type": "string"},
+    {"name": "account_type", "type": "string", "default": "person"},
     {"name": "created_at", "type": "long"}
   ]
 }

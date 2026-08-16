@@ -100,7 +100,7 @@ func TestProtectedListingsWritesRequireAuth(t *testing.T) {
 func TestRouteCoverage(t *testing.T) {
 	mux := newMux(t)
 
-	access, _, err := sharedauth.GenerateTokens("test-secret", "u1")
+	access, _, err := sharedauth.GenerateTokensBasic("test-secret", "u1")
 	if err != nil {
 		t.Fatalf("generate access token: %v", err)
 	}
@@ -147,5 +147,62 @@ func TestRouteCoverage(t *testing.T) {
 		if tc.public && rec.Code == http.StatusUnauthorized {
 			t.Errorf("public route %s %s returned 401", tc.method, tc.path)
 		}
+	}
+}
+
+// TestTrustScoreAdminOnly verifies GET /api/v1/trust/listings/{id} requires an
+// admin token: a normal user gets 403, an admin passes the middleware (then
+// the proxy fails upstream with 502 in tests — acceptable).
+func TestTrustScoreAdminOnly(t *testing.T) {
+	mux := newMux(t)
+
+	userTok, _, err := sharedauth.GenerateTokensBasic("test-secret", "u1")
+	if err != nil {
+		t.Fatalf("user token: %v", err)
+	}
+	adminTok, _, err := sharedauth.GenerateTokens("test-secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson)
+	if err != nil {
+		t.Fatalf("admin token: %v", err)
+	}
+
+	t.Run("normal user forbidden", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/trust/listings/lst-1", nil)
+		req.Header.Set("Authorization", "Bearer "+userTok)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("code = %d, want 403", rec.Code)
+		}
+	})
+
+	t.Run("admin passes middleware", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/trust/listings/lst-1", nil)
+		req.Header.Set("Authorization", "Bearer "+adminTok)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
+			t.Fatalf("admin rejected with %d", rec.Code)
+		}
+		// 502 (proxy failure in tests) proves the middleware let it through.
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("code = %d, want 502 (proxied)", rec.Code)
+		}
+	})
+}
+
+// TestTrustSuggestAnyAuthenticated verifies POST /api/v1/trust/suggest stays
+// accessible to normal authenticated users (not admin-gated).
+func TestTrustSuggestAnyAuthenticated(t *testing.T) {
+	mux := newMux(t)
+	userTok, _, err := sharedauth.GenerateTokensBasic("test-secret", "u1")
+	if err != nil {
+		t.Fatalf("user token: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest", nil)
+	req.Header.Set("Authorization", "Bearer "+userTok)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
+		t.Fatalf("suggest rejected for normal user: %d", rec.Code)
 	}
 }
