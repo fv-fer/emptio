@@ -115,12 +115,18 @@ func (s *Service) GetScore(ctx context.Context, listingID string) (*model.Score,
 	return s.repo.GetScore(ctx, listingID)
 }
 
-// OnReport escalates a listing once its report count crosses the threshold.
-// The count is computed by listings at publish time (option b — trust stays
-// stateless w.r.t. reports). The existing stored score is carried over (or 0
-// on first-ever flag) and the report reason is appended.
+// OnReport escalates a listing at each threshold crossing: the event fires
+// once per REPORTS_THRESHOLD reports (5, 10, 15, ...), not on every report
+// past the threshold. So 13 reports → 2 trust.flagged events (at 5 and 10);
+// 15 reports → 3 (at 5, 10, 15). The count is computed by listings at
+// publish time (option b — trust stays stateless w.r.t. reports). The
+// existing stored score is carried over (or 0 on first-ever flag) and the
+// report reason is appended.
 func (s *Service) OnReport(ctx context.Context, r model.ListingReport) error {
 	if s.reportThreshold <= 0 || r.ReportCount < s.reportThreshold {
+		return nil
+	}
+	if r.ReportCount%s.reportThreshold != 0 {
 		return nil
 	}
 	score, err := s.repo.GetScore(ctx, r.ListingID)

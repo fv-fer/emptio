@@ -357,7 +357,7 @@ func TestOnReportCarriesExistingScore(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 6, Reason: "fraud"})
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 10, Reason: "fraud"})
 	if err != nil {
 		t.Fatalf("OnReport: %v", err)
 	}
@@ -386,5 +386,38 @@ func TestOnReportNoScoreYetStillPublishes(t *testing.T) {
 	}
 	if len(pub.flagged) != 1 || pub.flagged[0].Score != 0 {
 		t.Fatalf("flagged = %+v, want one event with score 0", pub.flagged)
+	}
+}
+
+func TestOnReportNonMultipleOfThresholdNoPublish(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	// 13 reports: multiples 5 and 10 fire; 13 itself does not.
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 13, Reason: "fraud"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 0 {
+		t.Fatalf("flagged = %v, want none at 13 (not a multiple of 5)", pub.flagged)
+	}
+}
+
+func TestOnReportSecondThresholdMultiplePublishesAgain(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	// 10 reports → second escalation (5 and 10 both fire).
+	err := svc.OnReport(context.Background(), model.ListingReport{ListingID: "lst-1", ReportCount: 10, Reason: "fraud"})
+	if err != nil {
+		t.Fatalf("OnReport: %v", err)
+	}
+	if len(pub.flagged) != 1 {
+		t.Fatalf("flagged = %d, want 1", len(pub.flagged))
+	}
+	if pub.flagged[0].Reasons[len(pub.flagged[0].Reasons)-1] != "10 user reports (fraud)" {
+		t.Fatalf("reasons = %v, want 10 user reports", pub.flagged[0].Reasons)
 	}
 }
