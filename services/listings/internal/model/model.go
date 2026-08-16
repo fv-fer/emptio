@@ -7,7 +7,7 @@ const (
 	StatusSold     = "sold"
 	StatusArchived = "archived"
 
-	LocationTypeCity         = "city"
+	LocationTypeCity          = "city"
 	LocationTypeNeighbourhood = "neighbourhood"
 )
 
@@ -48,6 +48,7 @@ type ListingEvent struct {
 	Lat         *float64          `json:"lat"`
 	Lon         *float64          `json:"lon"`
 	Attributes  map[string]string `json:"attributes"`
+	ImageURLs   []string          `json:"image_urls"`
 	Status      string            `json:"status"`
 	CreatedAt   time.Time         `json:"created_at"`
 	UpdatedAt   time.Time         `json:"updated_at"`

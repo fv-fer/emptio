@@ -30,22 +30,22 @@ func validImages(imageURLs []string) bool {
 }
 
 type mockService struct {
-	listing         *model.Listing
-	listings        []model.Listing
-	categories      []model.Category
-	attrDefs        []model.AttributeDef
-	cities          []model.Location
-	neighbourhoods  []model.Location
-	err             error
-	gotUserID       string
-	gotID           string
-	gotLocationID   string
-	gotCategoryID   string
-	gotStatus       string
-	gotTitle        string
-	gotPrice        int64
-	gotAttrs        map[string]string
-	gotImages       []string
+	listing        *model.Listing
+	listings       []model.Listing
+	categories     []model.Category
+	attrDefs       []model.AttributeDef
+	cities         []model.Location
+	neighbourhoods []model.Location
+	err            error
+	gotUserID      string
+	gotID          string
+	gotLocationID  string
+	gotCategoryID  string
+	gotStatus      string
+	gotTitle       string
+	gotPrice       int64
+	gotAttrs       map[string]string
+	gotImages      []string
 }
 
 func (m *mockService) Create(_ context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {

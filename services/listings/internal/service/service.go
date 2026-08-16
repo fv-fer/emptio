@@ -384,7 +384,7 @@ func toEvent(typ string, l model.Listing) model.ListingEvent {
 	return model.ListingEvent{
 		Type: typ, ID: l.ID, SellerID: l.SellerID, Title: l.Title, Description: l.Description,
 		PriceCents: l.PriceCents, CategoryID: l.CategoryID, LocationID: l.LocationID,
-		Lat: l.Lat, Lon: l.Lon, Attributes: l.Attributes, Status: l.Status,
+		Lat: l.Lat, Lon: l.Lon, Attributes: l.Attributes, ImageURLs: l.ImageURLs, Status: l.Status,
 		CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt,
 	}
 }

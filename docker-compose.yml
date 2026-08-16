@@ -8,3 +8,4 @@
 include:
   - docker/infrastructure.yml
   - docker/services.yml
+  - docker/monitoring.yml

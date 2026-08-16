@@ -12,7 +12,7 @@ var envKeys = []string{
 	"JWT_SECRET", "REDIS_ADDR", "MINIO_ENDPOINT", "MINIO_ACCESS_KEY",
 	"MINIO_SECRET_KEY", "MEILI_URL", "MEILI_API_KEY", "AUTH_SERVICE_URL",
 	"LISTINGS_SERVICE_URL", "SEARCH_SERVICE_URL", "MEDIA_SERVICE_URL",
-	"MESSAGING_SERVICE_URL",
+	"MESSAGING_SERVICE_URL", "TRUST_SERVICE_URL",
 }
 
 func clearEnv(t *testing.T) {
@@ -46,6 +46,7 @@ func TestLoadDefaults(t *testing.T) {
 		{"SearchServiceURL", cfg.SearchServiceURL, "http://search-service:8080"},
 		{"MediaServiceURL", cfg.MediaServiceURL, "http://media-service:8080"},
 		{"MessagingServiceURL", cfg.MessagingServiceURL, "http://messaging-service:8080"},
+		{"TrustServiceURL", cfg.TrustServiceURL, "http://trust-service:8080"},
 	}
 	for _, c := range cases {
 		if !reflect.DeepEqual(c.got, c.want) {
@@ -100,6 +101,8 @@ func TestLoadOverrides(t *testing.T) {
 			got = cfg.MediaServiceURL
 		case "MESSAGING_SERVICE_URL":
 			got = cfg.MessagingServiceURL
+		case "TRUST_SERVICE_URL":
+			got = cfg.TrustServiceURL
 		}
 		if got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
