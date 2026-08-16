@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gofmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Generate Avro Schemas
+        run: make gen-schemas
+      - name: gofmt check
+        run: |
+          unformatted=$(gofmt -l internal/go services)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed in:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+  build-vet-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: internal/go
+            test_cmd: go test ./... -count=1
+          - module: services/api-gateway
+            test_cmd: go test ./tests/... -count=1
+          - module: services/auth-service
+            test_cmd: go test ./tests/... -count=1
+          - module: services/listings
+            test_cmd: go test ./tests/... -count=1
+          - module: services/search-service
+            test_cmd: go test ./tests/... -count=1
+          - module: services/media-service
+            test_cmd: go test ./tests/... -count=1
+          - module: services/messaging-service
+            test_cmd: go test ./tests/... -count=1
+          - module: services/trust-service
+            test_cmd: go test ./tests/... -count=1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Generate Avro Schemas
+        run: make gen-schemas
+      - name: build
+        working-directory: ${{ matrix.module }}
+        run: go build ./...
+      - name: vet
+        working-directory: ${{ matrix.module }}
+        run: go vet ./...
+      # Repository tests skip themselves when TEST_DATABASE_URL is unset —
+      # the CI job needs no infra.
+      - name: test
+        working-directory: ${{ matrix.module }}
+        run: ${{ matrix.test_cmd }}

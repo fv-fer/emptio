@@ -47,10 +47,11 @@ func Run(opts Options) error {
 		opts.Routes(mux, cfg, logger)
 	}
 
-	handler := middleware.RequestID(
-		middleware.Logger(logger,
-			middleware.CORS(
-				middleware.JSONContentType(mux))))
+	handler := middleware.Metrics(opts.ServiceName)(
+		middleware.RequestID(
+			middleware.Logger(logger,
+				middleware.CORS(
+					middleware.JSONContentType(mux)))))
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

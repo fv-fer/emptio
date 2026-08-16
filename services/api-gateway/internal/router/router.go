@@ -75,6 +75,13 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/ws", rl.Middleware(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MessagingServiceURL))))
+
+	// Trust scores are JWT-protected (any authenticated user can view them);
+	// the live category suggestion is also JWT (used inside the create flow).
+	mux.Handle("GET /api/v1/trust/listings/{id}", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.TrustServiceURL)))))
+	mux.Handle("POST /api/v1/trust/suggest", rl.Middleware(authMw(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.TrustServiceURL)))))
 }
 
 // parseURL parses a proxy target URL, exiting on error: a malformed target

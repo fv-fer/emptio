@@ -50,6 +50,21 @@ func (c *Client) Put(ctx context.Context, bucket, key string, r io.Reader, size 
 	return nil
 }
 
+// Get downloads an object fully. Returns an error when the object does not
+// exist or the download fails.
+func (c *Client) Get(ctx context.Context, bucket, key string) ([]byte, error) {
+	obj, err := c.mc.GetObject(ctx, bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get %s/%s: %w", bucket, key, err)
+	}
+	defer obj.Close()
+	data, err := io.ReadAll(obj)
+	if err != nil {
+		return nil, fmt.Errorf("read %s/%s: %w", bucket, key, err)
+	}
+	return data, nil
+}
+
 func (c *Client) PresignedURL(ctx context.Context, bucket, key string, ttl time.Duration) (string, error) {
 	u, err := c.mc.PresignedGetObject(ctx, bucket, key, ttl, nil)
 	if err != nil {

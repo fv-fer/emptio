@@ -60,3 +60,24 @@ func TestMetricsHandler(t *testing.T) {
 		}
 	}
 }
+
+func TestMetricsHandlerEmitsRequestCounters(t *testing.T) {
+	sharedhealth.RecordRequest("svc-a", "GET", 200)
+	sharedhealth.RecordRequest("svc-a", "GET", 200)
+	sharedhealth.RecordRequest("svc-a", "POST", 500)
+	sharedhealth.RecordRequest("svc-b", "GET", 404)
+
+	rr := httptest.NewRecorder()
+	sharedhealth.MetricsHandler(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rr.Body.String()
+
+	if !strings.Contains(body, `emptio_http_requests_total{service="svc-a",method="GET",status="200"} 2`) {
+		t.Errorf("missing svc-a GET 200 counter: %s", body)
+	}
+	if !strings.Contains(body, `emptio_http_requests_total{service="svc-a",method="POST",status="500"} 1`) {
+		t.Errorf("missing svc-a POST 500 counter: %s", body)
+	}
+	if !strings.Contains(body, `emptio_http_requests_total{service="svc-b",method="GET",status="404"} 1`) {
+		t.Errorf("missing svc-b GET 404 counter: %s", body)
+	}
+}

@@ -113,10 +113,10 @@ func main() {
 }
 
 type frame struct {
-	Type           string                `json:"type"`
-	Text           string                `json:"text"`
-	ConversationID string                `json:"conversation_id"`
-	Attachment     *model.Attachment     `json:"attachment,omitempty"`
+	Type           string            `json:"type"`
+	Text           string            `json:"text"`
+	ConversationID string            `json:"conversation_id"`
+	Attachment     *model.Attachment `json:"attachment,omitempty"`
 }
 
 func ts() string { return fmt.Sprintf("%d", time.Now().UnixNano()%1e9) }

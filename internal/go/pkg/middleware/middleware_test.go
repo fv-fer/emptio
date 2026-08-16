@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	sharedhealth "github.com/fv-fer/emptio/internal/pkg/health"
 	sharedmiddleware "github.com/fv-fer/emptio/internal/pkg/middleware"
 )
 
@@ -213,5 +214,31 @@ func TestRateLimiterPerIP(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("handler calls = %d, want 2", calls)
+	}
+}
+
+func TestMetricsCountsRequests(t *testing.T) {
+	var status int
+	h := sharedmiddleware.Metrics("test-svc")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+	}))
+
+	status = 200
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/a", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/a", nil))
+	status = 500
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/b", nil))
+
+	rr := httptest.NewRecorder()
+	sharedhealth.MetricsHandler(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rr.Body.String()
+
+	for _, want := range []string{
+		`emptio_http_requests_total{service="test-svc",method="GET",status="200"} 2`,
+		`emptio_http_requests_total{service="test-svc",method="POST",status="500"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics body missing %q\n%s", want, body)
+		}
 	}
 }

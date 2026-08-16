@@ -14,6 +14,7 @@
     {"name": "lat", "type": ["null", "double"], "default": null},
     {"name": "lon", "type": ["null", "double"], "default": null},
     {"name": "attributes", "type": "string", "default": "{}"},
+    {"name": "image_urls", "type": {"type": "array", "items": "string"}, "default": []},
     {"name": "status", "type": {"type": "enum", "name": "ListingStatus", "symbols": ["active", "sold", "archived"]}},
     {"name": "created_at", "type": "long"},
     {"name": "updated_at", "type": "long"}
