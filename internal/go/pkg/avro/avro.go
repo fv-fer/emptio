@@ -50,14 +50,14 @@ func SchemaJSON(name string) (string, error) {
 	return string(data), nil
 }
 
-func ListingEventSchema() *avro.RecordSchema  { return mustSchema("listing_event") }
+func ListingEventSchema() *avro.RecordSchema       { return mustSchema("listing_event") }
 func ListingReportEventSchema() *avro.RecordSchema { return mustSchema("listing_report_event") }
-func UserEventSchema() *avro.RecordSchema     { return mustSchema("user_event") }
-func MediaEventSchema() *avro.RecordSchema    { return mustSchema("media_event") }
-func MessageEventSchema() *avro.RecordSchema  { return mustSchema("message_event") }
-func PaymentEventSchema() *avro.RecordSchema  { return mustSchema("payment_event") }
-func TrustEventSchema() *avro.RecordSchema    { return mustSchema("trust_event") }
-func TaxonomyEventSchema() *avro.RecordSchema { return mustSchema("taxonomy_event") }
+func UserEventSchema() *avro.RecordSchema          { return mustSchema("user_event") }
+func MediaEventSchema() *avro.RecordSchema         { return mustSchema("media_event") }
+func MessageEventSchema() *avro.RecordSchema       { return mustSchema("message_event") }
+func PaymentEventSchema() *avro.RecordSchema       { return mustSchema("payment_event") }
+func TrustEventSchema() *avro.RecordSchema         { return mustSchema("trust_event") }
+func TaxonomyEventSchema() *avro.RecordSchema      { return mustSchema("taxonomy_event") }
 
 func mustSchema(name string) *avro.RecordSchema {
 	s, err := ParseSchema(name)
