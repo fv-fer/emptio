@@ -38,6 +38,7 @@ type Publisher interface {
 	PublishUpdated(ctx context.Context, evt model.ListingEvent) error
 	PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error
 	PublishReported(ctx context.Context, evt model.ListingReportEvent) error
+	PublishViewed(ctx context.Context, evt model.UserViewedEvent) error
 }
 
 type Service struct {
@@ -244,6 +245,28 @@ func (s *Service) Report(ctx context.Context, userID, listingID, reason string) 
 		s.logger.Error("publish listing reported", "listing_id", listingID, "error", err)
 	}
 	return rep, nil
+}
+
+// View records that a user viewed a listing by publishing a user.viewed event
+// (logged-not-fatal). No DB write here — the profile lives in search-service.
+func (s *Service) View(ctx context.Context, userID, listingID string) error {
+	l, err := s.repo.GetByID(ctx, listingID)
+	if err != nil {
+		return err
+	}
+	if l == nil {
+		return sharederrors.ErrNotFound
+	}
+	if err := s.pub.PublishViewed(ctx, model.UserViewedEvent{
+		UserID:     userID,
+		ListingID:  listingID,
+		CategoryID: l.CategoryID,
+		LocationID: l.LocationID,
+		ViewedAt:   time.Now().UTC(),
+	}); err != nil {
+		s.logger.Error("publish user viewed", "listing_id", listingID, "user_id", userID, "error", err)
+	}
+	return nil
 }
 
 func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) {

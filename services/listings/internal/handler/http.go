@@ -21,6 +21,7 @@ type Service interface {
 	Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
 	SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error)
 	Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error)
+	View(ctx context.Context, userID, listingID string) error
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
 	ListCities(ctx context.Context) ([]model.Location, error)
@@ -149,6 +150,21 @@ func (h *Handler) Report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSONStatus(w, rep, http.StatusCreated)
+}
+
+// View handles POST /api/v1/listings/{id}/view (JWT). Records the view via a
+// user.viewed event; returns 204 with no body.
+func (h *Handler) View(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.svc.View(r.Context(), userID, r.PathValue("id")); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ListCategories is a public taxonomy endpoint.

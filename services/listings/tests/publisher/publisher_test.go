@@ -234,8 +234,49 @@ func TestCloseClosesAllWriters(t *testing.T) {
 	if err := p.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if w.closeCount != 4 {
-		t.Fatalf("closeCount = %d, want 4 (one per topic)", w.closeCount)
+	if w.closeCount != 5 {
+		t.Fatalf("closeCount = %d, want 5 (one per topic)", w.closeCount)
+	}
+}
+
+// TestPublishViewedRoundTrip encodes a user.viewed event and decodes it back
+// with the real shared schema.
+func TestPublishViewedRoundTrip(t *testing.T) {
+	w := &fakeWriter{}
+	p := publisher.NewWithWriter(w)
+
+	evt := model.UserViewedEvent{
+		UserID: "user-9", ListingID: "lst-1", CategoryID: "vehicles", LocationID: "osijek",
+		ViewedAt: time.Now().UTC(),
+	}
+	if err := p.PublishViewed(context.Background(), evt); err != nil {
+		t.Fatalf("PublishViewed: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(w.messages))
+	}
+	msg := w.messages[0]
+	if msg.Topic != "user.viewed" {
+		t.Fatalf("topic = %q, want user.viewed", msg.Topic)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.UserViewedEventSchema(), msg.Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if got := sharedavro.GetString(raw, "user_id"); got != "user-9" {
+		t.Fatalf("user_id = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "listing_id"); got != "lst-1" {
+		t.Fatalf("listing_id = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "category_id"); got != "vehicles" {
+		t.Fatalf("category_id = %q", got)
+	}
+	if got := sharedavro.GetString(raw, "location_id"); got != "osijek" {
+		t.Fatalf("location_id = %q", got)
+	}
+	if got := sharedavro.GetInt64(raw, "viewed_at"); got != evt.ViewedAt.Unix() {
+		t.Fatalf("viewed_at = %d, want %d", got, evt.ViewedAt.Unix())
 	}
 }
 
