@@ -8,14 +8,18 @@ import (
 	"strconv"
 	"strings"
 
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/httphelper"
 	sharedsearch "github.com/fv-fer/emptio/internal/pkg/search"
+	"github.com/fv-fer/emptio/services/search-service/internal/service"
 )
 
 // Service is the handler's view of the search service.
 type Service interface {
 	Search(ctx context.Context, query string, f sharedsearch.Filters) ([]map[string]any, int64, error)
+	Recommendations(ctx context.Context, userID string, limit int, cursor string) (service.RecommendationPage, error)
+	Viewed(ctx context.Context, userID string) ([]string, error)
 }
 
 type Handler struct {
@@ -198,4 +202,51 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 		return
 	}
 	httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
+}
+
+// Recommendations handles GET /api/v1/recommendations?limit=&cursor= (JWT).
+// Returns {items, next_cursor, pool} for infinite scroll.
+func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	q := r.URL.Query()
+	limit := 20
+	if s := q.Get("limit"); s != "" {
+		v, err := strconv.Atoi(s)
+		if err != nil || v < 1 {
+			h.writeError(w, sharederrors.ErrInvalidInput("invalid limit"))
+			return
+		}
+		limit = v
+	}
+	page, err := h.svc.Recommendations(r.Context(), userID, limit, q.Get("cursor"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if page.Items == nil {
+		page.Items = []map[string]any{}
+	}
+	_ = httphelper.EncodeJSON(w, page)
+}
+
+// Viewed handles GET /api/v1/me/viewed (JWT). Returns {views: [...]}.
+func (h *Handler) Viewed(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	ids, err := h.svc.Viewed(r.Context(), userID)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string]any{"views": ids})
 }

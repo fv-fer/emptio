@@ -1,6 +1,6 @@
 COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
-TOPICS := listings.created listings.updated listings.status_changed listings.reported users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq trust-service-dlq trust-service-reports-dlq
+TOPICS := listings.created listings.updated listings.status_changed listings.reported user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq
 
 .PHONY: up down ps logs topics db seed-taxonomy clean setup test test-repo tidy gen-schemas build run
 
@@ -30,7 +30,7 @@ topics: ## create Kafka topics (idempotent, 3 partitions, auto-create is off)
 	done
 
 db: ## create per-service databases (idempotent)
-	@for db in auth listings media messaging payments trust; do \
+	@for db in auth listings media messaging payments search trust; do \
 		docker compose exec -T postgres psql -U emptio -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$db'" | grep -q 1 \
 			|| docker compose exec -T postgres psql -U emptio -d postgres -c "CREATE DATABASE $$db"; \
 	done
