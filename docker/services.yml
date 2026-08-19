@@ -103,6 +103,8 @@ services:
       dockerfile: services/search-service/Dockerfile
     environment:
       LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/search?sslmode=disable
+      REDIS_ADDR: redis:6379
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       MEILI_URL: http://meilisearch:7700
@@ -110,7 +112,11 @@ services:
     ports:
       - "8093:8080"
     depends_on:
+      postgres:
+        condition: service_healthy
       redpanda:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       meilisearch:
         condition: service_healthy

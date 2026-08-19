@@ -113,6 +113,16 @@ type Location struct {
 	Lon      *float64 `json:"lon"`
 }
 
+// UserViewedEvent is the user.viewed Kafka event payload (no DB write in
+// listings — history/profile lives in search-service).
+type UserViewedEvent struct {
+	UserID     string
+	ListingID  string
+	CategoryID string
+	LocationID string
+	ViewedAt   time.Time
+}
+
 // Report is one user's report on a listing (UNIQUE per listing+reporter).
 type Report struct {
 	ID          string    `json:"id"`
