@@ -1,91 +1,599 @@
 {
   "categories": [
     {
-      "id": "electronics",
-      "name": "Electronics",
+      "id": "motors",
+      "name": "Auto Moto",
       "attributes": []
-    },
-    {
-      "id": "phones",
-      "name": "Phones",
-      "parent_id": "electronics",
-      "attributes": [
-        {"key": "brand", "label": "Brand", "type": "string", "required": true, "searchable": true},
-        {"key": "storage_gb", "label": "Storage (GB)", "type": "number", "required": true, "searchable": true},
-        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": false, "searchable": true}
-      ]
-    },
-    {
-      "id": "cameras",
-      "name": "Cameras",
-      "parent_id": "electronics",
-      "attributes": [
-        {"key": "brand", "label": "Brand", "type": "string", "required": true, "searchable": true},
-        {"key": "megapixels", "label": "Megapixels", "type": "number", "required": false, "searchable": true}
-      ]
-    },
-    {
-      "id": "furniture",
-      "name": "Furniture",
-      "attributes": []
-    },
-    {
-      "id": "sofas",
-      "name": "Sofas",
-      "parent_id": "furniture",
-      "attributes": [
-        {"key": "material", "label": "Material", "type": "string", "required": false, "searchable": true},
-        {"key": "seats", "label": "Seats", "type": "number", "required": false, "searchable": true}
-      ]
-    },
-    {
-      "id": "tables",
-      "name": "Tables",
-      "parent_id": "furniture",
-      "attributes": [
-        {"key": "material", "label": "Material", "type": "string", "required": false, "searchable": true}
-      ]
-    },
-    {
-      "id": "vehicles",
-      "name": "Vehicles",
-      "attributes": [
-        {"key": "brand", "label": "Brand", "type": "string", "required": false, "searchable": true}
-      ]
     },
     {
       "id": "cars",
-      "name": "Cars",
-      "parent_id": "vehicles",
-      "attributes": [
-        {"key": "mileage_km", "label": "Mileage (km)", "type": "number", "required": true, "searchable": true},
-        {"key": "fuel", "label": "Fuel", "type": "string", "required": true, "searchable": true,
-         "values": ["diesel", "petrol", "electric", "hybrid"]},
-        {"key": "year", "label": "Year", "type": "number", "required": false, "searchable": true}
-      ]
-    },
-    {
-      "id": "bikes",
-      "name": "Bikes",
-      "parent_id": "vehicles",
-      "attributes": [
-        {"key": "wheel_size_inch", "label": "Wheel size (inch)", "type": "number", "required": false, "searchable": true}
-      ]
-    },
-    {
-      "id": "realestate",
-      "name": "Real estate",
+      "name": "Automobili",
+      "parent_id": "motors",
       "attributes": []
     },
     {
-      "id": "flats",
-      "name": "Flats",
+      "id": "motorcycles",
+      "name": "Motocikli",
+      "parent_id": "motors",
+      "attributes": []
+    },
+    {
+      "id": "commercial-vehicles",
+      "name": "Gospodarska vozila i kamioni",
+      "parent_id": "motors",
+      "attributes": []
+    },
+    {
+      "id": "boats",
+      "name": "Nautika (Brodovi)",
+      "parent_id": "motors",
+      "attributes": []
+    },
+    {
+      "id": "auto-parts",
+      "name": "Auto dijelovi i oprema",
+      "parent_id": "motors",
+      "attributes": []
+    },
+    {
+      "id": "realestate",
+      "name": "Nekretnine",
+      "attributes": [
+        {
+          "key": "transaction_type",
+          "label": "Vrsta oglasa",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Prodaja", "Najam", "Dnevni najam (Turizam)"]
+        },
+        {
+          "key": "area_m2",
+          "label": "Površina (m²)",
+          "type": "number",
+          "required": true,
+          "searchable": true
+        },
+        {
+          "key": "energy_certificate",
+          "label": "Energetski certifikat",
+          "type": "string",
+          "required": false,
+          "searchable": true,
+          "values": ["A+", "A", "B", "C", "D", "E", "F", "G"]
+        }
+      ]
+    },
+    {
+      "id": "apartments",
+      "name": "Stanovi",
       "parent_id": "realestate",
       "attributes": [
-        {"key": "area_m2", "label": "Area (m²)", "type": "number", "required": true, "searchable": true},
-        {"key": "rooms", "label": "Rooms", "type": "number", "required": true, "searchable": true},
-        {"key": "furnished", "label": "Furnished", "type": "boolean", "required": false, "searchable": true}
+        {"key": "rooms", "label": "Broj soba", "type": "number", "required": true, "searchable": true},
+        {"key": "floor", "label": "Kat", "type": "number", "required": false, "searchable": true},
+        {"key": "heating", "label": "Grijanje", "type": "string", "required": false, "searchable": true, "values": ["Gradska toplana", "Etažno plinsko", "Struja", "Dizalica topline", "Drva/Peleti"]},
+        {"key": "has_elevator", "label": "Lift", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_balcony", "label": "Balkon/Terasa", "type": "boolean", "required": false, "searchable": true},
+        {"key": "parking_included", "label": "Parking mjesto", "type": "boolean", "required": false, "searchable": true}
       ]
+    },
+    {
+      "id": "houses",
+      "name": "Kuće",
+      "parent_id": "realestate",
+      "attributes": [
+        {"key": "rooms", "label": "Broj soba", "type": "number", "required": true, "searchable": true},
+        {"key": "yard_area_m2", "label": "Površina okućnice (m²)", "type": "number", "required": false, "searchable": true},
+        {"key": "house_type", "label": "Tip kuće", "type": "string", "required": true, "searchable": true, "values": ["Samostojeća", "Dvojna", "U nizu"]},
+        {"key": "floors_total", "label": "Broj etaža", "type": "number", "required": false, "searchable": false},
+        {"key": "year_built", "label": "Godina izgradnje", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "holiday-homes",
+      "name": "Kuće za odmor i turizam",
+      "parent_id": "realestate",
+      "attributes": [
+        {"key": "max_guests", "label": "Max. broj gostiju", "type": "number", "required": true, "searchable": true},
+        {"key": "bedrooms_count", "label": "Broj spavaćih soba", "type": "number", "required": true, "searchable": true},
+        {"key": "bathrooms_count", "label": "Broj kupaonica", "type": "number", "required": false, "searchable": false},
+        {"key": "sea_distance_m", "label": "Udaljenost od mora (m)", "type": "number", "required": false, "searchable": true},
+        {"key": "has_pool", "label": "Bazen", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_wifi", "label": "Wi-Fi", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_air_con", "label": "Klima uređaj", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_bbq", "label": "Roštilj", "type": "boolean", "required": false, "searchable": true},
+        {"key": "sea_view", "label": "Pogled na more", "type": "boolean", "required": false, "searchable": true},
+        {"key": "pets_allowed", "label": "Ljubimci dozvoljeni", "type": "boolean", "required": false, "searchable": true},
+        {"key": "stars", "label": "Kategorizacija (Zvjezdice)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "commercial-realestate",
+      "name": "Poslovni prostori",
+      "parent_id": "realestate",
+      "attributes": [
+        {
+          "key": "commercial_type",
+          "label": "Tip prostora",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Ured", "Skladište", "Ugostiteljski objekt", "Trgovina", "Radionica"]
+        },
+        {"key": "access_road", "label": "Pristup kamionima", "type": "boolean", "required": false, "searchable": true},
+        {"key": "sanitary_nodes", "label": "Sanitarni čvor", "type": "boolean", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "land",
+      "name": "Zemljišta",
+      "parent_id": "realestate",
+      "attributes": [
+        {
+          "key": "land_type",
+          "label": "Tip zemljišta",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Građevinsko", "Poljoprivredno", "Industrijsko"]
+        },
+        {"key": "building_permit", "label": "Građevinska dozvola", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_utilities", "label": "Struja/Voda do terena", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "garages-parking",
+      "name": "Garaže i parking",
+      "parent_id": "realestate",
+      "attributes": [
+        {
+          "key": "parking_type",
+          "label": "Tip",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Garaža", "Vanjsko parkirno mjesto", "Garažno mjesto"]
+        },
+        {"key": "has_electricity", "label": "Struja u garaži", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "electronics",
+      "name": "Elektronika",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka / Proizvođač",
+          "type": "string",
+          "required": true,
+          "searchable": true
+        },
+        {
+          "key": "has_warranty",
+          "label": "Ima jamstvo",
+          "type": "boolean",
+          "required": false,
+          "searchable": true
+        },
+        {
+          "key": "warranty_expiration",
+          "label": "Jamstvo do (datum/godina)",
+          "type": "string",
+          "required": false,
+          "searchable": false
+        }
+      ]
+    },
+    {
+      "id": "phones",
+      "name": "Mobiteli i tableti",
+      "parent_id": "electronics",
+      "attributes": [
+        {"key": "model", "label": "Model", "type": "string", "required": true, "searchable": true},
+        {"key": "storage_gb", "label": "Pohrana (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": false, "searchable": true},
+        {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
+        {"key": "battery_health", "label": "Zdravlje baterije (%)", "type": "number", "required": false, "searchable": true},
+        {"key": "screen_size_inch", "label": "Veličina ekrana (inča)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "computers",
+      "name": "Računala",
+      "parent_id": "electronics",
+      "attributes": []
+    },
+    {
+      "id": "laptops",
+      "name": "Laptopi",
+      "parent_id": "computers",
+      "attributes": [
+        {"key": "cpu_model", "label": "Procesor", "type": "string", "required": true, "searchable": true},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "gpu_model", "label": "Grafička kartica", "type": "string", "required": false, "searchable": true},
+        {"key": "ssd_storage_gb", "label": "SSD kapacitet (GB)", "type": "number", "required": false, "searchable": true},
+        {"key": "screen_size_inch", "label": "Veličina ekrana", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "desktop-pcs",
+      "name": "Stolna računala",
+      "parent_id": "computers",
+      "attributes": [
+        {"key": "cpu_model", "label": "Procesor", "type": "string", "required": true, "searchable": true},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "gpu_model", "label": "Grafička kartica", "type": "string", "required": true, "searchable": true},
+        {"key": "pc_type", "label": "Tip računala", "type": "string", "required": false, "searchable": true, "values": ["Gaming", "Uredsko", "Workstation"]}
+      ]
+    },
+    {
+      "id": "computer-components",
+      "name": "Računalne komponente",
+      "parent_id": "computers",
+      "attributes": [
+        {
+          "key": "component_type",
+          "label": "Tip komponente",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Grafička kartica", "Procesor", "Matična ploča", "RAM memorija", "Napajanje", "Kućište", "Disk (HDD/SSD)"]
+        }
+      ]
+    },
+    {
+      "id": "peripherals",
+      "name": "Periferija i oprema",
+      "parent_id": "computers",
+      "attributes": []
+    },
+    {
+      "id": "monitors",
+      "name": "Monitori",
+      "parent_id": "peripherals",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["LG", "Samsung", "Dell", "AOC", "BenQ", "Philips", "Gigabyte", "Asus", "Acer", "HP", "MSI"]
+        },
+        {"key": "screen_size_inch", "label": "Dijagonala (inča)", "type": "number", "required": true, "searchable": true},
+        {"key": "refresh_rate_hz", "label": "Učestalost osvježavanja (Hz)", "type": "number", "required": false, "searchable": true},
+        {
+          "key": "resolution",
+          "label": "Rezolucija",
+          "type": "string",
+          "required": false,
+          "searchable": true,
+          "values": ["Full HD (1080p)", "Quad HD (1440p)", "4K (UHD)", "Ultrawide"]
+        },
+        {
+          "key": "panel_type",
+          "label": "Tip panela",
+          "type": "string",
+          "required": false,
+          "searchable": true,
+          "values": ["IPS", "VA", "TN", "OLED"]
+        }
+      ]
+    },
+    {
+      "id": "mice",
+      "name": "Miševi",
+      "parent_id": "peripherals",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Logitech", "Razer", "SteelSeries", "Corsair", "Glorious", "Zowie", "Apple", "HP"]
+        },
+        {"key": "connection_type", "label": "Povezivanje", "type": "string", "required": true, "searchable": true, "values": ["Bežično (Wireless)", "Žično (USB)"]},
+        {"key": "is_gaming", "label": "Gaming miš", "type": "boolean", "required": false, "searchable": true},
+        {"key": "sensor_dpi", "label": "Maksimalni DPI", "type": "number", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "keyboards",
+      "name": "Tipkovnice",
+      "parent_id": "peripherals",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Logitech", "Keychron", "Razer", "Corsair", "Ducky", "Varmilo", "Apple", "HP", "Lenovo"]
+        },
+        {"key": "connection_type", "label": "Povezivanje", "type": "string", "required": true, "searchable": true, "values": ["Bežično", "Žično"]}
+      ]
+    },
+    {
+      "id": "external-storage",
+      "name": "Vanjska pohrana (Diskovi)",
+      "parent_id": "peripherals",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Western Digital (WD)", "Seagate", "Samsung", "Kingston", "SanDisk", "Toshiba", "Adata"]
+        },
+        {"key": "storage_type", "label": "Tip diska", "type": "string", "required": true, "searchable": true, "values": ["Vanjski HDD", "Vanjski SSD", "USB Stick"]},
+        {"key": "capacity_gb", "label": "Kapacitet (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "interface", "label": "Sučelje", "type": "string", "required": false, "searchable": true, "values": ["USB-C", "USB 3.0/3.1", "Thunderbolt"]}
+      ]
+    },
+    {
+      "id": "printers-scanners",
+      "name": "Printeri i skeneri",
+      "parent_id": "peripherals",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["HP", "Canon", "Epson", "Brother", "Lexmark", "Samsung", "Xerox"]
+        },
+        {"key": "printer_type", "label": "Tehnologija", "type": "string", "required": true, "searchable": true, "values": ["Laserski", "Inkjet", "Termalni"]},
+        {"key": "is_color", "label": "Ispis u boji", "type": "boolean", "required": true, "searchable": true},
+        {"key": "is_multifunction", "label": "Višefunkcijski (3-u-1)", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "networking",
+      "name": "Mrežna oprema",
+      "parent_id": "peripherals",
+      "attributes": [
+        {
+          "key": "brand",
+          "label": "Marka",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["TP-Link", "Asus", "D-Link", "Ubiquiti", "MikroTik", "Linksys", "Netgear"]
+        },
+        {"key": "device_type", "label": "Tip uređaja", "type": "string", "required": true, "searchable": true, "values": ["Router", "WiFi Extender", "Switch", "Mrežna kartica"]},
+        {"key": "wifi_standard", "label": "WiFi Standard", "type": "string", "required": false, "searchable": true, "values": ["WiFi 6 (802.11ax)", "WiFi 5 (802.11ac)", "Ostalo"]}
+      ]
+    },
+    {
+      "id": "gaming",
+      "name": "Video igre i konzole",
+      "parent_id": "electronics",
+      "attributes": []
+    },
+    {
+      "id": "consoles",
+      "name": "Konzole",
+      "parent_id": "gaming",
+      "attributes": [
+        {
+          "key": "platform",
+          "label": "Platforma",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["PS5", "PS4", "Xbox Series X/S", "Xbox One", "Nintendo Switch", "PC"]
+        },
+        {"key": "storage_gb", "label": "Kapacitet pohrane (GB)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "video-games",
+      "name": "Igre",
+      "parent_id": "gaming",
+      "attributes": [
+        {"key": "game_platform", "label": "Platforma", "type": "string", "required": true, "searchable": true},
+        {"key": "physical_copy", "label": "Fizičko izdanje (CD)", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "tv-audio",
+      "name": "TV, audio i foto",
+      "parent_id": "electronics",
+      "attributes": []
+    },
+    {
+      "id": "televisions",
+      "name": "Televizori",
+      "parent_id": "tv-audio",
+      "attributes": [
+        {"key": "screen_size_inch", "label": "Dijagonala ekrana (inča)", "type": "number", "required": true, "searchable": true},
+        {"key": "resolution", "label": "Rezolucija", "type": "string", "required": false, "searchable": true, "values": ["4K (UHD)", "Full HD", "8K", "HD Ready"]},
+        {"key": "display_tech", "label": "Tehnologija ekrana", "type": "string", "required": false, "searchable": true, "values": ["OLED", "QLED", "LED", "LCD"]}
+      ]
+    },
+    {
+      "id": "audio-equipment",
+      "name": "Audio oprema",
+      "parent_id": "tv-audio",
+      "attributes": [
+        {
+          "key": "audio_type",
+          "label": "Tip uređaja",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["Slušalice", "Zvučnici", "Soundbar", "Pojačala", "Gramofoni"]
+        },
+        {"key": "wireless", "label": "Bežično (Bluetooth)", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "photography",
+      "name": "Fotoaparati i kamere",
+      "parent_id": "tv-audio",
+      "attributes": [
+        {
+          "key": "camera_type",
+          "label": "Tip aparata",
+          "type": "string",
+          "required": true,
+          "searchable": true,
+          "values": ["DSLR", "Mirrorless", "Kompaktni", "Akcijska kamera (GoPro)"]
+        },
+        {"key": "megapixels", "label": "Megapikseli", "type": "number", "required": false, "searchable": false},
+        {"key": "includes_lens", "label": "Uključuje objektiv", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "house-garden-tools",
+      "name": "Dom, vrt i alati",
+      "attributes": []
+    },
+    {
+      "id": "furniture",
+      "name": "Namještaj",
+      "parent_id": "house-garden-tools",
+      "attributes": []
+    },
+    {
+      "id": "tools-diy",
+      "name": "Alati i DIY oprema",
+      "parent_id": "house-garden-tools",
+      "attributes": []
+    },
+    {
+      "id": "construction-materials",
+      "name": "Građevinski materijal",
+      "parent_id": "house-garden-tools",
+      "attributes": []
+    },
+    {
+      "id": "garden-outdoor",
+      "name": "Vrt i okućnica",
+      "parent_id": "house-garden-tools",
+      "attributes": []
+    },
+    {
+      "id": "fashion-beauty",
+      "name": "Moda i ljepota",
+      "attributes": []
+    },
+    {
+      "id": "clothing",
+      "name": "Odjeća",
+      "parent_id": "fashion-beauty",
+      "attributes": []
+    },
+    {
+      "id": "shoes",
+      "name": "Obuća",
+      "parent_id": "fashion-beauty",
+      "attributes": []
+    },
+    {
+      "id": "jewelry-watches",
+      "name": "Nakit i satovi",
+      "parent_id": "fashion-beauty",
+      "attributes": []
+    },
+    {
+      "id": "kids-baby",
+      "name": "Dječja oprema i igračke",
+      "attributes": []
+    },
+    {
+      "id": "sports-hobby",
+      "name": "Sport, hobi i slobodno vrijeme",
+      "attributes": []
+    },
+    {
+      "id": "bicycles",
+      "name": "Bicikli",
+      "parent_id": "sports-hobby",
+      "attributes": []
+    },
+    {
+      "id": "fitness-sport",
+      "name": "Fitness i sportska oprema",
+      "parent_id": "sports-hobby",
+      "attributes": []
+    },
+    {
+      "id": "music-instruments",
+      "name": "Glazbeni instrumenti",
+      "parent_id": "sports-hobby",
+      "attributes": []
+    },
+    {
+      "id": "jobs-services",
+      "name": "Posao i usluge",
+      "attributes": []
+    },
+    {
+      "id": "jobs",
+      "name": "Poslovi (Zapošljavanje)",
+      "parent_id": "jobs-services",
+      "attributes": []
+    },
+    {
+      "id": "services",
+      "name": "Usluge (Majstori i profesionalci)",
+      "parent_id": "jobs-services",
+      "attributes": []
+    },
+    {
+      "id": "education-lessons",
+      "name": "Poduke i obrazovanje",
+      "parent_id": "jobs-services",
+      "attributes": []
+    },
+    {
+      "id": "business-industrial",
+      "name": "Posao i industrija",
+      "attributes": []
+    },
+    {
+      "id": "agriculture",
+      "name": "Poljoprivreda (uklj. traktore)",
+      "parent_id": "business-industrial",
+      "attributes": []
+    },
+    {
+      "id": "machinery",
+      "name": "Profesionalni strojevi",
+      "parent_id": "business-industrial",
+      "attributes": []
+    },
+    {
+      "id": "pets",
+      "name": "Kućni ljubimci",
+      "attributes": []
+    },
+    {
+      "id": "dogs-cats",
+      "name": "Psi i mačke",
+      "parent_id": "pets",
+      "attributes": []
+    },
+    {
+      "id": "other-animals",
+      "name": "Ptice, ribe i teraristika",
+      "parent_id": "pets",
+      "attributes": []
+    },
+    {
+      "id": "pet-equipment",
+      "name": "Hrana i oprema za ljubimce",
+      "parent_id": "pets",
+      "attributes": []
+    },
+    {
+      "id": "donations",
+      "name": "Poklanjam (Donacije)",
+      "attributes": []
     }
   ]
 }
