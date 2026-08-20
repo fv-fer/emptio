@@ -650,7 +650,8 @@ func TestUpdateInvalidImageURLs(t *testing.T) {
 func carsSchema() []model.AttributeDef {
 	return []model.AttributeDef{
 		{Key: "mileage_km", Label: "Mileage (km)", Type: model.AttrTypeNumber, Required: true, Searchable: true},
-		{Key: "fuel", Label: "Fuel", Type: model.AttrTypeString, Required: true, Searchable: true},
+		{Key: "fuel", Label: "Fuel", Type: model.AttrTypeString, Required: true, Searchable: true,
+			Values: []string{"diesel", "petrol", "electric", "hybrid"}},
 		{Key: "furnished", Label: "Furnished", Type: model.AttrTypeBoolean, Required: false, Searchable: true},
 	}
 }
@@ -797,6 +798,26 @@ func TestUpdateInvalidAttributesRejected(t *testing.T) {
 	}
 	if len(pub.updatedEvents) != 0 {
 		t.Fatal("published with invalid attributes")
+	}
+}
+
+func TestUpdateInvalidEnumValueRejected(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
+		locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek",
+		map[string]string{"mileage_km": "45000", "fuel": "kerosene"}, nil) // not in allowed set
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if !strings.Contains(appErr.Message, "must be one of: diesel, petrol, electric, hybrid") {
+		t.Fatalf("message = %q, want allowed-set hint", appErr.Message)
+	}
+	if repo.updateCount != 0 {
+		t.Fatal("repo.Update called with invalid enum value")
 	}
 }
 

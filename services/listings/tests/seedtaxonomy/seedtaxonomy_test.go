@@ -116,6 +116,15 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	if byKey["mileage_km"].Type != model.AttrTypeNumber || !byKey["mileage_km"].Required {
 		t.Fatalf("mileage_km def = %+v", byKey["mileage_km"])
 	}
+	wantFuel := []string{"diesel", "petrol", "electric", "hybrid"}
+	if len(byKey["fuel"].Values) != len(wantFuel) {
+		t.Fatalf("fuel values = %v, want %v", byKey["fuel"].Values, wantFuel)
+	}
+	for i := range wantFuel {
+		if byKey["fuel"].Values[i] != wantFuel[i] {
+			t.Fatalf("fuel values = %v, want %v", byKey["fuel"].Values, wantFuel)
+		}
+	}
 
 	// flats: area_m2 + rooms + furnished.
 	flats, err := repo.GetCategoryAttributes(ctx, catID("flats"))

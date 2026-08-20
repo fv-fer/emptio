@@ -69,6 +69,7 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			searchable BOOLEAN NOT NULL DEFAULT true,
 			PRIMARY KEY (category_id, key)
 		)`,
+		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS values TEXT[]`,
 		`CREATE TABLE IF NOT EXISTS reports (
 			id TEXT PRIMARY KEY,
 			listing_id TEXT NOT NULL REFERENCES listings(id),
