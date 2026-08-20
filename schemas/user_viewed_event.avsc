@@ -7,6 +7,7 @@
     {"name": "listing_id", "type": "string"},
     {"name": "category_id", "type": "string"},
     {"name": "location_id", "type": "string"},
-    {"name": "viewed_at", "type": "long"}
+    {"name": "viewed_at", "type": "long"},
+    {"name": "attrs", "type": {"type": "map", "values": "string"}, "default": {}}
   ]
 }

@@ -263,6 +263,7 @@ func (s *Service) View(ctx context.Context, userID, listingID string) error {
 		CategoryID: l.CategoryID,
 		LocationID: l.LocationID,
 		ViewedAt:   time.Now().UTC(),
+		Attributes: l.Attributes,
 	}); err != nil {
 		s.logger.Error("publish user viewed", "listing_id", listingID, "user_id", userID, "error", err)
 	}

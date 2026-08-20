@@ -12,6 +12,7 @@ import (
 	sharedsearch "github.com/fv-fer/emptio/internal/pkg/search"
 	"github.com/fv-fer/emptio/services/search-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/search-service/internal/history"
+	"github.com/fv-fer/emptio/services/search-service/internal/repository"
 	"github.com/fv-fer/emptio/services/search-service/internal/taxonomy"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -22,8 +23,10 @@ const legacyIndex = "listings"
 type ProfileRepository interface {
 	IncrementCategoryView(ctx context.Context, userID, categoryID string) error
 	IncrementLocationView(ctx context.Context, userID, locationID string) error
+	IncrementAttrView(ctx context.Context, userID, categoryID, key, value string) error
 	TopCategories(ctx context.Context, userID string, n int) ([]string, error)
 	TopLocations(ctx context.Context, userID string, n int) ([]string, error)
+	TopAttrs(ctx context.Context, userID, categoryID string, n int) ([]repository.AttrCount, error)
 }
 
 // Searcher is the service's view of the search client (interface so unit
@@ -50,6 +53,7 @@ type RecommendationPage struct {
 
 const (
 	poolPersonalized = "personalized"
+	poolAttrs        = "attrs"
 	poolTrending     = "trending"
 )
 
@@ -64,13 +68,18 @@ func New(client Searcher, store *taxonomy.Store, repo ProfileRepository, rdb *go
 // listing id into the recent-views dedup cache. Best-effort per source: the
 // cache push failure is logged only by the consumer; the counts are the
 // signal.
-func (s *SearchService) RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, viewedAt time.Time) error {
+func (s *SearchService) RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string, viewedAt time.Time) error {
 	if s.repo != nil {
 		if err := s.repo.IncrementCategoryView(ctx, userID, categoryID); err != nil {
 			return err
 		}
 		if err := s.repo.IncrementLocationView(ctx, userID, locationID); err != nil {
 			return err
+		}
+		for k, v := range attrs {
+			if err := s.repo.IncrementAttrView(ctx, userID, categoryID, k, v); err != nil {
+				return err
+			}
 		}
 	}
 	if s.rdb != nil && listingID != "" {
@@ -97,18 +106,20 @@ func (s *SearchService) Search(ctx context.Context, query string, f sharedsearch
 }
 
 // Recommendations returns one infinite-scroll page of items related to the
-// user's view profile: top categories/locations first ("personalized" pool),
-// falling back to trending (all active listings) when the personalized pool
-// is exhausted or the user has no profile yet. Recently viewed ids are
-// dropped. The cursor is the Meilisearch page offset, base64-encoded.
+// user's view profile: the attribute tier first (top attr value within the
+// top category, e.g. make=BMW), then the category/location pool, falling back
+// to trending (all active listings) so the scroll never visibly ends. Recently
+// viewed ids are dropped. The cursor carries the raw Meilisearch offset, so
+// pages advance without gaps or repeats even when viewed ids are dropped from
+// the fetched window.
 func (s *SearchService) Recommendations(ctx context.Context, userID string, limit int, cursor string) (RecommendationPage, error) {
 	if limit < 1 || limit > maxRecommendationLimit {
 		limit = 20
 	}
-	page := 1
+	offset := 0
 	if cursor != "" {
-		if p, err := decodeCursor(cursor); err == nil && p > 0 {
-			page = p
+		if o, err := decodeCursor(cursor); err == nil && o >= 0 {
+			offset = o
 		}
 	}
 
@@ -133,34 +144,64 @@ func (s *SearchService) Recommendations(ctx context.Context, userID string, limi
 		}
 	}
 
-	f := sharedsearch.Filters{CategoryIDs: cats, LocationIDs: locs, Page: page, PerPage: limit}
-	items, _, err := s.Search(ctx, "", f)
+	// Attribute tier: the top attribute value within the user's top category
+	// (e.g. make=BMW beats make=Renault when BMWs are viewed more). The fetch
+	// window is widened so dropping viewed ids can't starve the page; the
+	// cursor advances by the number of raw items consumed, never by a fixed
+	// page stride, so no BMW is skipped on the next page.
+	items := []map[string]any{}
+	served := map[string]bool{}
+	if pool == poolPersonalized && len(cats) > 0 && s.repo != nil {
+		if top, err := s.repo.TopAttrs(ctx, userID, cats[0], 1); err == nil && len(top) > 0 {
+			fa := sharedsearch.Filters{
+				CategoryIDs: cats[:1],
+				LocationIDs: locs,
+				AttrEq:      map[string]string{top[0].Key: top[0].Value},
+				Offset:      offset,
+				PerPage:     limit * 3,
+			}
+			attrItems, _, err := s.Search(ctx, "", fa)
+			if err != nil {
+				return RecommendationPage{}, err
+			}
+			attrItems, consumed := consume(attrItems, viewed, nil, limit)
+			if len(attrItems) == limit {
+				return RecommendationPage{Items: attrItems, NextCursor: encodeCursor(offset + consumed), Pool: poolAttrs}, nil
+			}
+			items = append(items, attrItems...)
+			for _, it := range attrItems {
+				if id, _ := it["id"].(string); id != "" {
+					served[id] = true
+				}
+			}
+		}
+	}
+
+	f := sharedsearch.Filters{CategoryIDs: cats, LocationIDs: locs, Offset: offset, PerPage: limit}
+	poolItems, _, err := s.Search(ctx, "", f)
 	if err != nil {
 		return RecommendationPage{}, err
 	}
-	items = dropViewed(items, viewed)
+	poolItems, _ = consume(poolItems, viewed, served, limit)
+	items = append(items, poolItems...)
 
 	// Personalized pool can't fill the page (after dropping viewed ids):
 	// top up with trending so the scroll never visibly ends. A fresh search
 	// without category filters spans every index — trending = newest active.
-	// The cursor stays alive while more trending exists beyond this window,
-	// so the client keeps scrolling into deeper pages (both pools advance in
-	// lockstep; within-page duplicates and viewed ids are dropped).
+	// The cursor stays alive while more trending exists beyond this window.
 	if pool == poolPersonalized && len(items) < limit {
 		pool = poolTrending
-		f2 := sharedsearch.Filters{Page: page, PerPage: limit}
+		f2 := sharedsearch.Filters{Offset: offset, PerPage: limit}
 		trend, trendTotal, err := s.Search(ctx, "", f2)
 		if err != nil {
 			return RecommendationPage{}, err
 		}
-		served := map[string]bool{}
 		for _, it := range items {
 			if id, _ := it["id"].(string); id != "" {
 				served[id] = true
 			}
 		}
-		trend = dropViewed(trend, viewed)
-		trend = dropServed(trend, served)
+		trend, _ = consume(trend, viewed, served, limit)
 		items = append(items, trend...)
 		if len(items) > limit {
 			items = items[:limit]
@@ -168,8 +209,8 @@ func (s *SearchService) Recommendations(ctx context.Context, userID string, limi
 		// Keep scrolling when the trending window is full or more trending
 		// exists beyond it.
 		next := ""
-		if len(items) == limit || trendTotal > int64(page*limit) {
-			next = encodeCursor(page + 1)
+		if len(items) == limit || trendTotal > int64(offset+limit) {
+			next = encodeCursor(offset + limit)
 		}
 		return RecommendationPage{Items: items, NextCursor: next, Pool: pool}, nil
 	}
@@ -180,9 +221,31 @@ func (s *SearchService) Recommendations(ctx context.Context, userID string, limi
 
 	next := ""
 	if len(items) == limit {
-		next = encodeCursor(page + 1)
+		next = encodeCursor(offset + limit)
 	}
 	return RecommendationPage{Items: items, NextCursor: next, Pool: pool}, nil
+}
+
+// consume walks fetched raw items in order, skipping viewed and already-served
+// ids, until it has up to limit items (or the window is exhausted). It returns
+// the served items and the number of raw positions consumed — the next cursor
+// must advance by the latter so unserved items deeper in the pool are reached
+// and nothing is served twice.
+func consume(raw []map[string]any, viewed, served map[string]bool, limit int) ([]map[string]any, int) {
+	out := []map[string]any{}
+	consumed := 0
+	for _, it := range raw {
+		consumed++
+		id, _ := it["id"].(string)
+		if viewed[id] || served[id] {
+			continue
+		}
+		out = append(out, it)
+		if len(out) == limit {
+			break
+		}
+	}
+	return out, consumed
 }
 
 // Viewed returns the user's recently viewed listing ids (most recent first).
@@ -218,9 +281,9 @@ func dropServed(items []map[string]any, served map[string]bool) []map[string]any
 	return out
 }
 
-// encodeCursor packs the page offset into a URL-safe cursor.
-func encodeCursor(page int) string {
-	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("page:%d", page)))
+// encodeCursor packs a raw Meilisearch offset into a URL-safe cursor.
+func encodeCursor(offset int) string {
+	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("off:%d", offset)))
 }
 
 // decodeCursor parses a cursor produced by encodeCursor; errors yield 0.
@@ -229,11 +292,11 @@ func decodeCursor(cursor string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	var page int
-	if _, err := fmt.Sscanf(string(raw), "page:%d", &page); err != nil {
+	var off int
+	if _, err := fmt.Sscanf(string(raw), "off:%d", &off); err != nil {
 		return 0, err
 	}
-	return page, nil
+	return off, nil
 }
 
 // resolveIndexes maps the category filters to concrete index names and, for

@@ -48,6 +48,14 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			count BIGINT NOT NULL DEFAULT 1,
 			PRIMARY KEY (user_id, location_id)
 		)`,
+		`CREATE TABLE IF NOT EXISTS user_attr_views (
+			user_id TEXT NOT NULL,
+			category_id TEXT NOT NULL,
+			attr_key TEXT NOT NULL,
+			attr_value TEXT NOT NULL,
+			count BIGINT NOT NULL DEFAULT 1,
+			PRIMARY KEY (user_id, category_id, attr_key, attr_value)
+		)`,
 	}
 	for _, q := range queries {
 		if _, err := r.pool.Exec(ctx, q); err != nil {

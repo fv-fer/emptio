@@ -23,7 +23,7 @@ const UserViewedTopic = "user.viewed"
 
 // ViewsProcessor is the consumer's view of the service.
 type ViewsProcessor interface {
-	RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, viewedAt time.Time) error
+	RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string, viewedAt time.Time) error
 }
 
 // ViewsConsumer reads user.viewed events and records view profiles. It
@@ -67,7 +67,7 @@ func (c *ViewsConsumer) Run(ctx context.Context) error {
 			continue
 		}
 		evt := decodeViewed(data)
-		if err := c.Svc.RecordView(ctx, evt.UserID, evt.ListingID, evt.CategoryID, evt.LocationID, evt.ViewedAt); err != nil {
+		if err := c.Svc.RecordView(ctx, evt.UserID, evt.ListingID, evt.CategoryID, evt.LocationID, evt.Attrs, evt.ViewedAt); err != nil {
 			c.WriteDLQ(ctx, msg, err)
 		}
 	}
@@ -79,6 +79,7 @@ type viewedEvent struct {
 	ListingID  string
 	CategoryID string
 	LocationID string
+	Attrs      map[string]string
 	ViewedAt   time.Time
 }
 
@@ -88,6 +89,7 @@ func decodeViewed(data map[string]interface{}) viewedEvent {
 		ListingID:  sharedavro.GetString(data, "listing_id"),
 		CategoryID: sharedavro.GetString(data, "category_id"),
 		LocationID: sharedavro.GetString(data, "location_id"),
+		Attrs:      sharedavro.GetStringMap(data, "attrs"),
 		ViewedAt:   time.Unix(sharedavro.GetInt64(data, "viewed_at"), 0).UTC(),
 	}
 }

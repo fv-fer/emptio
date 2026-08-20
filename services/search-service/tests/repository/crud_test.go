@@ -25,9 +25,11 @@ func newTestRepo(t *testing.T) *repository.PostgresRepository {
 	}
 	_, _ = pool.Exec(ctx, `DELETE FROM user_category_views WHERE user_id LIKE 'test-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM user_location_views WHERE user_id LIKE 'test-%'`)
+	_, _ = pool.Exec(ctx, `DELETE FROM user_attr_views WHERE user_id LIKE 'test-%'`)
 	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM user_category_views WHERE user_id LIKE 'test-%'`)
 		_, _ = pool.Exec(ctx, `DELETE FROM user_location_views WHERE user_id LIKE 'test-%'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM user_attr_views WHERE user_id LIKE 'test-%'`)
 		pool.Close()
 	})
 
@@ -96,5 +98,44 @@ func TestTopEmptyForUnknownUser(t *testing.T) {
 	}
 	if len(top) != 0 {
 		t.Fatalf("top = %v, want empty", top)
+	}
+}
+
+func TestIncrementAndTopAttrs(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	userID := fmt.Sprintf("test-%d", time.Now().UnixNano())
+
+	// 2 BMW views + 1 Renault → make=BMW must rank first.
+	for i := 0; i < 2; i++ {
+		if err := repo.IncrementAttrView(ctx, userID, "vehicles", "make", "BMW"); err != nil {
+			t.Fatalf("increment BMW: %v", err)
+		}
+	}
+	if err := repo.IncrementAttrView(ctx, userID, "vehicles", "make", "Renault"); err != nil {
+		t.Fatalf("increment Renault: %v", err)
+	}
+	// Other-category attrs are isolated from the vehicles query.
+	if err := repo.IncrementAttrView(ctx, userID, "electronics", "make", "Apple"); err != nil {
+		t.Fatalf("increment Apple: %v", err)
+	}
+
+	top, err := repo.TopAttrs(ctx, userID, "vehicles", 3)
+	if err != nil {
+		t.Fatalf("top attrs: %v", err)
+	}
+	if len(top) != 2 || top[0].Key != "make" || top[0].Value != "BMW" || top[0].Count != 2 {
+		t.Fatalf("top = %+v, want make=BMW count=2 first", top)
+	}
+	if top[1].Value != "Renault" {
+		t.Fatalf("top[1] = %+v, want Renault", top[1])
+	}
+
+	topElec, err := repo.TopAttrs(ctx, userID, "electronics", 3)
+	if err != nil {
+		t.Fatalf("top electronics attrs: %v", err)
+	}
+	if len(topElec) != 1 || topElec[0].Value != "Apple" {
+		t.Fatalf("top electronics = %+v, want Apple", topElec)
 	}
 }

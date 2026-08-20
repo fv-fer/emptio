@@ -369,6 +369,29 @@ func wrappedTaxonomy(t *testing.T, data map[string]interface{}) kafka.Message {
 	return kafka.Message{Topic: consumer.TaxonomyTopic, Value: value}
 }
 
+func TestWarmTaxonomyPopulatesStore(t *testing.T) {
+	store := taxonomy.NewStore()
+	m := wrappedTaxonomy(t, taxonomyEvent([]map[string]interface{}{
+		catDef("vehicles", "Vehicles", nil, nil),
+		catDef("cars", "Cars", ptr("vehicles"), []map[string]interface{}{
+			attrDef("mileage_km", "Mileage (km)", "number", true, true),
+		}),
+	}))
+	m.Offset = 0
+	m.HighWaterMark = 1
+	mr := &mockReader{messages: []kafka.Message{m}}
+	c := newConsumerWithStore(mr, &mockSearch{}, &mockWriter{}, store)
+	if err := c.WarmTaxonomy(context.Background(), nil); err != nil {
+		t.Fatalf("warm taxonomy: %v", err)
+	}
+	if store.RootOf("cars") != "vehicles" {
+		t.Fatalf("root of cars = %q, want vehicles", store.RootOf("cars"))
+	}
+	if got := store.SearchableKeys("vehicles"); len(got) != 1 || got[0] != "mileage_km" {
+		t.Fatalf("searchable keys = %v", got)
+	}
+}
+
 func TestRunTaxonomyPopulatesStore(t *testing.T) {
 	store := taxonomy.NewStore()
 	mr := &mockReader{messages: []kafka.Message{wrappedTaxonomy(t, taxonomyEvent([]map[string]interface{}{

@@ -157,3 +157,17 @@ func GetFloat64(m map[string]interface{}, key string) float64 {
 	}
 	return 0
 }
+
+// GetStringMap extracts a map<string,string> field (Avro map), returning an
+// empty map when absent or of the wrong shape.
+func GetStringMap(m map[string]interface{}, key string) map[string]string {
+	out := map[string]string{}
+	if v, ok := m[key].(map[string]interface{}); ok {
+		for k, val := range v {
+			if s, ok := val.(string); ok {
+				out[k] = s
+			}
+		}
+	}
+	return out
+}

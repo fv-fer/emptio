@@ -29,6 +29,56 @@ func (r *PostgresRepository) IncrementLocationView(ctx context.Context, userID, 
 	return nil
 }
 
+// IncrementAttrView upserts (+1) an attribute-value view for a user within a
+// category (e.g. user + vehicles + make + BMW).
+func (r *PostgresRepository) IncrementAttrView(ctx context.Context, userID, categoryID, key, value string) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO user_attr_views (user_id, category_id, attr_key, attr_value, count) VALUES ($1, $2, $3, $4, 1)
+		 ON CONFLICT (user_id, category_id, attr_key, attr_value) DO UPDATE SET count = user_attr_views.count + 1`,
+		userID, categoryID, key, value)
+	if err != nil {
+		return fmt.Errorf("increment attr view: %w", err)
+	}
+	return nil
+}
+
+// AttrCount is one (key, value) attribute with its accumulated view count.
+type AttrCount struct {
+	Key   string
+	Value string
+	Count int64
+}
+
+// TopAttrs returns the user's top n attribute values within a category,
+// most-viewed first (e.g. make=BMW beats make=Renault when BMWs are viewed
+// more). Empty slice when the user has no attr views in that category.
+func (r *PostgresRepository) TopAttrs(ctx context.Context, userID, categoryID string, n int) ([]AttrCount, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT attr_key, attr_value, count FROM user_attr_views
+		 WHERE user_id = $1 AND category_id = $2
+		 ORDER BY count DESC, attr_key, attr_value LIMIT $3`,
+		userID, categoryID, n)
+	if err != nil {
+		return nil, fmt.Errorf("top attrs: %w", err)
+	}
+	defer rows.Close()
+	var out []AttrCount
+	for rows.Next() {
+		var ac AttrCount
+		if err := rows.Scan(&ac.Key, &ac.Value, &ac.Count); err != nil {
+			return nil, fmt.Errorf("scan top attrs: %w", err)
+		}
+		out = append(out, ac)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("top attrs rows: %w", err)
+	}
+	if out == nil {
+		out = []AttrCount{}
+	}
+	return out, nil
+}
+
 // TopCategories returns the user's top n categories by view count, most-viewed
 // first. Empty slice when the user has no views.
 func (r *PostgresRepository) TopCategories(ctx context.Context, userID string, n int) ([]string, error) {

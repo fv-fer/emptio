@@ -31,6 +31,10 @@ type Filters struct {
 	RadiusKm    float64
 	Page        int
 	PerPage     int
+	// Offset overrides the page-derived Meilisearch offset (used by
+	// recommendation cursors, which carry the raw offset). 0 (default)
+	// keeps (Page-1)*PerPage semantics.
+	Offset int
 	// AttrMin/AttrMax filter on category attributes (attrs.<key> >=/<= v).
 	AttrMin map[string]float64
 	AttrMax map[string]float64
@@ -99,9 +103,15 @@ func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query stri
 	if perPage < 1 || perPage > 100 {
 		perPage = 20
 	}
+	// An explicit offset overrides the page-derived one (recommendation
+	// cursors carry the raw Meilisearch offset).
+	offset := (page - 1) * perPage
+	if f.Offset > 0 {
+		offset = f.Offset
+	}
 
 	if len(indexes) == 1 {
-		return c.searchOne(ctx, indexes[0], query, f, allowedAttr[indexes[0]], page, perPage)
+		return c.searchOne(ctx, indexes[0], query, f, allowedAttr[indexes[0]], offset, perPage)
 	}
 
 	queries := make([]*meilisearch.SearchRequest, 0, len(indexes))
@@ -113,7 +123,7 @@ func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query stri
 		})
 	}
 	req := &meilisearch.MultiSearchRequest{
-		Federation: &meilisearch.MultiSearchFederation{Offset: int64((page - 1) * perPage), Limit: int64(perPage)},
+		Federation: &meilisearch.MultiSearchFederation{Offset: int64(offset), Limit: int64(perPage)},
 		Queries:    queries,
 	}
 	resp, err := c.mc.MultiSearchWithContext(ctx, req)
@@ -135,11 +145,11 @@ func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query stri
 	return hits, total, nil
 }
 
-func (c *Client) searchOne(ctx context.Context, index, query string, f Filters, allowedAttr []string, page, perPage int) ([]map[string]any, int64, error) {
+func (c *Client) searchOne(ctx context.Context, index, query string, f Filters, allowedAttr []string, offset, perPage int) ([]map[string]any, int64, error) {
 	req := &meilisearch.SearchRequest{
 		Filter: BuildFilterFor(f, allowedAttr),
 		Limit:  int64(perPage),
-		Offset: int64((page - 1) * perPage),
+		Offset: int64(offset),
 	}
 	resp, err := c.mc.Index(index).SearchWithContext(ctx, query, req)
 	if err != nil {
