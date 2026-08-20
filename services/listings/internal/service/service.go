@@ -357,7 +357,7 @@ func (s *Service) validateCategory(ctx context.Context, categoryID string, attri
 	}
 
 	for k, v := range attributes {
-		if err := validateAttrValue(byKey[k].Type, v); err != nil {
+		if err := validateAttrValue(byKey[k].Type, v, byKey[k].Values); err != nil {
 			return sharederrors.ErrInvalidInput(fmt.Sprintf("attribute %q: %v", k, err))
 		}
 	}
@@ -365,7 +365,9 @@ func (s *Service) validateCategory(ctx context.Context, categoryID string, attri
 }
 
 // validateAttrValue checks a string value against the declared attribute type.
-func validateAttrValue(t model.AttributeType, v string) error {
+// When values is non-empty the value must be one of the allowed set (e.g.
+// fuel ∈ {diesel, petrol, electric, hybrid}).
+func validateAttrValue(t model.AttributeType, v string, values []string) error {
 	switch t {
 	case model.AttrTypeNumber:
 		if _, err := strconv.ParseFloat(v, 64); err != nil {
@@ -376,6 +378,14 @@ func validateAttrValue(t model.AttributeType, v string) error {
 			return fmt.Errorf("must be true or false")
 		}
 	case model.AttrTypeString:
+		if len(values) > 0 {
+			for _, allowed := range values {
+				if v == allowed {
+					return nil
+				}
+			}
+			return fmt.Errorf("must be one of: %s", strings.Join(values, ", "))
+		}
 		// any non-empty string is fine
 	default:
 		return fmt.Errorf("unknown attribute type %q", t)

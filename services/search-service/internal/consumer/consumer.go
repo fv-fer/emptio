@@ -227,9 +227,13 @@ func (c *Consumer) WarmTaxonomy(ctx context.Context, brokers []string) error {
 				}
 				return fmt.Errorf("warm taxonomy read partition %d: %w", p.ID, err)
 			}
+			// Tolerate messages from an older schema format (the topic's
+			// history predates the current taxonomy_event.avsc). Each
+			// snapshot replaces the whole store, so the newest decodable
+			// message wins; an undecodable one is simply skipped.
 			if err := c.processTaxonomy(ctx, msg); err != nil {
-				r.Close()
-				return fmt.Errorf("warm taxonomy apply: %w", err)
+				c.Logger.Warn("warm taxonomy skip undecodable message", "partition", p.ID, "offset", msg.Offset, "error", err)
+				continue
 			}
 		}
 		r.Close()

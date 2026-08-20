@@ -59,7 +59,8 @@
       "parent_id": "vehicles",
       "attributes": [
         {"key": "mileage_km", "label": "Mileage (km)", "type": "number", "required": true, "searchable": true},
-        {"key": "fuel", "label": "Fuel", "type": "string", "required": true, "searchable": true},
+        {"key": "fuel", "label": "Fuel", "type": "string", "required": true, "searchable": true,
+         "values": ["diesel", "petrol", "electric", "hybrid"]},
         {"key": "year", "label": "Year", "type": "number", "required": false, "searchable": true}
       ]
     },
