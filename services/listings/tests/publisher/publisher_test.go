@@ -247,7 +247,8 @@ func TestPublishViewedRoundTrip(t *testing.T) {
 
 	evt := model.UserViewedEvent{
 		UserID: "user-9", ListingID: "lst-1", CategoryID: "vehicles", LocationID: "osijek",
-		ViewedAt: time.Now().UTC(),
+		ViewedAt:   time.Now().UTC(),
+		Attributes: map[string]string{"make": "BMW", "model": "3 Series"},
 	}
 	if err := p.PublishViewed(context.Background(), evt); err != nil {
 		t.Fatalf("PublishViewed: %v", err)
@@ -271,6 +272,9 @@ func TestPublishViewedRoundTrip(t *testing.T) {
 	}
 	if got := sharedavro.GetString(raw, "category_id"); got != "vehicles" {
 		t.Fatalf("category_id = %q", got)
+	}
+	if attrs := sharedavro.GetStringMap(raw, "attrs"); attrs["make"] != "BMW" || attrs["model"] != "3 Series" {
+		t.Fatalf("attrs = %v, want make=BMW model=3 Series", attrs)
 	}
 	if got := sharedavro.GetString(raw, "location_id"); got != "osijek" {
 		t.Fatalf("location_id = %q", got)

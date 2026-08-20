@@ -114,13 +114,16 @@ type Location struct {
 }
 
 // UserViewedEvent is the user.viewed Kafka event payload (no DB write in
-// listings — history/profile lives in search-service).
+// listings — history/profile lives in search-service). Attributes are the
+// listing's category attributes (make/model/property_type/...), used by the
+// recommendation profile for listing-level personalization.
 type UserViewedEvent struct {
 	UserID     string
 	ListingID  string
 	CategoryID string
 	LocationID string
 	ViewedAt   time.Time
+	Attributes map[string]string
 }
 
 // Report is one user's report on a listing (UNIQUE per listing+reporter).

@@ -126,6 +126,7 @@ func (p *Publisher) PublishViewed(ctx context.Context, evt model.UserViewedEvent
 		"category_id": evt.CategoryID,
 		"location_id": evt.LocationID,
 		"viewed_at":   evt.ViewedAt.Unix(),
+		"attrs":       normalizeAttrs(evt.Attributes),
 	}, p.viewed.ValueSchemaID)
 	if err != nil {
 		return fmt.Errorf("avro encode: %w", err)
@@ -136,6 +137,15 @@ func (p *Publisher) PublishViewed(ctx context.Context, evt model.UserViewedEvent
 		Value: value,
 	}
 	return p.viewed.Writer.WriteMessages(ctx, msg)
+}
+
+// normalizeAttrs converts a nil attribute map into an empty (non-nil) map so
+// the Avro encoder always emits {}.
+func normalizeAttrs(attrs map[string]string) map[string]string {
+	if attrs == nil {
+		return map[string]string{}
+	}
+	return attrs
 }
 
 // write encodes evt with the topic's value schema (Confluent wire format) and

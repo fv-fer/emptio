@@ -49,7 +49,9 @@
     {
       "id": "vehicles",
       "name": "Vehicles",
-      "attributes": []
+      "attributes": [
+        {"key": "brand", "label": "Brand", "type": "string", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "cars",

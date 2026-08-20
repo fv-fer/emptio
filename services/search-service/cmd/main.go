@@ -151,6 +151,12 @@ func startConsumers(ctx context.Context, cfg *sharedconfig.Config, logger *slog.
 	if cons == nil || viewsC == nil {
 		return errors.New("consumers not initialized")
 	}
+	// The taxonomy snapshot lives in Kafka; replay it from the beginning so
+	// the in-memory store survives restarts (the group consumer resumes from
+	// its committed offset and would never re-read it).
+	if err := cons.WarmTaxonomy(ctx, cfg.KafkaBrokers); err != nil {
+		return fmt.Errorf("warm taxonomy: %w", err)
+	}
 	if err := cons.EnsureIndex(ctx); err != nil {
 		return fmt.Errorf("ensure index: %w", err)
 	}
