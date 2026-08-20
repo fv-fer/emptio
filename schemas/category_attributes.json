@@ -257,8 +257,7 @@
           "label": "Marka",
           "type": "string",
           "required": true,
-          "searchable": true,
-          "values": ["LG", "Samsung", "Dell", "AOC", "BenQ", "Philips", "Gigabyte", "Asus", "Acer", "HP", "MSI"]
+          "searchable": true
         },
         {"key": "screen_size_inch", "label": "Dijagonala (inča)", "type": "number", "required": true, "searchable": true},
         {"key": "refresh_rate_hz", "label": "Učestalost osvježavanja (Hz)", "type": "number", "required": false, "searchable": true},
@@ -290,8 +289,7 @@
           "label": "Marka",
           "type": "string",
           "required": true,
-          "searchable": true,
-          "values": ["Logitech", "Razer", "SteelSeries", "Corsair", "Glorious", "Zowie", "Apple", "HP"]
+          "searchable": true
         },
         {"key": "connection_type", "label": "Povezivanje", "type": "string", "required": true, "searchable": true, "values": ["Bežično (Wireless)", "Žično (USB)"]},
         {"key": "is_gaming", "label": "Gaming miš", "type": "boolean", "required": false, "searchable": true},
@@ -308,8 +306,7 @@
           "label": "Marka",
           "type": "string",
           "required": true,
-          "searchable": true,
-          "values": ["Logitech", "Keychron", "Razer", "Corsair", "Ducky", "Varmilo", "Apple", "HP", "Lenovo"]
+          "searchable": true
         },
         {"key": "connection_type", "label": "Povezivanje", "type": "string", "required": true, "searchable": true, "values": ["Bežično", "Žično"]}
       ]
@@ -324,8 +321,7 @@
           "label": "Marka",
           "type": "string",
           "required": true,
-          "searchable": true,
-          "values": ["Western Digital (WD)", "Seagate", "Samsung", "Kingston", "SanDisk", "Toshiba", "Adata"]
+          "searchable": true
         },
         {"key": "storage_type", "label": "Tip diska", "type": "string", "required": true, "searchable": true, "values": ["Vanjski HDD", "Vanjski SSD", "USB Stick"]},
         {"key": "capacity_gb", "label": "Kapacitet (GB)", "type": "number", "required": true, "searchable": true},
@@ -342,8 +338,7 @@
           "label": "Marka",
           "type": "string",
           "required": true,
-          "searchable": true,
-          "values": ["HP", "Canon", "Epson", "Brother", "Lexmark", "Samsung", "Xerox"]
+          "searchable": true
         },
         {"key": "printer_type", "label": "Tehnologija", "type": "string", "required": true, "searchable": true, "values": ["Laserski", "Inkjet", "Termalni"]},
         {"key": "is_color", "label": "Ispis u boji", "type": "boolean", "required": true, "searchable": true},
@@ -360,8 +355,7 @@
           "label": "Marka",
           "type": "string",
           "required": true,
-          "searchable": true,
-          "values": ["TP-Link", "Asus", "D-Link", "Ubiquiti", "MikroTik", "Linksys", "Netgear"]
+          "searchable": true
         },
         {"key": "device_type", "label": "Tip uređaja", "type": "string", "required": true, "searchable": true, "values": ["Router", "WiFi Extender", "Switch", "Mrežna kartica"]},
         {"key": "wifi_standard", "label": "WiFi Standard", "type": "string", "required": false, "searchable": true, "values": ["WiFi 6 (802.11ax)", "WiFi 5 (802.11ac)", "Ostalo"]}
@@ -456,12 +450,173 @@
       "id": "furniture",
       "name": "Namještaj",
       "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "material", "label": "Materijal", "type": "string", "required": false, "searchable": true, "values": ["Drvo", "Iverica/MDF", "Metal", "Plastika", "Staklo", "Tkanina", "Koža"]},
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+      ]
+    },
+    {
+      "id": "sofas",
+      "name": "Sofe i fotelje",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "seats", "label": "Broj sjedala", "type": "number", "required": false, "searchable": true},
+        {"key": "sofa_type", "label": "Tip", "type": "string", "required": false, "searchable": true, "values": ["Kutna sofa", "Trosjed", "Dvosjed", "Fotelja", "Sofa na razvlačenje"]}
+      ]
+    },
+    {
+      "id": "tables",
+      "name": "Stolovi",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "table_type", "label": "Tip", "type": "string", "required": false, "searchable": true, "values": ["Blagovaonski", "Radni", "Kompjuterski", "Kavani stolić", "Konferencijski"]}
+      ]
+    },
+    {
+      "id": "chairs",
+      "name": "Stolice",
+      "parent_id": "furniture",
+      "attributes": []
+    },
+    {
+      "id": "beds",
+      "name": "Kreveti",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "bed_size", "label": "Veličina", "type": "string", "required": false, "searchable": true, "values": ["90x200", "140x200", "160x200", "180x200", "Dječji"]},
+        {"key": "includes_mattress", "label": "Uključen madrac", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "mattresses",
+      "name": "Madraci",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "mattress_size", "label": "Veličina", "type": "string", "required": true, "searchable": true, "values": ["90x200", "140x200", "160x200", "180x200", "Dječji"]},
+        {"key": "mattress_type", "label": "Tip", "type": "string", "required": false, "searchable": true, "values": ["Opružni", "Pjenasti", "Latex", "Hibridni"]}
+      ]
+    },
+    {
+      "id": "wardrobes",
+      "name": "Ormari i komode",
+      "parent_id": "furniture",
+      "attributes": []
+    },
+    {
+      "id": "office-furniture",
+      "name": "Uredski namještaj",
+      "parent_id": "furniture",
+      "attributes": []
+    },
+    {
+      "id": "kitchen-furniture",
+      "name": "Kuhinjski namještaj",
+      "parent_id": "furniture",
+      "attributes": []
+    },
+    {
+      "id": "children-furniture",
+      "name": "Dječji namještaj",
+      "parent_id": "furniture",
+      "attributes": []
+    },
+    {
+      "id": "garden-furniture",
+      "name": "Vrtni namještaj",
+      "parent_id": "furniture",
+      "attributes": [
+        {"key": "outdoor_material", "label": "Materijal", "type": "string", "required": false, "searchable": true, "values": ["Plastika", "Aluminij", "Drvo", "Ratana", "Tekstil"]}
+      ]
+    },
+    {
+      "id": "shelving",
+      "name": "Police i regali",
+      "parent_id": "furniture",
       "attributes": []
     },
     {
       "id": "tools-diy",
       "name": "Alati i DIY oprema",
       "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+      ]
+    },
+    {
+      "id": "power-tools",
+      "name": "Električni alati",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "tool_type", "label": "Tip alata", "type": "string", "required": true, "searchable": true, "values": ["Bušilica", "Udarne bušilice", "Brusilica", "Cirkular", "Ubodna pila", "Odvijač (akumulatorski)", "Glodalica", "Šleper (Kutna brusilica)"]},
+        {"key": "power_source", "label": "Napajanje", "type": "string", "required": false, "searchable": true, "values": ["Akumulatorski", "Struja (230V)"]},
+        {"key": "battery_voltage", "label": "Napon baterije (V)", "type": "number", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "hand-tools",
+      "name": "Ručni alati",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "hand_tool_type", "label": "Tip alata", "type": "string", "required": true, "searchable": true, "values": ["Ključevi", "Odvijači", "Kombinirana kliješta", "Čekići", "Mjerne trake", "Sjekire i sjekači", "Kompleti alata"]}
+      ]
+    },
+    {
+      "id": "garden-tools",
+      "name": "Vrtni alati",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "garden_tool_type", "label": "Tip alata", "type": "string", "required": true, "searchable": true, "values": ["Motorna pila", "Trimer", "Škare za živicu", "Kosir i srp", "Grabulje i lopate", "Škare za grane"]}
+      ]
+    },
+    {
+      "id": "measuring-tools",
+      "name": "Mjerni instrumenti",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "measure_type", "label": "Tip instrumenta", "type": "string", "required": true, "searchable": true, "values": ["Laserski daljinomjer", "Libela", "Multimetar", "Termovizija", "Mjerna traka"]}
+      ]
+    },
+    {
+      "id": "welding",
+      "name": "Oprema za zavarivanje",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "welding_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["MIG/MAG", "TIG", "Elektrolučno (MMA)", "Plinsko"]}
+      ]
+    },
+    {
+      "id": "compressors",
+      "name": "Kompresori",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "tank_liters", "label": "Volumen spremnika (L)", "type": "number", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "generators",
+      "name": "Agregati i generatori",
+      "parent_id": "tools-diy",
+      "attributes": [
+        {"key": "power_kw", "label": "Snaga (kW)", "type": "number", "required": true, "searchable": true},
+        {"key": "fuel_type", "label": "Gorivo", "type": "string", "required": true, "searchable": true, "values": ["Benzin", "Dizel", "Plin (LPG)", "Struja (inverter)"]}
+      ]
+    },
+    {
+      "id": "fasteners",
+      "name": "Vijci, okovi i spojnice",
+      "parent_id": "tools-diy",
+      "attributes": []
+    },
+    {
+      "id": "tool-storage",
+      "name": "Kutije i ormari za alat",
+      "parent_id": "tools-diy",
+      "attributes": []
+    },
+    {
+      "id": "workshop-equipment",
+      "name": "Radionička oprema i stolovi",
+      "parent_id": "tools-diy",
       "attributes": []
     },
     {
@@ -471,25 +626,560 @@
       "attributes": []
     },
     {
+      "id": "building-blocks",
+      "name": "Blokovi, cigla i beton",
+      "parent_id": "construction-materials",
+      "attributes": []
+    },
+    {
+      "id": "insulation",
+      "name": "Izolacija",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "insulation_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Stiropor (EPS)", "Kamena vuna", "Mineralna vuna", "XPS", "PUR/PIR ploče"]}
+      ]
+    },
+    {
+      "id": "drywall",
+      "name": "Gips kartonske ploče",
+      "parent_id": "construction-materials",
+      "attributes": []
+    },
+    {
+      "id": "roofing",
+      "name": "Krovni materijal",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "roof_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Crijep", "Lim (trapezni)", "Šindra", "Krovna folija"]}
+      ]
+    },
+    {
+      "id": "tiles",
+      "name": "Keramičke pločice",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "tile_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Podne", "Zidne", "Gres", "Mozaik", "Klinker"]},
+        {"key": "tile_size_cm", "label": "Dimenzije (cm)", "type": "string", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "flooring",
+      "name": "Podne obloge",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "floor_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Laminat", "Parket", "Vinil (PVC)", "Pločice", "Proliveni pod"]}
+      ]
+    },
+    {
+      "id": "paints",
+      "name": "Boje i lakovi",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "paint_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Unutarnja", "Vanjska (fasada)", "Lak", "Mrlja za drvo", "Temeljna"]},
+        {"key": "container_liters", "label": "Zapremnina (L)", "type": "number", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "adhesives-sealants",
+      "name": "Ljepila i brtvila",
+      "parent_id": "construction-materials",
+      "attributes": []
+    },
+    {
+      "id": "windows-doors",
+      "name": "Vrata i prozori",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "product_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Ulazna vrata", "Unutarnja vrata", "PVC prozori", "Aluminijski prozori", "Drveni prozori", "Garazna vrata"]},
+        {"key": "material", "label": "Materijal", "type": "string", "required": false, "searchable": true, "values": ["PVC", "Aluminij", "Drvo", "Kompozit"]}
+      ]
+    },
+    {
+      "id": "plaster-facade",
+      "name": "Žbuka i fasade",
+      "parent_id": "construction-materials",
+      "attributes": [
+        {"key": "plaster_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Fasadna žbuka", "Unutarnja žbuka", "Strojna žbuka", "Fasadna boja"]}
+      ]
+    },
+    {
+      "id": "plumbing-materials",
+      "name": "Vodoinstalacijski materijal",
+      "parent_id": "construction-materials",
+      "attributes": []
+    },
+    {
+      "id": "electrical-materials",
+      "name": "Elektroinstalacijski materijal",
+      "parent_id": "construction-materials",
+      "attributes": []
+    },
+    {
       "id": "garden-outdoor",
       "name": "Vrt i okućnica",
       "parent_id": "house-garden-tools",
       "attributes": []
     },
     {
+      "id": "bbq",
+      "name": "Roštilji i oprema za roštiljanje",
+      "parent_id": "garden-outdoor",
+      "attributes": [
+        {"key": "bbq_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Kugla", "S kamina", "Plin", "Električni", "Dimljenje"]}
+      ]
+    },
+    {
+      "id": "lawn-mowers",
+      "name": "Kosilice i trimeri",
+      "parent_id": "garden-outdoor",
+      "attributes": [
+        {"key": "mower_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Električna", "Akumulatorska", "Benzinska", "Robot kosilica", "Traktor kosilica"]},
+        {"key": "cutting_width_cm", "label": "Širina košnje (cm)", "type": "number", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "plants-seeds",
+      "name": "Biljke i sjeme",
+      "parent_id": "garden-outdoor",
+      "attributes": []
+    },
+    {
+      "id": "pools",
+      "name": "Bazeni i oprema",
+      "parent_id": "garden-outdoor",
+      "attributes": [
+        {"key": "pool_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Nadzemni", "Ugradni", "Dječji", "Oprema (pumpe, solarni)"]}
+      ]
+    },
+    {
+      "id": "greenhouses",
+      "name": "Plastenici i staklenici",
+      "parent_id": "garden-outdoor",
+      "attributes": []
+    },
+    {
+      "id": "firewood",
+      "name": "Drva za ogrjev",
+      "parent_id": "garden-outdoor",
+      "attributes": [
+        {"key": "wood_type", "label": "Vrsta drva", "type": "string", "required": true, "searchable": true, "values": ["Bukva", "Hrast", "Grab", "Jasen", "Miješano", "Peleti"]}
+      ]
+    },
+    {
+      "id": "irrigation",
+      "name": "Pumpe i natapanje",
+      "parent_id": "garden-outdoor",
+      "attributes": []
+    },
+    {
+      "id": "outdoor-lighting",
+      "name": "Vanjska rasvjeta",
+      "parent_id": "garden-outdoor",
+      "attributes": []
+    },
+    {
+      "id": "garden-decor",
+      "name": "Vrtni ukrasi i dekoracije",
+      "parent_id": "garden-outdoor",
+      "attributes": []
+    },
+    {
+      "id": "fencing",
+      "name": "Ograde i ograđivanje",
+      "parent_id": "garden-outdoor",
+      "attributes": [
+        {"key": "fence_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Pletivo", "Panel", "Drvena", "Betonska", "PVC"]}
+      ]
+    },
+    {
+      "id": "home-appliances",
+      "name": "Kućanski aparati",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "brand", "label": "Marka / Proizvođač", "type": "string", "required": true, "searchable": true},
+        {"key": "energy_class", "label": "Energetski razred", "type": "string", "required": false, "searchable": true, "values": ["A+++", "A++", "A+", "A", "B", "C", "D"]},
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+      ]
+    },
+    {
+      "id": "washing-machines",
+      "name": "Perilice i sušilice",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "load_kg", "label": "Kapacitet (kg)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "refrigerators",
+      "name": "Hladnjaci i zamrzivači",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "capacity_liters", "label": "Zapremnina (L)", "type": "number", "required": false, "searchable": true},
+        {"key": "fridge_type", "label": "Tip", "type": "string", "required": false, "searchable": true, "values": ["Side by Side", "French door", "Combined", "Samo hladnjak", "Zamrzivač"]}
+      ]
+    },
+    {
+      "id": "ovens-stoves",
+      "name": "Štednjaci i pećnice",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "cooker_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Plin", "Struja", "Kombinirani", "Ugradbena pećnica", "Mikrovalna"]}
+      ]
+    },
+    {
+      "id": "dishwashers",
+      "name": "Perilice posuđa",
+      "parent_id": "home-appliances",
+      "attributes": []
+    },
+    {
+      "id": "small-appliances",
+      "name": "Mali kućanski aparati",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "small_appliance_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Blender", "Mikser", "Toster", "Kuhalo za vodu", "Aparat za kavu", "Friteza", "Multipraktik"]}
+      ]
+    },
+    {
+      "id": "vacuum-cleaners",
+      "name": "Usisavači",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "vacuum_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Vertikalni", "Kanti", "Robot", "Ručni", "Industrijski"]}
+      ]
+    },
+    {
+      "id": "coffee-machines",
+      "name": "Aparati za kavu",
+      "parent_id": "home-appliances",
+      "attributes": []
+    },
+    {
+      "id": "sewing-machines",
+      "name": "Šivaći strojevi",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "sewing_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Kućni", "Industrijski", "Overlock", "Šivaći i vezilica"]}
+      ]
+    },
+    {
+      "id": "air-treatment",
+      "name": "Pročistači i ovlaživači zraka",
+      "parent_id": "home-appliances",
+      "attributes": [
+        {"key": "air_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Pročistač zraka", "Ovlaživač zraka", "Osušivač zraka", "Ventilator"]}
+      ]
+    },
+    {
+      "id": "heating-cooling",
+      "name": "Grijanje i hlađenje",
+      "parent_id": "house-garden-tools",
+      "attributes": []
+    },
+    {
+      "id": "heaters",
+      "name": "Grijalice i kaloriferi",
+      "parent_id": "heating-cooling",
+      "attributes": []
+    },
+    {
+      "id": "air-conditioners",
+      "name": "Klima uređaji",
+      "parent_id": "heating-cooling",
+      "attributes": [
+        {"key": "power_btu", "label": "Snaga (BTU)", "type": "number", "required": true, "searchable": true},
+        {"key": "heat_pump", "label": "Dizalica topline", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "boilers-water",
+      "name": "Boileri i bojleri",
+      "parent_id": "heating-cooling",
+      "attributes": [
+        {"key": "tank_liters", "label": "Volumen (L)", "type": "number", "required": true, "searchable": true}
+      ]
+    },
+    {
+      "id": "radiators",
+      "name": "Radijatori",
+      "parent_id": "heating-cooling",
+      "attributes": [
+        {"key": "radiator_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Članak (lijevano željezo)", "Panel", "Struja (uljni)", "Podno grijanje"]}
+      ]
+    },
+    {
+      "id": "fireplaces-stoves",
+      "name": "Kamini i peći na drva",
+      "parent_id": "heating-cooling",
+      "attributes": [
+        {"key": "stove_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Peć na drva", "Kamin", "Pelet peć", "Peć na plin"]}
+      ]
+    },
+    {
+      "id": "solar-thermal",
+      "name": "Solarni kolektori",
+      "parent_id": "heating-cooling",
+      "attributes": []
+    },
+    {
+      "id": "heat-pumps",
+      "name": "Dizalice topline",
+      "parent_id": "heating-cooling",
+      "attributes": [
+        {"key": "pump_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Zrak-voda", "Zrak-zrak", "Voda-voda", "Tlo-voda"]},
+        {"key": "power_kw", "label": "Snaga (kW)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "kitchenware",
+      "name": "Kuhinjski pribor i posuđe",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "kitchen_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Posuđe (lonci, tave)", "Pribor za kuhanje", "Noževi", "Posuđe za pečenje", "Serviranje", "Kuhinjska vaga"]}
+      ]
+    },
+    {
+      "id": "home-textile",
+      "name": "Tekstil, posteljina i zavjese",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "textile_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Posteljina", "Zavjese", "Ručnici", "Dekorativni jastuci", "Deke i prekrivači", "Tepisi"]}
+      ]
+    },
+    {
+      "id": "lighting",
+      "name": "Rasvjeta",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "lighting_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Lusteri", "Stropne lampe", "Stolne lampe", "Podne lampe", "Zidne lampe", "LED trake", "Vanjska rasvjeta"]}
+      ]
+    },
+    {
+      "id": "bathroom-sanitary",
+      "name": "Kupaonica i sanitarije",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "sanitary_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Kupaonski namještaj", "Tuš kabine", "Kade", "WC školjke", "Slavine", "Umivaonici"]}
+      ]
+    },
+    {
+      "id": "cleaning-supplies",
+      "name": "Sredstva i oprema za čišćenje",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "cleaning_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Usisavač", "Parni čistač", "Visokotlačni perač", "Sredstva za čišćenje", "Mopovi i krpe"]}
+      ]
+    },
+    {
+      "id": "home-decor",
+      "name": "Dekoracije i ukrasi za dom",
+      "parent_id": "house-garden-tools",
+      "attributes": [
+        {"key": "decor_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Slike i okviri", "Vaze i posude", "Svijeće i svijećnjaci", "Ogledala", "Satovi za zid", "Cvjetne dekoracije"]}
+      ]
+    },
+    {
       "id": "fashion-beauty",
       "name": "Moda i ljepota",
-      "attributes": []
+      "attributes": [
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Kao novo", "Rabljeno"]}
+      ]
     },
     {
       "id": "clothing",
       "name": "Odjeća",
       "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "size", "label": "Veličina", "type": "string", "required": true, "searchable": true, "values": ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"]},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "men-clothing",
+      "name": "Muška odjeća",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "women-clothing",
+      "name": "Ženska odjeća",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "kids-clothing",
+      "name": "Dječja odjeća",
+      "parent_id": "clothing",
+      "attributes": [
+        {"key": "age_months", "label": "Dob (mjeseci/godine)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "jackets-coats",
+      "name": "Jakne i kaputi",
+      "parent_id": "clothing",
+      "attributes": [
+        {"key": "clothing_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Jakna", "Kaput", "Parka", "Vjetrovka", "Perjana jakna"]}
+      ]
+    },
+    {
+      "id": "dresses",
+      "name": "Haljine",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "pants-jeans",
+      "name": "Hlače i traperice",
+      "parent_id": "clothing",
+      "attributes": [
+        {"key": "pants_length", "label": "Dužina", "type": "string", "required": false, "searchable": true, "values": ["Duge", "Kratke", "Tajice"]}
+      ]
+    },
+    {
+      "id": "shirts-blouses",
+      "name": "Košulje i bluze",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "underwear",
+      "name": "Donje rublje",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "sportswear",
+      "name": "Sportska odjeća",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "swimwear",
+      "name": "Kupaći kostimi",
+      "parent_id": "clothing",
+      "attributes": []
+    },
+    {
+      "id": "wedding-formal",
+      "name": "Vjenčanice i svečana odjeća",
+      "parent_id": "clothing",
       "attributes": []
     },
     {
       "id": "shoes",
       "name": "Obuća",
+      "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "shoe_size", "label": "Broj cipele", "type": "number", "required": true, "searchable": true},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "men-shoes",
+      "name": "Muška obuća",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "women-shoes",
+      "name": "Ženska obuća",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "kids-shoes",
+      "name": "Dječja obuća",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "sneakers",
+      "name": "Tenisice i patike",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "boots",
+      "name": "Čizme i gležnjače",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "sandals",
+      "name": "Sandale i japanke",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "heels",
+      "name": "Štikle i salonke",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "work-shoes",
+      "name": "Radna obuća",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "sports-shoes",
+      "name": "Sportska obuća",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "shoe-accessories",
+      "name": "Oprema za obuću",
+      "parent_id": "shoes",
+      "attributes": []
+    },
+    {
+      "id": "bags",
+      "name": "Torbe i torbice",
+      "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "bag_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Ženska torbica", "Muška torbica", "Ruksak", "Putna torba", "Torba za laptop", "Novčanik", "Kozmetička torbica"]},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "beauty-cosmetics",
+      "name": "Ljepota i kozmetika",
+      "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "product_type", "label": "Kategorija proizvoda", "type": "string", "required": true, "searchable": true, "values": ["Parfem", "Šminka", "Njega kože", "Njega kose", "Aparati za njegu", "Manikura/Pedikura"]}
+      ]
+    },
+    {
+      "id": "fashion-accessories",
+      "name": "Modni dodaci",
+      "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "accessory_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Šalovi i marame", "Kape i šeširi", "Remeni", "Rukavice", "Čarape"]}
+      ]
+    },
+    {
+      "id": "sunglasses",
+      "name": "Naočale",
+      "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "glasses_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Sunčane naočale", "Dioptrijske naočale"]},
+        {"key": "lens_tech", "label": "Stakla", "type": "string", "required": false, "searchable": true, "values": ["Polarizirana", "Fotokromatska", "Blue light"]}
+      ]
+    },
+    {
+      "id": "workwear",
+      "name": "Radna odjeća",
+      "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "workwear_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Hlače", "Majice", "Jakne", "Kombinezoni", "Zaštitna oprema"]}
+      ]
+    },
+    {
+      "id": "costumes",
+      "name": "Kostimi i maske",
       "parent_id": "fashion-beauty",
       "attributes": []
     },
@@ -497,11 +1187,177 @@
       "id": "jewelry-watches",
       "name": "Nakit i satovi",
       "parent_id": "fashion-beauty",
+      "attributes": [
+        {"key": "material", "label": "Materijal", "type": "string", "required": false, "searchable": true, "values": ["Zlato", "Srebro", "Bijelo zlato", "Dijamanti", "Titan", "Ne hrđajući čelik", "Ne plemeniti metal"]}
+      ]
+    },
+    {
+      "id": "watches",
+      "name": "Satovi",
+      "parent_id": "jewelry-watches",
+      "attributes": [
+        {"key": "brand", "label": "Marka", "type": "string", "required": true, "searchable": true},
+        {"key": "movement", "label": "Mehanizam", "type": "string", "required": false, "searchable": true, "values": ["Kvarcni", "Automehanički", "Ručno navijanje"]},
+        {"key": "water_resistance", "label": "Vodootpornost (ATM)", "type": "number", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "gold-jewelry",
+      "name": "Zlatni nakit",
+      "parent_id": "jewelry-watches",
+      "attributes": [
+        {"key": "karat", "label": "Karat", "type": "number", "required": false, "searchable": true},
+        {"key": "weight_grams", "label": "Težina (g)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "silver-jewelry",
+      "name": "Srebrni nakit",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "rings",
+      "name": "Prstenje",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "necklaces",
+      "name": "Ogrlice i lančići",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "earrings",
+      "name": "Naušnice",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "bracelets",
+      "name": "Narukvice",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "diamonds",
+      "name": "Dijamanti i drago kamenje",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "costume-jewelry",
+      "name": "Biserni nakit i bižuterija",
+      "parent_id": "jewelry-watches",
+      "attributes": []
+    },
+    {
+      "id": "watch-straps",
+      "name": "Remeni i oprema za satove",
+      "parent_id": "jewelry-watches",
       "attributes": []
     },
     {
       "id": "kids-baby",
       "name": "Dječja oprema i igračke",
+      "attributes": []
+    },
+    {
+      "id": "baby-strollers",
+      "name": "Kolica za bebe",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "stroller_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Kombinirana", "Sport (3-u-1)", "Kišobran", "Blizanačka", "Trkačka"]},
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+      ]
+    },
+    {
+      "id": "car-seats",
+      "name": "Autosjedalice",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "age_group", "label": "Skupina", "type": "string", "required": true, "searchable": true, "values": ["0-13 kg (bebe)", "9-18 kg (djeca)", "15-36 kg (veća djeca)", "Isofix"]},
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+      ]
+    },
+    {
+      "id": "baby-furniture",
+      "name": "Namještaj za bebe",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "furniture_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Krevetić", "Komoda", "Stolica za hranjenje", "Kolijevka", "Stol za presvlačenje"]},
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+      ]
+    },
+    {
+      "id": "baby-care",
+      "name": "Oprema za njegu bebe",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "care_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Beba monitor", "Bočice i dudice", "Njega kože", "Termometar", "Torbica za bebe"]}
+      ]
+    },
+    {
+      "id": "baby-feeding",
+      "name": "Hranjenje bebe",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "feeding_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Sjedalica za hranjenje", "Bočice", "Sterilizator", "Pumpica za mlijeko", "Posuđe za dohranu"]}
+      ]
+    },
+    {
+      "id": "toys",
+      "name": "Igračke",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "age_range", "label": "Dob", "type": "string", "required": false, "searchable": true, "values": ["0-2 god.", "3-5 god.", "6-9 god.", "10+ god."]}
+      ]
+    },
+    {
+      "id": "dolls-plush",
+      "name": "Lutke i plišane igračke",
+      "parent_id": "toys",
+      "attributes": []
+    },
+    {
+      "id": "lego-building",
+      "name": "Lego i kockice",
+      "parent_id": "toys",
+      "attributes": [
+        {"key": "piece_count", "label": "Broj dijelova", "type": "number", "required": false, "searchable": true},
+        {"key": "lego_theme", "label": "Tema", "type": "string", "required": false, "searchable": true, "values": ["City", "Technic", "Star Wars", "Friends", "Duplo", "Marvel", "Harry Potter"]}
+      ]
+    },
+    {
+      "id": "remote-models",
+      "name": "Daljinski autići i modeli",
+      "parent_id": "toys",
+      "attributes": [
+        {"key": "remote_type", "label": "Tip", "type": "string", "required": false, "searchable": true, "values": ["Auto", "Avion", "Helikopter", "Brod", "Dron", "Tenk"]},
+        {"key": "scale", "label": "Mjerilo", "type": "string", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "puzzles-games",
+      "name": "Puzzle i društvene igre",
+      "parent_id": "toys",
+      "attributes": [
+        {"key": "game_type", "label": "Tip", "type": "string", "required": false, "searchable": true, "values": ["Puzzle", "Društvena igra", "Karte", "Edukativna"]}
+      ]
+    },
+    {
+      "id": "outdoor-toys",
+      "name": "Igračke za van (ljuljačke, vrtići)",
+      "parent_id": "kids-baby",
+      "attributes": [
+        {"key": "outdoor_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Ljuljačka", "Trampolin", "Dječji vrtić (kućica)", "Bazen za djecu", "Tobogan"]}
+      ]
+    },
+    {
+      "id": "kids-other",
+      "name": "Ostala dječja oprema",
+      "parent_id": "kids-baby",
       "attributes": []
     },
     {
@@ -513,19 +1369,101 @@
       "id": "bicycles",
       "name": "Bicikli",
       "parent_id": "sports-hobby",
-      "attributes": []
+      "attributes": [
+        {"key": "bike_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Gradski", "Brdski (MTB)", "Cestovni", "E-bicikl", "Dječji", "BMX", "Električni"]},
+        {"key": "frame_size", "label": "Veličina okvira", "type": "string", "required": false, "searchable": true, "values": ["XS (13-15\")", "S (15-17\")", "M (17-19\")", "L (19-21\")", "XL (21-23\")"]},
+        {"key": "wheel_size_inch", "label": "Veličina kotača (inča)", "type": "number", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "fitness-sport",
       "name": "Fitness i sportska oprema",
       "parent_id": "sports-hobby",
-      "attributes": []
+      "attributes": [
+        {"key": "equipment_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Bučice i utezi", "Traka za trčanje", "Sobni bicikl", "Sprava", "Oprema za fitness", "Joga podloga"]}
+      ]
     },
     {
       "id": "music-instruments",
       "name": "Glazbeni instrumenti",
       "parent_id": "sports-hobby",
-      "attributes": []
+      "attributes": [
+        {"key": "instrument_type", "label": "Vrsta instrumenta", "type": "string", "required": true, "searchable": true, "values": ["Gitara", "Klavijature", "Bubnjevi", "Violina", "Puhački instrumenti", "Bas gitara", "Amplifikatori"]}
+      ]
+    },
+    {
+      "id": "camping",
+      "name": "Kamp i planinarenje",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "camping_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Šator", "Vreća za spavanje", "Ruksak", "Oprema za kuhanje", "Kamp namještaj", "Trekking palice"]}
+      ]
+    },
+    {
+      "id": "fishing",
+      "name": "Ribolov",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "fishing_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Štap", "Mamci i varalice", "Oprema za ribolov", "Mreže", "Torbica za ribolov"]}
+      ]
+    },
+    {
+      "id": "hunting",
+      "name": "Lov i oprema",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "hunting_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Puška", "Optika", "Nož", "Odjeća", "Dodatna oprema"]}
+      ]
+    },
+    {
+      "id": "team-sports",
+      "name": "Timski sportovi (nogomet, košarka)",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "sport_type", "label": "Sport", "type": "string", "required": true, "searchable": true, "values": ["Nogomet", "Košarka", "Rukomet", "Odbojka", "Vaterpolo"]},
+        {"key": "team_gear", "label": "Tip opreme", "type": "string", "required": false, "searchable": true, "values": ["Lopta", "Dresovi", "Obuća (kopačke)", "Zaštita"]}
+      ]
+    },
+    {
+      "id": "water-sports",
+      "name": "Vodeni sportovi",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "water_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Ronjenje", "Surf", "Paddle (SUP)", "Kajak", "Opća oprema"]}
+      ]
+    },
+    {
+      "id": "winter-sports",
+      "name": "Zimski sportovi",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "winter_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Skije", "Snowboard", "Pancerice", "Kaciga i zaštita", "Odjeća"]}
+      ]
+    },
+    {
+      "id": "racket-sports",
+      "name": "Tenis i sportovi reketom",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "racket_type", "label": "Sport", "type": "string", "required": true, "searchable": true, "values": ["Tenis", "Badminton", "Stolni tenis", "Squash", "Pickleball"]}
+      ]
+    },
+    {
+      "id": "skate-rollers",
+      "name": "Rolanje i skateboard",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "skate_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Rolice", "Skateboard", "Longboard", "Kick scooter", "Zaštitna oprema"]}
+      ]
+    },
+    {
+      "id": "tickets-events",
+      "name": "Ulaznice i događaji",
+      "parent_id": "sports-hobby",
+      "attributes": [
+        {"key": "event_type", "label": "Vrsta događaja", "type": "string", "required": true, "searchable": true, "values": ["Koncert", "Sportski događaj", "Kazalište", "Festival", "Kino"]},
+        {"key": "event_date", "label": "Datum događaja", "type": "string", "required": false, "searchable": false}
+      ]
     },
     {
       "id": "jobs-services",
@@ -536,6 +1474,94 @@
       "id": "jobs",
       "name": "Poslovi (Zapošljavanje)",
       "parent_id": "jobs-services",
+      "attributes": [
+        {"key": "employment_type", "label": "Vrsta zaposlenja", "type": "string", "required": true, "searchable": true, "values": ["Puno radno vrijeme", "Pola radnog vremena", "Honorarni", "Studentski", "Sezonski", "Rad na daljinu"]}
+      ]
+    },
+    {
+      "id": "it-jobs",
+      "name": "IT i programiranje",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "role", "label": "Područje", "type": "string", "required": true, "searchable": true, "values": ["Programer (backend)", "Programer (frontend)", "Full stack", "DevOps", "QA", "Data", "Dizajner UI/UX"]}
+      ]
+    },
+    {
+      "id": "construction-jobs",
+      "name": "Građevina i zanati",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "trade", "label": "Struka", "type": "string", "required": true, "searchable": true, "values": ["Zidar", "Električar", "Vodoinstalater", "Stolar", "Keramičar", "Fasader", "Fizički radnik"]}
+      ]
+    },
+    {
+      "id": "sales-jobs",
+      "name": "Prodaja i trgovina",
+      "parent_id": "jobs",
+      "attributes": []
+    },
+    {
+      "id": "hospitality-jobs",
+      "name": "Ugostiteljstvo i turizam",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "role", "label": "Pozicija", "type": "string", "required": true, "searchable": true, "values": ["Konobar", "Kuhar", "Sobarica", "Recepcioner", "Turistički vodič", "Animator"]}
+      ]
+    },
+    {
+      "id": "administration-jobs",
+      "name": "Administracija i ured",
+      "parent_id": "jobs",
+      "attributes": []
+    },
+    {
+      "id": "delivery-jobs",
+      "name": "Dostava i logistika",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "role", "label": "Pozicija", "type": "string", "required": true, "searchable": true, "values": ["Vozač dostave", "Kurir", "Skladištar", "Vozač kamiona", "Vozač kombija"]}
+      ]
+    },
+    {
+      "id": "care-jobs",
+      "name": "Njega i briga o drugima",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "role", "label": "Pozicija", "type": "string", "required": true, "searchable": true, "values": ["Njegovatelj/ica", "Dadilja", "Medicinska sestra", "Fizioterapeut"]}
+      ]
+    },
+    {
+      "id": "cleaning-jobs",
+      "name": "Čišćenje i održavanje",
+      "parent_id": "jobs",
+      "attributes": []
+    },
+    {
+      "id": "education-jobs",
+      "name": "Obrazovanje i znanost",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "role", "label": "Pozicija", "type": "string", "required": true, "searchable": true, "values": ["Nastavnik", "Profesor", "Učitelj", "Odgajatelj", "Trener"]}
+      ]
+    },
+    {
+      "id": "medical-jobs",
+      "name": "Zdravstvo",
+      "parent_id": "jobs",
+      "attributes": [
+        {"key": "role", "label": "Pozicija", "type": "string", "required": true, "searchable": true, "values": ["Doktor", "Medicinska sestra", "Farmaceut", "Stomatolog", "Laborant"]}
+      ]
+    },
+    {
+      "id": "marketing-jobs",
+      "name": "Marketing i PR",
+      "parent_id": "jobs",
+      "attributes": []
+    },
+    {
+      "id": "other-jobs",
+      "name": "Ostali poslovi",
+      "parent_id": "jobs",
       "attributes": []
     },
     {
@@ -545,9 +1571,97 @@
       "attributes": []
     },
     {
-      "id": "education-lessons",
-      "name": "Poduke i obrazovanje",
-      "parent_id": "jobs-services",
+      "id": "home-renovation",
+      "name": "Majstori za kuću",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Električar", "Vodoinstalater", "Stolar", "Keramičar", "Gipsar", "Fasader", "Krovopokrivač", "Bravar"]}
+      ]
+    },
+    {
+      "id": "cleaning-services",
+      "name": "Čišćenje",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "cleaning_kind", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Dubinsko čišćenje", "Redovito čišćenje", "Čišćenje nakon gradnje", "Pranje prozora", "Čišćenje tepiha"]}
+      ]
+    },
+    {
+      "id": "transport-services",
+      "name": "Prijevoz i dostava",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "transport_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Selidbe", "Dostava", "Prijevoz putnika", "Kombi prijevoz", "Autoprijevoz"]}
+      ]
+    },
+    {
+      "id": "repair-services",
+      "name": "Servisi i popravci",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "repair_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Popravak mobitela", "Popravak računala", "Bijela tehnika", "TV servis", "Popravak bicikla", "Šivaći servis"]}
+      ]
+    },
+    {
+      "id": "beauty-services",
+      "name": "Ljepota i njega",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Frizer", "Kozmetičar", "Manikura", "Masaza", "Depilacija", "Šminkanje"]}
+      ]
+    },
+    {
+      "id": "health-services",
+      "name": "Zdravstvene usluge",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Fizioterapija", "Stomatolog", "Psiholog", "Privatna njega", "Dijagnostika"]}
+      ]
+    },
+    {
+      "id": "automotive-services",
+      "name": "Auto servisi",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Servis vozila", "Vulkanizer", "Auto elektrika", "Limarija i bojanje", "Pranje automobila", "Stakla"]}
+      ]
+    },
+    {
+      "id": "event-services",
+      "name": "Organizacija događaja",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "event_kind", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Vjenčanja", "Rođendani", "Korporativni", "Glazba i DJ", "Catering", "Fotograf"]}
+      ]
+    },
+    {
+      "id": "it-services",
+      "name": "IT usluge",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Izrada web stranica", "Programiranje", "Održavanje sustava", "Instalacija opreme", "IT podrška"]}
+      ]
+    },
+    {
+      "id": "consulting-services",
+      "name": "Konzultacije i pravne usluge",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Pravnik", "Računovođa", "Financijski savjetnik", "Poslovne konzultacije", "Ostalo"]}
+      ]
+    },
+    {
+      "id": "photo-video-services",
+      "name": "Foto i video usluge",
+      "parent_id": "services",
+      "attributes": [
+        {"key": "service_type", "label": "Usluga", "type": "string", "required": true, "searchable": true, "values": ["Fotografiranje", "Video snimanje", "Drone snimanje", "Retuširanje", "Print i uokvirivanje"]}
+      ]
+    },
+    {
+      "id": "other-services",
+      "name": "Ostale usluge",
+      "parent_id": "services",
       "attributes": []
     },
     {
@@ -559,13 +1673,115 @@
       "id": "agriculture",
       "name": "Poljoprivreda (uklj. traktore)",
       "parent_id": "business-industrial",
-      "attributes": []
+      "attributes": [
+        {"key": "agri_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Traktor", "Priključak", "Stroj za žetvu", "Oprema za navodnjavanje", "Staklenik", "Ostalo"]}
+      ]
+    },
+    {
+      "id": "tractors",
+      "name": "Traktori",
+      "parent_id": "agriculture",
+      "attributes": [
+        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": true, "searchable": true},
+        {"key": "drive_type", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["4x2", "4x4", "Gusjeničar"]}
+      ]
+    },
+    {
+      "id": "agri-attachments",
+      "name": "Priključci i oruđa",
+      "parent_id": "agriculture",
+      "attributes": [
+        {"key": "attachment_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Plug", "Sijačica", "Kosilica", "Balirka", "Grablje", "Rasipač gnojiva"]}
+      ]
+    },
+    {
+      "id": "harvesters",
+      "name": "Kombajni i žitne kosilice",
+      "parent_id": "agriculture",
+      "attributes": [
+        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "machinery",
       "name": "Profesionalni strojevi",
       "parent_id": "business-industrial",
-      "attributes": []
+      "attributes": [
+        {"key": "machine_type", "label": "Tip stroja", "type": "string", "required": true, "searchable": true, "values": ["Bager", "Utovarivač", "Viličar", "Kombi", "Kamion", "Cisterna", "Generatori"]}
+      ]
+    },
+    {
+      "id": "excavators",
+      "name": "Bageri i utovarivači",
+      "parent_id": "machinery",
+      "attributes": [
+        {"key": "weight_tons", "label": "Težina (t)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "forklifts",
+      "name": "Viličari",
+      "parent_id": "machinery",
+      "attributes": [
+        {"key": "capacity_kg", "label": "Nosivost (kg)", "type": "number", "required": true, "searchable": true},
+        {"key": "power_source", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["Električni", "Dizel", "Plin (LPG)"]}
+      ]
+    },
+    {
+      "id": "trucks-vans",
+      "name": "Kamioni i kombi vozila",
+      "parent_id": "machinery",
+      "attributes": [
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "industrial-equipment",
+      "name": "Industrijska oprema",
+      "parent_id": "business-industrial",
+      "attributes": [
+        {"key": "equipment_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Kompresor", "Agregat", "Zavarivanje", "Dizalica", "Skela", "Hladnjača"]}
+      ]
+    },
+    {
+      "id": "business-equipment",
+      "name": "Uredska i poslovna oprema",
+      "parent_id": "business-industrial",
+      "attributes": [
+        {"key": "equipment_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Namještaj", "Računala", "Printer", "Telefon", "Blagajna"]}
+      ]
+    },
+    {
+      "id": "restaurant-equipment",
+      "name": "Ugostiteljska oprema",
+      "parent_id": "business-industrial",
+      "attributes": [
+        {"key": "equipment_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Friteza", "Pećnica", "Hladnjak", "Stolovi i stolice", "Šank", "Posuđe"]}
+      ]
+    },
+    {
+      "id": "shop-equipment",
+      "name": "Trgovačka oprema",
+      "parent_id": "business-industrial",
+      "attributes": [
+        {"key": "equipment_type", "label": "Tip opreme", "type": "string", "required": true, "searchable": true, "values": ["Police", "Blagajna", "Vaga", "Rashladna vitrina", "Oprema za izlog"]}
+      ]
+    },
+    {
+      "id": "woodworking",
+      "name": "Strojevi za obradu drva",
+      "parent_id": "business-industrial",
+      "attributes": [
+        {"key": "machine_type", "label": "Tip stroja", "type": "string", "required": true, "searchable": true, "values": ["Cirkular", "Debljača", "Blanjalica", "Glodalica", "Tračna pila", "CNC"]}
+      ]
+    },
+    {
+      "id": "metalworking",
+      "name": "Strojevi za obradu metala",
+      "parent_id": "business-industrial",
+      "attributes": [
+        {"key": "machine_type", "label": "Tip stroja", "type": "string", "required": true, "searchable": true, "values": ["Tokarilica", "Glodalica", "Stroj za bušenje", "Savijačica", "Škare"]}
+      ]
     },
     {
       "id": "pets",
@@ -573,22 +1789,47 @@
       "attributes": []
     },
     {
-      "id": "dogs-cats",
-      "name": "Psi i mačke",
+      "id": "dogs",
+      "name": "Psi",
       "parent_id": "pets",
-      "attributes": []
+      "attributes": [
+        {"key": "breed", "label": "Pasmina", "type": "string", "required": true, "searchable": true},
+        {"key": "pedigree", "label": "S rodovnikom (pedigree)", "type": "boolean", "required": false, "searchable": true},
+        {"key": "vaccinated", "label": "Cijepljen", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "cats",
+      "name": "Mačke",
+      "parent_id": "pets",
+      "attributes": [
+        {"key": "breed", "label": "Pasmina", "type": "string", "required": false, "searchable": true},
+        {"key": "pedigree", "label": "S rodovnikom (pedigree)", "type": "boolean", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "other-animals",
       "name": "Ptice, ribe i teraristika",
       "parent_id": "pets",
-      "attributes": []
+      "attributes": [
+        {"key": "animal_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Ptice", "Ribe", "Gmazovi", "Glodavci", "Kunići", "Ostalo"]}
+      ]
     },
     {
       "id": "pet-equipment",
-      "name": "Hrana i oprema za ljubimce",
+      "name": "Oprema za ljubimce",
       "parent_id": "pets",
-      "attributes": []
+      "attributes": [
+        {"key": "item_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Hrana", "Kavez", "Vetrina", "Igračka", "Transporter", "Njega"]}
+      ]
+    },
+    {
+      "id": "animal-feed",
+      "name": "Hrana za životinje",
+      "parent_id": "pets",
+      "attributes": [
+        {"key": "animal", "label": "Za koju životinju", "type": "string", "required": true, "searchable": true, "values": ["Pse", "Mačke", "Ptice", "Ribe", "Glodavce", "Konje"]}
+      ]
     },
     {
       "id": "donations",
