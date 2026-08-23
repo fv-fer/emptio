@@ -366,7 +366,7 @@ func (s *Service) validateCategory(ctx context.Context, categoryID string, attri
 
 // validateAttrValue checks a string value against the declared attribute type.
 // When values is non-empty the value must be one of the allowed set (e.g.
-// fuel ∈ {diesel, petrol, electric, hybrid}).
+// gearbox ∈ {Ručni, Automatski, Poluautomatski}).
 func validateAttrValue(t model.AttributeType, v string, values []string) error {
 	switch t {
 	case model.AttrTypeNumber:
