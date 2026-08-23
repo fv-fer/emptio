@@ -94,7 +94,7 @@ const (
 // AttributeDef describes one attribute of a category (inherited from
 // ancestors unless overridden). Key is the JSON key in listing.attributes.
 // Values, when non-empty, restricts string attributes to an allowed set
-// (e.g. fuel ∈ {diesel, petrol, electric, hybrid}).
+// (e.g. gearbox ∈ {Ručni, Automatski, Poluautomatski}).
 type AttributeDef struct {
 	Key        string        `json:"key"`
 	Label      string        `json:"label"`

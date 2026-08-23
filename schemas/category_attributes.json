@@ -3,36 +3,217 @@
     {
       "id": "motors",
       "name": "Auto Moto",
-      "attributes": []
+      "attributes": [
+        {"key": "brand", "label": "Marka / Proizvođač", "type": "string", "required": false, "searchable": true},
+        {"key": "model", "label": "Model", "type": "string", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "motor-vehicles",
+      "name": "Vozila i plovila",
+      "parent_id": "motors",
+      "attributes": [
+        {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true},
+        {"key": "mileage_km", "label": "Kilometraža (km)", "type": "number", "required": false, "searchable": true},
+        {"key": "fuel", "label": "Gorivo", "type": "string", "required": false, "searchable": true, "values": ["Benzin", "Dizel", "Benzin + Plin (LPG)", "Benzin + CNG", "Etanol (E85)", "Hibridni pogon", "Plug-in hibrid", "Elektro"]},
+        {"key": "gearbox", "label": "Mjenjač", "type": "string", "required": false, "searchable": true, "values": ["Ručni", "Automatski", "Poluautomatski"]},
+        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": false, "searchable": true},
+        {"key": "engine_size_cm3", "label": "Radni obujam (cm³)", "type": "number", "required": false, "searchable": true},
+        {"key": "drive_type", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["Prednji", "Zadnji", "4x4 / AWD"]},
+        {"key": "registration_until", "label": "Registriran do", "type": "string", "required": false, "searchable": false},
+        {"key": "accident_free", "label": "Bez havarije", "type": "boolean", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "cars",
       "name": "Automobili",
-      "parent_id": "motors",
-      "attributes": []
+      "parent_id": "motor-vehicles",
+      "attributes": [
+        {"key": "body_type", "label": "Karoserija", "type": "string", "required": true, "searchable": true, "values": ["Limuzina", "Hatchback", "Karavan", "SUV", "Coupé", "Cabriolet", "Kombi (MPV)", "Pick-up", "VAN"]},
+        {"key": "vehicle_state", "label": "Status vozila", "type": "string", "required": false, "searchable": true, "values": ["Rabljeno vozilo", "Novo vozilo", "Dnevna registracija", "Demonstracijski model", "Oldtimer"]},
+        {"key": "doors_count", "label": "Broj vrata", "type": "number", "required": false, "searchable": true},
+        {"key": "seats_count", "label": "Broj sjedala", "type": "number", "required": false, "searchable": true},
+        {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
+        {"key": "is_metallic", "label": "Metalik boja", "type": "boolean", "required": false, "searchable": false},
+        {"key": "climate_control", "label": "Klima uređaj", "type": "string", "required": false, "searchable": true, "values": ["Bez klime", "Ručna klima", "Automatska klima", "Dvozonska klima", "Trozonska klima", "Četverozonska klima"]},
+        {"key": "upholstery", "label": "Tapacirunak", "type": "string", "required": false, "searchable": true, "values": ["Tkanina", "Polukozna (Teilleder)", "Kožna (Vollleder)", "Alcantara", "Imitacija kože", "Drugo"]},
+        {"key": "emission_class", "label": "Emisijski razred", "type": "string", "required": false, "searchable": true, "values": ["Euro 2", "Euro 3", "Euro 4", "Euro 5", "Euro 6", "Euro 6d", "Euro 6e", "Euro 7"]},
+        {"key": "co2_g_km", "label": "CO₂ emisija (g/km)", "type": "number", "required": false, "searchable": false},
+        {"key": "consumption_l100", "label": "Potrošnja (l/100 km)", "type": "number", "required": false, "searchable": false},
+        {"key": "cylinders_count", "label": "Broj cilindara", "type": "number", "required": false, "searchable": false},
+        {"key": "owner_count", "label": "Broj vlasnika", "type": "number", "required": false, "searchable": true},
+        {"key": "service_book", "label": "Servisna knjižica", "type": "boolean", "required": false, "searchable": true},
+        {"key": "first_owner", "label": "Prvi vlasnik", "type": "boolean", "required": false, "searchable": true},
+        {"key": "ready_to_drive", "label": "Spreman za vožnju", "type": "boolean", "required": false, "searchable": true},
+        {"key": "parking_sensors", "label": "Parkirni senzori", "type": "string", "required": false, "searchable": true, "values": ["Bez", "Stražnji", "Prednji", "Prednji i stražnji", "Kamera", "Kamera + senzori", "Samoparkirajući"]},
+        {"key": "towing_hitch", "label": "Kuka za vuču", "type": "boolean", "required": false, "searchable": true},
+        {"key": "headlights", "label": "Svjetla", "type": "string", "required": false, "searchable": true, "values": ["Halogenska", "Xenon", "LED", "Matrix LED", "Laserska"]},
+        {"key": "roof_type", "label": "Krov", "type": "string", "required": false, "searchable": true, "values": ["Bez", "Klizni krov", "Panoramski krov", "Kabriolet meko", "Kabriolet tvrdo"]},
+        {"key": "has_navigation", "label": "Navigacija", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_bluetooth", "label": "Bluetooth / Handsfree", "type": "boolean", "required": false, "searchable": false},
+        {"key": "cruise_control", "label": "Tempomat", "type": "string", "required": false, "searchable": true, "values": ["Bez", "Klasični tempomat", "Adaptivni tempomat (ACC)"]},
+        {"key": "seat_heating", "label": "Grijanja sjedala", "type": "boolean", "required": false, "searchable": true},
+        {"key": "steering_wheel_heating", "label": "Grijani volan", "type": "boolean", "required": false, "searchable": false},
+        {"key": "isofix", "label": "Isofix nosači", "type": "boolean", "required": false, "searchable": true},
+        {"key": "stability_control", "label": "ESP / Stabilnost", "type": "boolean", "required": false, "searchable": true},
+        {"key": "airbags_count", "label": "Broj zračnih jastuka", "type": "number", "required": false, "searchable": false},
+        {"key": "blind_spot_monitor", "label": "Senzor mrtvog kuta", "type": "boolean", "required": false, "searchable": true},
+        {"key": "lane_assist", "label": "Asistent za odsutnost u traci", "type": "boolean", "required": false, "searchable": true},
+        {"key": "rain_sensor", "label": "Senzor kiše", "type": "boolean", "required": false, "searchable": false},
+        {"key": "electric_seats", "label": "Električno podešavanje sjedala", "type": "boolean", "required": false, "searchable": false},
+        {"key": "ventilated_seats", "label": "Ventilirana sjedala", "type": "boolean", "required": false, "searchable": false},
+        {"key": "heated_seats", "label": "Grijana sjedala", "type": "boolean", "required": false, "searchable": false},
+        {"key": "multifunction_steering", "label": "Multifunkcijski volan", "type": "boolean", "required": false, "searchable": false},
+        {"key": "keyless_go", "label": "Keyless go / bez ključa", "type": "boolean", "required": false, "searchable": false},
+        {"key": "stand_heating", "label": "Neovisno grijanje (Webasto)", "type": "boolean", "required": false, "searchable": true},
+        {"key": "roof_rails", "label": "Nosači krova (roof rails)", "type": "boolean", "required": false, "searchable": false},
+        {"key": "tinted_windows", "label": "Zatamnjena stakla", "type": "boolean", "required": false, "searchable": false},
+        {"key": "tires_included", "label": "Uključeni komplet guma", "type": "string", "required": false, "searchable": true, "values": ["Ljetne", "Zimske", "Cjelogodišnje", "Oba seta"]},
+        {"key": "has_warranty", "label": "Jamstvo / garancija", "type": "boolean", "required": false, "searchable": true},
+        {"key": "used_as_taxi", "label": "Korišten kao taksi / rent-a-car", "type": "boolean", "required": false, "searchable": false},
+        {"key": "accepts_exchange", "label": "Zamjena za drugo vozilo", "type": "boolean", "required": false, "searchable": false}
+      ]
     },
     {
       "id": "motorcycles",
       "name": "Motocikli",
-      "parent_id": "motors",
-      "attributes": []
+      "parent_id": "motor-vehicles",
+      "attributes": [
+        {"key": "moto_type", "label": "Tip motocikla", "type": "string", "required": true, "searchable": true, "values": ["Skuter", "Naked bike", "Chopper/Cruiser", "Sport", "Turistički (Tourer)", "Enduro", "Motocross", "Supermoto", "Custom", "Trike", "Lagani motocikl (do 125 cm³)"]},
+        {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
+        {"key": "moto_drive", "label": "Prijenos snage", "type": "string", "required": false, "searchable": true, "values": ["Lanac", "Kardan", "Zupčasti remen"]},
+        {"key": "starter_type", "label": "Startanje", "type": "string", "required": false, "searchable": false, "values": ["Elektro starte", "Kick starte", "Oboje"]},
+        {"key": "cylinders_count", "label": "Broj cilindara", "type": "number", "required": false, "searchable": false},
+        {"key": "tank_liters", "label": "Zapremnina spremnika (L)", "type": "number", "required": false, "searchable": false},
+        {"key": "weight_kg", "label": "Suha masa (kg)", "type": "number", "required": false, "searchable": false},
+        {"key": "seat_height_mm", "label": "Visina sjedala (mm)", "type": "number", "required": false, "searchable": false},
+        {"key": "owner_count", "label": "Broj vlasnika", "type": "number", "required": false, "searchable": false},
+        {"key": "ready_to_drive", "label": "Spreman za vožnju", "type": "boolean", "required": false, "searchable": true},
+        {"key": "abs_type", "label": "Kočnice (ABS)", "type": "string", "required": false, "searchable": true, "values": ["Bez ABS-a", "ABS", "Kurveni ABS"]},
+        {"key": "traction_control", "label": "Kontrola trakcije", "type": "boolean", "required": false, "searchable": true},
+        {"key": "quickshifter", "label": "Quickshifter", "type": "boolean", "required": false, "searchable": true},
+        {"key": "wheelie_control", "label": "Kontrola podizanja prednjeg", "type": "boolean", "required": false, "searchable": false},
+        {"key": "handlebar_heating", "label": "Grijani upravljač", "type": "boolean", "required": false, "searchable": true},
+        {"key": "crash_bars", "label": "Zaštitne rešetke", "type": "boolean", "required": false, "searchable": false},
+        {"key": "luggage_included", "label": "Kofere / prtljažnik", "type": "boolean", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "commercial-vehicles",
       "name": "Gospodarska vozila i kamioni",
-      "parent_id": "motors",
+      "parent_id": "motor-vehicles",
       "attributes": []
+    },
+    {
+      "id": "vans-transporters",
+      "name": "Kombiji i transporteri",
+      "parent_id": "commercial-vehicles",
+      "attributes": [
+        {"key": "cargo_volume_m3", "label": "Obujam tereta (m³)", "type": "number", "required": false, "searchable": true},
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true},
+        {"key": "sliding_door", "label": "Bočna klizna vrata", "type": "boolean", "required": false, "searchable": true},
+        {"key": "refrigerated", "label": "Hladnjača (frigo)", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "trucks",
+      "name": "Kamioni",
+      "parent_id": "commercial-vehicles",
+      "attributes": [
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true},
+        {"key": "axle_count", "label": "Broj osovina", "type": "number", "required": false, "searchable": false},
+        {"key": "brake_system", "label": "Kočnice", "type": "string", "required": false, "searchable": true, "values": ["Mehaničke", "Pneumatske (zračne)"]},
+        {"key": "sleeper_cab", "label": "Spavaća kabina", "type": "boolean", "required": false, "searchable": true},
+        {"key": "fifth_wheel", "label": "Peti kotač (vučno vozilo)", "type": "boolean", "required": false, "searchable": true},
+        {"key": "independent_heating", "label": "Neovisno grijanje / klima", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "buses",
+      "name": "Autobusi",
+      "parent_id": "commercial-vehicles",
+      "attributes": [
+        {"key": "seats_count", "label": "Broj sjedala", "type": "number", "required": false, "searchable": true},
+        {"key": "standing_places", "label": "Broj stajaćih mjesta", "type": "number", "required": false, "searchable": false},
+        {"key": "low_floor", "label": "Niskopodni", "type": "boolean", "required": false, "searchable": true},
+        {"key": "independent_heating", "label": "Neovisno grijanje / klima", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "trailers",
+      "name": "Prikolice",
+      "parent_id": "commercial-vehicles",
+      "attributes": [
+        {"key": "trailer_type", "label": "Tip prikolice", "type": "string", "required": true, "searchable": true, "values": ["Lagana (do 750 kg)", "Teretna", "Za kamion (poluprikolica)", "Strojska", "Kamper"]},
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true},
+        {"key": "braked", "label": "S kočnicama", "type": "boolean", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "boats",
       "name": "Nautika (Brodovi)",
-      "parent_id": "motors",
-      "attributes": []
+      "parent_id": "motor-vehicles",
+      "attributes": [
+        {"key": "boat_type", "label": "Vrsta plovila", "type": "string", "required": true, "searchable": true, "values": ["Motorni brod", "Jedrilica", "Katamaran", "RIB (gumenjak)", "Čamac", "Jet ski"]},
+        {"key": "hull_material", "label": "Materijal trupa", "type": "string", "required": false, "searchable": true, "values": ["Stakloplastika (GRP)", "Aluminij", "Čelik", "Drvo", "Guma (PVC)"]},
+        {"key": "length_m", "label": "Dužina (m)", "type": "number", "required": false, "searchable": true},
+        {"key": "boat_engine_type", "label": "Tip pogona", "type": "string", "required": false, "searchable": true, "values": ["Izvanbrodski (outboard)", "Ugrađeni (inboard)", "Bez motora (jedra)"]},
+        {"key": "berths_count", "label": "Broj ležajeva", "type": "number", "required": false, "searchable": true},
+        {"key": "cabins_count", "label": "Broj kabina", "type": "number", "required": false, "searchable": true},
+        {"key": "engine_hours", "label": "Sati rada motora", "type": "number", "required": false, "searchable": false},
+        {"key": "draft_m", "label": "Gaz (m)", "type": "number", "required": false, "searchable": false},
+        {"key": "has_toilet", "label": "WC na plovilu", "type": "boolean", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "auto-parts",
       "name": "Auto dijelovi i oprema",
       "parent_id": "motors",
+      "attributes": []
+    },
+    {
+      "id": "tires-rims",
+      "name": "Gume i felge",
+      "parent_id": "auto-parts",
+      "attributes": [
+        {"key": "tire_season", "label": "Sezona gume", "type": "string", "required": true, "searchable": true, "values": ["Ljetne", "Zimske", "Cjelogodišnje"]},
+        {"key": "tire_dimension", "label": "Dimenzija gume (npr. 205/55 R16)", "type": "string", "required": false, "searchable": false},
+        {"key": "rim_dimension", "label": "Dimenzija felge (inča)", "type": "string", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "car-parts",
+      "name": "Auto dijelovi",
+      "parent_id": "auto-parts",
+      "attributes": [
+        {"key": "car_part_group", "label": "Grupa dijelova", "type": "string", "required": true, "searchable": true, "values": ["Kočioni sustav", "Motor i pribor", "Mjenjač i spojka", "Ovjes i upravljanje", "Filtri i ulja", "Ispušni sustav", "Hlađenje i klima", "Elektrika i elektronika", "Rasvjeta", "Karoserija", "Interijer"]},
+        {"key": "oem_number", "label": "OEM kat. broj", "type": "string", "required": false, "searchable": false}
+      ]
+    },
+    {
+      "id": "moto-parts",
+      "name": "Moto dijelovi i oprema",
+      "parent_id": "auto-parts",
+      "attributes": []
+    },
+    {
+      "id": "car-audio-navigation",
+      "name": "Auto audio i navigacija",
+      "parent_id": "auto-parts",
+      "attributes": [
+        {"key": "audio_device_type", "label": "Tip uređaja", "type": "string", "required": true, "searchable": true, "values": ["Auto radio / multimedija", "Navigacija", "Zvučnici", "Pojačala", "Subwooferi", "Alarmni sustavi", "Kamere i senzori"]}
+      ]
+    },
+    {
+      "id": "tuning-styling",
+      "name": "Tuning i styling",
+      "parent_id": "auto-parts",
+      "attributes": []
+    },
+    {
+      "id": "car-care",
+      "name": "Njega vozila i kozmetika",
+      "parent_id": "auto-parts",
       "attributes": []
     },
     {
