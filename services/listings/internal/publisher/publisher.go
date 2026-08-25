@@ -18,6 +18,7 @@ type Publisher struct {
 	updated  *sharedkafka.Publisher
 	status   *sharedkafka.Publisher
 	reported *sharedkafka.Publisher
+	viewed   *sharedkafka.Publisher
 }
 
 // New creates one shared publisher per topic and registers the
@@ -28,6 +29,10 @@ func New(brokers []string, schemaRegistryURL string) (*Publisher, error) {
 		return nil, err
 	}
 	reportSchema, err := sharedavro.SchemaJSON("listing_report_event")
+	if err != nil {
+		return nil, err
+	}
+	viewedSchema, err := sharedavro.SchemaJSON("user_viewed_event")
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +52,11 @@ func New(brokers []string, schemaRegistryURL string) (*Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Publisher{created: created, updated: updated, status: status, reported: reported}, nil
+	viewed, err := sharedkafka.NewPublisher(brokers, "user.viewed", schemaRegistryURL, viewedSchema)
+	if err != nil {
+		return nil, err
+	}
+	return &Publisher{created: created, updated: updated, status: status, reported: reported, viewed: viewed}, nil
 }
 
 // NewWithWriter is the test-friendly constructor (schema IDs 1/2 are fine for
@@ -58,12 +67,13 @@ func NewWithWriter(w sharedkafka.MessageWriter) *Publisher {
 		updated:  sharedkafka.NewPublisherWithWriter(w, "listings.updated", 1, 2),
 		status:   sharedkafka.NewPublisherWithWriter(w, "listings.status_changed", 1, 2),
 		reported: sharedkafka.NewPublisherWithWriter(w, "listings.reported", 1, 2),
+		viewed:   sharedkafka.NewPublisherWithWriter(w, "user.viewed", 1, 2),
 	}
 }
 
 func (p *Publisher) Close() error {
 	var errs []error
-	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported} {
+	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported, p.viewed} {
 		if pub != nil {
 			if err := pub.Close(); err != nil {
 				errs = append(errs, err)
@@ -108,6 +118,36 @@ func (p *Publisher) PublishReported(ctx context.Context, evt model.ListingReport
 	return p.reported.Writer.WriteMessages(ctx, msg)
 }
 
+// PublishViewed emits a user.viewed event keyed by the user id.
+func (p *Publisher) PublishViewed(ctx context.Context, evt model.UserViewedEvent) error {
+	value, err := sharedavro.EncodeKafka(sharedavro.UserViewedEventSchema(), map[string]interface{}{
+		"user_id":     evt.UserID,
+		"listing_id":  evt.ListingID,
+		"category_id": evt.CategoryID,
+		"location_id": evt.LocationID,
+		"viewed_at":   evt.ViewedAt.Unix(),
+		"attrs":       normalizeAttrs(evt.Attributes),
+	}, p.viewed.ValueSchemaID)
+	if err != nil {
+		return fmt.Errorf("avro encode: %w", err)
+	}
+	msg := kafka.Message{
+		Topic: p.viewed.Topic,
+		Key:   sharedavro.EncodeStringKey(evt.UserID, p.viewed.KeySchemaID),
+		Value: value,
+	}
+	return p.viewed.Writer.WriteMessages(ctx, msg)
+}
+
+// normalizeAttrs converts a nil attribute map into an empty (non-nil) map so
+// the Avro encoder always emits {}.
+func normalizeAttrs(attrs map[string]string) map[string]string {
+	if attrs == nil {
+		return map[string]string{}
+	}
+	return attrs
+}
+
 // write encodes evt with the topic's value schema (Confluent wire format) and
 // writes a message carrying the topic, the Confluent-encoded string key, and
 // the value.
@@ -142,9 +182,13 @@ func toMap(evt model.ListingEvent) map[string]interface{} {
 	if imageURLs == nil {
 		imageURLs = []string{}
 	}
+	condition := evt.Condition
+	if condition == "" {
+		condition = "used"
+	}
 	return map[string]interface{}{
 		"type": evt.Type, "id": evt.ID, "seller_id": evt.SellerID, "title": evt.Title,
-		"description": evt.Description, "price_cents": evt.PriceCents, "category_id": evt.CategoryID,
+		"description": evt.Description, "price_cents": evt.PriceCents, "condition": condition, "category_id": evt.CategoryID,
 		"location_id": evt.LocationID, "lat": lat, "lon": lon,
 		"attributes": attrs, "image_urls": imageURLs, "status": evt.Status,
 		"created_at": evt.CreatedAt.Unix(), "updated_at": evt.UpdatedAt.Unix(),

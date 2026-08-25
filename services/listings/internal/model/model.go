@@ -9,6 +9,9 @@ const (
 
 	LocationTypeCity          = "city"
 	LocationTypeNeighbourhood = "neighbourhood"
+
+	ConditionNew  = "new"
+	ConditionUsed = "used"
 )
 
 // Report reasons accepted by POST /api/v1/listings/{id}/reports.
@@ -37,6 +40,7 @@ type Listing struct {
 	Title       string            `json:"title"`
 	Description string            `json:"description"`
 	PriceCents  int64             `json:"price_cents"`
+	Condition   string            `json:"condition"`
 	CategoryID  string            `json:"category_id"`
 	LocationID  string            `json:"location_id"`
 	Category    string            `json:"category_name"`
@@ -59,6 +63,7 @@ type ListingEvent struct {
 	Title       string            `json:"title"`
 	Description string            `json:"description"`
 	PriceCents  int64             `json:"price_cents"`
+	Condition   string            `json:"condition"`
 	CategoryID  string            `json:"category_id"`
 	LocationID  string            `json:"location_id"`
 	Lat         *float64          `json:"lat"`
@@ -88,12 +93,15 @@ const (
 
 // AttributeDef describes one attribute of a category (inherited from
 // ancestors unless overridden). Key is the JSON key in listing.attributes.
+// Values, when non-empty, restricts string attributes to an allowed set
+// (e.g. gearbox ∈ {Ručni, Automatski, Poluautomatski}).
 type AttributeDef struct {
 	Key        string        `json:"key"`
 	Label      string        `json:"label"`
 	Type       AttributeType `json:"type"`
 	Required   bool          `json:"required"`
 	Searchable bool          `json:"searchable"`
+	Values     []string      `json:"values,omitempty"`
 }
 
 // Location is a single row of the unified locations table: type is "city" or
@@ -106,6 +114,19 @@ type Location struct {
 	ParentID *string  `json:"parent_id"`
 	Lat      *float64 `json:"lat"`
 	Lon      *float64 `json:"lon"`
+}
+
+// UserViewedEvent is the user.viewed Kafka event payload (no DB write in
+// listings — history/profile lives in search-service). Attributes are the
+// listing's category attributes (make/model/property_type/...), used by the
+// recommendation profile for listing-level personalization.
+type UserViewedEvent struct {
+	UserID     string
+	ListingID  string
+	CategoryID string
+	LocationID string
+	ViewedAt   time.Time
+	Attributes map[string]string
 }
 
 // Report is one user's report on a listing (UNIQUE per listing+reporter).

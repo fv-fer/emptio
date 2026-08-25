@@ -98,41 +98,163 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 		t.Fatalf("upsert canonical: %v", err)
 	}
 
-	// cars: own mileage_km + fuel + year (vehicles may also carry attrs from
-	// other test runs, so assert containment not exact count).
-	defs, err := repo.GetCategoryAttributes(ctx, catID("cars"))
+	// apartments (Stanovi): rooms + floor + heating (with allowed values).
+	defs, err := repo.GetCategoryAttributes(ctx, catID("apartments"))
 	if err != nil {
-		t.Fatalf("cars attributes: %v", err)
+		t.Fatalf("apartments attributes: %v", err)
 	}
 	byKey := map[string]model.AttributeDef{}
 	for _, d := range defs {
 		byKey[d.Key] = d
 	}
-	for _, k := range []string{"mileage_km", "fuel", "year"} {
+	for _, k := range []string{"rooms", "floor", "heating", "has_elevator"} {
 		if _, ok := byKey[k]; !ok {
-			t.Fatalf("cars schema missing %s: %+v", k, defs)
+			t.Fatalf("apartments schema missing %s: %+v", k, defs)
 		}
 	}
-	if byKey["mileage_km"].Type != model.AttrTypeNumber || !byKey["mileage_km"].Required {
-		t.Fatalf("mileage_km def = %+v", byKey["mileage_km"])
+	if byKey["rooms"].Type != model.AttrTypeNumber || !byKey["rooms"].Required {
+		t.Fatalf("rooms def = %+v", byKey["rooms"])
+	}
+	wantHeating := []string{"Gradska toplana", "Etažno plinsko", "Struja", "Dizalica topline", "Drva/Peleti"}
+	if len(byKey["heating"].Values) != len(wantHeating) {
+		t.Fatalf("heating values = %v, want %v", byKey["heating"].Values, wantHeating)
+	}
+	for i := range wantHeating {
+		if byKey["heating"].Values[i] != wantHeating[i] {
+			t.Fatalf("heating values = %v, want %v", byKey["heating"].Values, wantHeating)
+		}
 	}
 
-	// flats: area_m2 + rooms + furnished.
-	flats, err := repo.GetCategoryAttributes(ctx, catID("flats"))
+	// houses: house_type is an enum.
+	houses, err := repo.GetCategoryAttributes(ctx, catID("houses"))
 	if err != nil {
-		t.Fatalf("flats attributes: %v", err)
+		t.Fatalf("houses attributes: %v", err)
 	}
-	flatByKey := map[string]model.AttributeDef{}
-	for _, d := range flats {
-		flatByKey[d.Key] = d
+	houseByKey := map[string]model.AttributeDef{}
+	for _, d := range houses {
+		houseByKey[d.Key] = d
 	}
-	for _, k := range []string{"area_m2", "rooms", "furnished"} {
-		if _, ok := flatByKey[k]; !ok {
-			t.Fatalf("flats schema missing %s: %+v", k, flats)
+	wantHouseType := []string{"Samostojeća", "Dvojna", "U nizu"}
+	if len(houseByKey["house_type"].Values) != len(wantHouseType) {
+		t.Fatalf("house_type values = %v, want %v", houseByKey["house_type"].Values, wantHouseType)
+	}
+
+	// cars: resolves its full inherited schema — own body_type plus the
+	// shared vehicle attrs (mileage_km, fuel, accident_free from
+	// motor-vehicles) and the motors-level attrs (brand) two levels up.
+	carsDefs, err := repo.GetCategoryAttributes(ctx, catID("cars"))
+	if err != nil {
+		t.Fatalf("cars attributes: %v", err)
+	}
+	carByKey := map[string]model.AttributeDef{}
+	for _, d := range carsDefs {
+		carByKey[d.Key] = d
+	}
+	for _, k := range []string{"brand", "year", "mileage_km", "fuel", "gearbox", "accident_free",
+		"body_type", "vehicle_state", "emission_class", "upholstery", "owner_count",
+		"parking_sensors", "towing_hitch",
+		"headlights", "roof_type", "cruise_control", "has_navigation", "isofix",
+		"seat_heating", "stability_control", "stand_heating",
+		"airbags_count", "blind_spot_monitor", "lane_assist", "electric_seats",
+		"tires_included", "has_warranty", "used_as_taxi", "accepts_exchange"} {
+		if _, ok := carByKey[k]; !ok {
+			t.Fatalf("cars schema missing inherited/own %s: %+v", k, carsDefs)
 		}
 	}
-	if furnished := flatByKey["furnished"]; furnished.Type != model.AttrTypeBoolean || furnished.Required {
-		t.Fatalf("furnished def = %+v", furnished)
+	if bt := carByKey["body_type"]; !bt.Required || bt.Type != model.AttrTypeString || len(bt.Values) == 0 {
+		t.Fatalf("body_type def = %+v", bt)
+	}
+	if ec := carByKey["emission_class"]; len(ec.Values) == 0 || !ec.Searchable {
+		t.Fatalf("emission_class def = %+v", ec)
+	}
+
+	// motorcycles: own moto_drive plus the shared vehicle attrs inherited
+	// through motor-vehicles.
+	motoDefs, err := repo.GetCategoryAttributes(ctx, catID("motorcycles"))
+	if err != nil {
+		t.Fatalf("motorcycles attributes: %v", err)
+	}
+	motoByKey := map[string]model.AttributeDef{}
+	for _, d := range motoDefs {
+		motoByKey[d.Key] = d
+	}
+	for _, k := range []string{"brand", "year", "engine_size_cm3", "power_hp",
+		"moto_type", "moto_drive", "seat_height_mm", "weight_kg",
+		"abs_type", "quickshifter", "traction_control", "luggage_included"} {
+		if _, ok := motoByKey[k]; !ok {
+			t.Fatalf("motorcycles schema missing %s: %+v", k, motoDefs)
+		}
+	}
+	if md := motoByKey["moto_drive"]; len(md.Values) != 3 || !md.Searchable {
+		t.Fatalf("moto_drive def = %+v", md)
+	}
+
+	// auto-parts must NOT inherit driving attrs from the vehicle branch:
+	// it hangs directly under motors, not motor-vehicles.
+	partDefs, err := repo.GetCategoryAttributes(ctx, catID("auto-parts"))
+	if err != nil {
+		t.Fatalf("auto-parts attributes: %v", err)
+	}
+	for _, d := range partDefs {
+		switch d.Key {
+		case "fuel", "gearbox", "mileage_km", "year", "headlights", "abs_type":
+			t.Fatalf("auto-parts should not inherit vehicle attr %s: %+v", d.Key, partDefs)
+		}
+	}
+
+	// trucks: own commercial specifics (brake_system, sleeper_cab) on top of
+	// the shared vehicle set inherited through motor-vehicles.
+	truckDefs, err := repo.GetCategoryAttributes(ctx, catID("trucks"))
+	if err != nil {
+		t.Fatalf("trucks attributes: %v", err)
+	}
+	truckByKey := map[string]model.AttributeDef{}
+	for _, d := range truckDefs {
+		truckByKey[d.Key] = d
+	}
+	for _, k := range []string{"year", "mileage_km", "payload_kg", "brake_system", "sleeper_cab", "fifth_wheel"} {
+		if _, ok := truckByKey[k]; !ok {
+			t.Fatalf("trucks schema missing %s: %+v", k, truckDefs)
+		}
+	}
+
+	// New reference-aligned categories (willhaben/Njuškalo/Kleinanzeigen):
+	// campers resolves its own + inherited attrs like any other leaf, and the
+	// attribute additions to existing categories are present.
+	for _, tc := range []struct {
+		id    string
+		attrs []string
+	}{
+		{"campers", []string{"camper_type", "berths_count"}},
+		{"apartments", []string{"furnished", "orientation", "is_new_build"}},
+		{"cars", []string{"has_carplay", "alloy_wheels", "emergency_brake_assist"}},
+	} {
+		defs, err := repo.GetCategoryAttributes(ctx, catID(tc.id))
+		if err != nil {
+			t.Fatalf("%s attributes: %v", tc.id, err)
+		}
+		byKey := map[string]model.AttributeDef{}
+		for _, d := range defs {
+			byKey[d.Key] = d
+		}
+		for _, k := range tc.attrs {
+			if _, ok := byKey[k]; !ok {
+				t.Fatalf("%s schema missing %s: %+v", tc.id, k, defs)
+			}
+		}
+	}
+	// motorcycles' moto_type covers the Njuškalo moped/quad branches.
+	contains := func(vals []string, want string) bool {
+		for _, v := range vals {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !contains(motoByKey["moto_type"].Values, "Moped do 45 km/h") ||
+		!contains(motoByKey["moto_type"].Values, "Quad / ATV") {
+		t.Fatalf("moto_type values = %v, want moped+quad", motoByKey["moto_type"].Values)
 	}
 
 	// Root categories carry no attributes of their own but exist.

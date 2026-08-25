@@ -68,6 +68,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
 	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
+	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 
 	// Public taxonomy endpoints (no auth).
 	mux.HandleFunc("GET /api/v1/categories", h.ListCategories)

@@ -147,7 +147,7 @@ func me(ctx context.Context, token string) string {
 }
 
 func createListing(ctx context.Context, token string) string {
-	body := `{"title":"E2E bike","description":"test","price_cents":50000,"category_id":"cars","location_id":"zagreb","attributes":{"mileage_km":"10000","fuel":"petrol"}}`
+	body := `{"title":"E2E bike","description":"test","price_cents":50000,"category_id":"cars","location_id":"zagreb","attributes":{"brand":"Test","mileage_km":"10000","fuel":"Benzin","body_type":"Karavan"}}`
 	var resp struct {
 		ID string `json:"id"`
 	}

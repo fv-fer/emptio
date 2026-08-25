@@ -50,6 +50,7 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			title TEXT NOT NULL,
 			description TEXT NOT NULL DEFAULT '',
 			price_cents BIGINT NOT NULL,
+			condition TEXT NOT NULL DEFAULT 'used',
 			category_id TEXT NOT NULL,
 			location_id TEXT NOT NULL,
 			attributes JSONB NOT NULL DEFAULT '{}',
@@ -58,6 +59,7 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			created_at TIMESTAMPTZ NOT NULL,
 			updated_at TIMESTAMPTZ NOT NULL
 		)`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS condition TEXT NOT NULL DEFAULT 'used'`,
 		`CREATE TABLE IF NOT EXISTS category_attributes (
 			category_id TEXT NOT NULL REFERENCES categories(id),
 			key TEXT NOT NULL,
@@ -67,6 +69,7 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			searchable BOOLEAN NOT NULL DEFAULT true,
 			PRIMARY KEY (category_id, key)
 		)`,
+		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS values TEXT[]`,
 		`CREATE TABLE IF NOT EXISTS reports (
 			id TEXT PRIMARY KEY,
 			listing_id TEXT NOT NULL REFERENCES listings(id),

@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "UserViewedEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "user_id", "type": "string"},
+    {"name": "listing_id", "type": "string"},
+    {"name": "category_id", "type": "string"},
+    {"name": "location_id", "type": "string"},
+    {"name": "viewed_at", "type": "long"},
+    {"name": "attrs", "type": {"type": "map", "values": "string"}, "default": {}}
+  ]
+}

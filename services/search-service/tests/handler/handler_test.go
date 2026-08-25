@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	sharedsearch "github.com/fv-fer/emptio/internal/pkg/search"
 	"github.com/fv-fer/emptio/services/search-service/internal/handler"
+	"github.com/fv-fer/emptio/services/search-service/internal/service"
 )
 
 // mockService implements handler.Service and records the parsed query/filter.
@@ -21,6 +23,22 @@ type mockService struct {
 	err       error
 	gotQuery  string
 	gotFilter sharedsearch.Filters
+	recPage   service.RecommendationPage
+	recViews  []string
+}
+
+func (m *mockService) Recommendations(_ context.Context, _ string, _ int, _ string) (service.RecommendationPage, error) {
+	if m.err != nil {
+		return service.RecommendationPage{}, m.err
+	}
+	return m.recPage, nil
+}
+
+func (m *mockService) Viewed(_ context.Context, _ string) ([]string, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.recViews, nil
 }
 
 func (m *mockService) Search(_ context.Context, query string, f sharedsearch.Filters) ([]map[string]any, int64, error) {
@@ -36,7 +54,20 @@ func (m *mockService) Search(_ context.Context, query string, f sharedsearch.Fil
 func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/search", h.Search)
+	mux.HandleFunc("GET /api/v1/recommendations", h.Recommendations)
+	mux.HandleFunc("GET /api/v1/me/viewed", h.Viewed)
 	return mux
+}
+
+// doUserRequest runs a request with user-1 in the context (the auth
+// middleware normally injects it).
+func doUserRequest(t *testing.T, h *handler.Handler, method, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, nil)
+	req = sharedauth.WithUserID(req, "user-1")
+	rec := httptest.NewRecorder()
+	newMux(h).ServeHTTP(rec, req)
+	return rec
 }
 
 func doSearch(t *testing.T, h *handler.Handler, method, path string) *httptest.ResponseRecorder {
@@ -65,7 +96,7 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) map[string]string
 func TestSearchParsesAllParams(t *testing.T) {
 	svc := &mockService{hits: []map[string]any{{"id": "lst-1"}}, total: 42}
 	rec := doSearch(t, handler.New(svc), http.MethodGet,
-		"/api/v1/search?q=road+bike&location_id=loc-vienna&category_id=cat-vehicles&price_min=100&price_max=1000&lat=48.2&lon=16.3&radius_km=10&page=2&per_page=25")
+		"/api/v1/search?q=road+bike&location_id=loc-vienna&category_id=cat-vehicles&condition=new&price_min=100&price_max=1000&lat=48.2&lon=16.3&radius_km=10&page=2&per_page=25")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -76,6 +107,9 @@ func TestSearchParsesAllParams(t *testing.T) {
 	f := svc.gotFilter
 	if f.LocationID != "loc-vienna" || f.CategoryID != "cat-vehicles" {
 		t.Fatalf("location_id/category_id = %q/%q", f.LocationID, f.CategoryID)
+	}
+	if f.Condition != "new" {
+		t.Fatalf("condition = %q, want new", f.Condition)
 	}
 	if f.PriceMin == nil || *f.PriceMin != 100 {
 		t.Fatalf("price_min = %v, want 100", f.PriceMin)
@@ -211,5 +245,60 @@ func TestMethodNotAllowed(t *testing.T) {
 	rec := doSearch(t, handler.New(&mockService{}), http.MethodPost, "/api/v1/search")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+}
+
+func TestRecommendationsReturnsPage(t *testing.T) {
+	svc := &mockService{recPage: service.RecommendationPage{
+		Items:      []map[string]any{{"id": "lst-1"}},
+		NextCursor: "c2VjcmV0",
+		Pool:       "personalized",
+	}}
+	rec := doUserRequest(t, handler.New(svc), http.MethodGet, "/api/v1/recommendations?limit=5")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out service.RecommendationPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Items) != 1 || out.Items[0]["id"] != "lst-1" {
+		t.Fatalf("items = %v", out.Items)
+	}
+	if out.NextCursor != "c2VjcmV0" || out.Pool != "personalized" {
+		t.Fatalf("page = %+v", out)
+	}
+}
+
+func TestRecommendationsInvalidLimit(t *testing.T) {
+	rec := doUserRequest(t, handler.New(&mockService{}), http.MethodGet, "/api/v1/recommendations?limit=0")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestRecommendationsUnauthorized(t *testing.T) {
+	rec := doSearch(t, handler.New(&mockService{}), http.MethodGet, "/api/v1/recommendations")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestViewedReturnsIds(t *testing.T) {
+	svc := &mockService{recViews: []string{"lst-2", "lst-1"}}
+	rec := doUserRequest(t, handler.New(svc), http.MethodGet, "/api/v1/me/viewed")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Views []string `json:"views"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Views) != 2 || out.Views[0] != "lst-2" {
+		t.Fatalf("views = %v", out.Views)
 	}
 }

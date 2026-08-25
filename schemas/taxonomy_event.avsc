@@ -19,7 +19,8 @@
             {"name": "label", "type": "string"},
             {"name": "type", "type": {"type": "enum", "name": "AttributeType", "symbols": ["number", "string", "boolean"]}},
             {"name": "required", "type": "boolean", "default": false},
-            {"name": "searchable", "type": "boolean", "default": true}
+            {"name": "searchable", "type": "boolean", "default": true},
+            {"name": "values", "type": ["null", {"type": "array", "items": "string"}], "default": null}
           ]
         }}, "default": []}
       ]

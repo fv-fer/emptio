@@ -11,7 +11,7 @@ func TestBuildFilterAllParts(t *testing.T) {
 	min, max := int64(100), int64(1000)
 	lat, lon := 45.55, 18.69
 	f := sharedsearch.Filters{
-		LocationID: "osijek", CategoryID: "electronics",
+		LocationID: "osijek", CategoryID: "electronics", Condition: "new",
 		PriceMin: &min, PriceMax: &max,
 		Lat: &lat, Lon: &lon, RadiusKm: 10,
 	}
@@ -19,6 +19,7 @@ func TestBuildFilterAllParts(t *testing.T) {
 	for _, want := range []string{
 		`location_id = "osijek"`,
 		`category_id = "electronics"`,
+		`condition = "new"`,
 		"price_cents >= 100",
 		"price_cents <= 1000",
 		"_geoRadius(45.550000, 18.690000, 10000)",
@@ -26,6 +27,14 @@ func TestBuildFilterAllParts(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("filter %q missing %q", got, want)
 		}
+	}
+}
+
+func TestBuildFilterConditionEmptyOmitted(t *testing.T) {
+	f := sharedsearch.Filters{CategoryID: "cars", Condition: ""}
+	got := sharedsearch.BuildFilter(f)
+	if strings.Contains(got, "condition") {
+		t.Fatalf("filter %q must not contain condition when empty", got)
 	}
 }
 

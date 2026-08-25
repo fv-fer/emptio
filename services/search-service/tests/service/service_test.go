@@ -10,7 +10,7 @@ import (
 )
 
 func TestNew(t *testing.T) {
-	svc := service.New(sharedsearch.New("http://localhost:7700", "test-key"), taxonomy.NewStore())
+	svc := service.New(sharedsearch.New("http://localhost:7700", "test-key"), taxonomy.NewStore(), nil, nil)
 	if svc == nil {
 		t.Fatal("expected non-nil service")
 	}
@@ -19,7 +19,7 @@ func TestNew(t *testing.T) {
 func TestSearchDelegatesToClient(t *testing.T) {
 	// The client is concrete; against an unreachable host Search must surface
 	// an error (rather than panic), which proves delegation happens.
-	svc := service.New(sharedsearch.New("http://127.0.0.1:1", "test-key"), taxonomy.NewStore())
+	svc := service.New(sharedsearch.New("http://127.0.0.1:1", "test-key"), taxonomy.NewStore(), nil, nil)
 	_, _, err := svc.Search(context.Background(), "bike", sharedsearch.Filters{})
 	if err == nil {
 		t.Fatal("expected error from unreachable meilisearch host")
