@@ -44,7 +44,6 @@
         {"key": "owner_count", "label": "Broj vlasnika", "type": "number", "required": false, "searchable": true},
         {"key": "service_book", "label": "Servisna knjižica", "type": "boolean", "required": false, "searchable": true},
         {"key": "first_owner", "label": "Prvi vlasnik", "type": "boolean", "required": false, "searchable": true},
-        {"key": "ready_to_drive", "label": "Spreman za vožnju", "type": "boolean", "required": false, "searchable": true},
         {"key": "parking_sensors", "label": "Parkirni senzori", "type": "string", "required": false, "searchable": true, "values": ["Bez", "Stražnji", "Prednji", "Prednji i stražnji", "Kamera", "Kamera + senzori", "Samoparkirajući"]},
         {"key": "towing_hitch", "label": "Kuka za vuču", "type": "boolean", "required": false, "searchable": true},
         {"key": "headlights", "label": "Svjetla", "type": "string", "required": false, "searchable": true, "values": ["Halogenska", "Xenon", "LED", "Matrix LED", "Laserska"]},
@@ -71,7 +70,13 @@
         {"key": "tires_included", "label": "Uključeni komplet guma", "type": "string", "required": false, "searchable": true, "values": ["Ljetne", "Zimske", "Cjelogodišnje", "Oba seta"]},
         {"key": "has_warranty", "label": "Jamstvo / garancija", "type": "boolean", "required": false, "searchable": true},
         {"key": "used_as_taxi", "label": "Korišten kao taksi / rent-a-car", "type": "boolean", "required": false, "searchable": false},
-        {"key": "accepts_exchange", "label": "Zamjena za drugo vozilo", "type": "boolean", "required": false, "searchable": false}
+        {"key": "accepts_exchange", "label": "Zamjena za drugo vozilo", "type": "boolean", "required": false, "searchable": false},
+        {"key": "has_carplay", "label": "Android Auto / Apple CarPlay", "type": "boolean", "required": false, "searchable": true},
+        {"key": "emergency_brake_assist", "label": "Asistent za kočenje u nuždi", "type": "boolean", "required": false, "searchable": true},
+        {"key": "fatigue_warning", "label": "Upozorenje na umor vozača", "type": "boolean", "required": false, "searchable": true},
+        {"key": "electric_windows", "label": "Električni prozori", "type": "boolean", "required": false, "searchable": true},
+        {"key": "alloy_wheels", "label": "Alu felge", "type": "boolean", "required": false, "searchable": true},
+        {"key": "fog_lights", "label": "Maglenke", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
@@ -79,7 +84,7 @@
       "name": "Motocikli",
       "parent_id": "motor-vehicles",
       "attributes": [
-        {"key": "moto_type", "label": "Tip motocikla", "type": "string", "required": true, "searchable": true, "values": ["Skuter", "Naked bike", "Chopper/Cruiser", "Sport", "Turistički (Tourer)", "Enduro", "Motocross", "Supermoto", "Custom", "Trike", "Lagani motocikl (do 125 cm³)"]},
+        {"key": "moto_type", "label": "Tip motocikla", "type": "string", "required": true, "searchable": true, "values": ["Skuter", "Naked bike", "Chopper/Cruiser", "Sport", "Turistički (Tourer)", "Enduro", "Motocross", "Supermoto", "Custom", "Trike", "Lagani motocikl (do 125 cm³)", "Moped do 45 km/h", "Quad / ATV"]},
         {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
         {"key": "moto_drive", "label": "Prijenos snage", "type": "string", "required": false, "searchable": true, "values": ["Lanac", "Kardan", "Zupčasti remen"]},
         {"key": "starter_type", "label": "Startanje", "type": "string", "required": false, "searchable": false, "values": ["Elektro starte", "Kick starte", "Oboje"]},
@@ -178,7 +183,8 @@
       "attributes": [
         {"key": "tire_season", "label": "Sezona gume", "type": "string", "required": true, "searchable": true, "values": ["Ljetne", "Zimske", "Cjelogodišnje"]},
         {"key": "tire_dimension", "label": "Dimenzija gume (npr. 205/55 R16)", "type": "string", "required": false, "searchable": false},
-        {"key": "rim_dimension", "label": "Dimenzija felge (inča)", "type": "string", "required": false, "searchable": false}
+        {"key": "rim_dimension", "label": "Dimenzija felge (inča)", "type": "string", "required": false, "searchable": false},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
     },
     {
@@ -255,7 +261,16 @@
         {"key": "heating", "label": "Grijanje", "type": "string", "required": false, "searchable": true, "values": ["Gradska toplana", "Etažno plinsko", "Struja", "Dizalica topline", "Drva/Peleti"]},
         {"key": "has_elevator", "label": "Lift", "type": "boolean", "required": false, "searchable": true},
         {"key": "has_balcony", "label": "Balkon/Terasa", "type": "boolean", "required": false, "searchable": true},
-        {"key": "parking_included", "label": "Parking mjesto", "type": "boolean", "required": false, "searchable": true}
+        {"key": "parking_included", "label": "Parking mjesto", "type": "boolean", "required": false, "searchable": true},
+        {"key": "furnished", "label": "Namješteno", "type": "boolean", "required": false, "searchable": true},
+        {"key": "bathrooms_count", "label": "Broj kupaonica", "type": "number", "required": false, "searchable": true},
+        {"key": "year_built", "label": "Godina izgradnje", "type": "number", "required": false, "searchable": true},
+        {"key": "is_new_build", "label": "Novogradnja", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_air_con", "label": "Klima uređaj", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_internet", "label": "Internet", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_alarm", "label": "Alarm / videonadzor", "type": "boolean", "required": false, "searchable": true},
+        {"key": "pets_allowed", "label": "Ljubimci dozvoljeni", "type": "boolean", "required": false, "searchable": true},
+        {"key": "orientation", "label": "Orijentacija", "type": "string", "required": false, "searchable": true, "values": ["Sjever", "Sjeveroistok", "Istok", "Jugoistok", "Jug", "Jugozapad", "Zapad", "Sjeverozapad"]}
       ]
     },
     {
@@ -267,7 +282,17 @@
         {"key": "yard_area_m2", "label": "Površina okućnice (m²)", "type": "number", "required": false, "searchable": true},
         {"key": "house_type", "label": "Tip kuće", "type": "string", "required": true, "searchable": true, "values": ["Samostojeća", "Dvojna", "U nizu"]},
         {"key": "floors_total", "label": "Broj etaža", "type": "number", "required": false, "searchable": false},
-        {"key": "year_built", "label": "Godina izgradnje", "type": "number", "required": false, "searchable": true}
+        {"key": "year_built", "label": "Godina izgradnje", "type": "number", "required": false, "searchable": true},
+        {"key": "heating", "label": "Grijanje", "type": "string", "required": false, "searchable": true, "values": ["Gradska toplana", "Etažno plinsko", "Struja", "Dizalica topline", "Drva/Peleti"]},
+        {"key": "bathrooms_count", "label": "Broj kupaonica", "type": "number", "required": false, "searchable": true},
+        {"key": "is_new_build", "label": "Novogradnja", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_pool", "label": "Bazen", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_air_con", "label": "Klima uređaj", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_internet", "label": "Internet", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_alarm", "label": "Alarm / videonadzor", "type": "boolean", "required": false, "searchable": true},
+        {"key": "garage", "label": "Garaža", "type": "boolean", "required": false, "searchable": true},
+        {"key": "orientation", "label": "Orijentacija", "type": "string", "required": false, "searchable": true, "values": ["Sjever", "Sjeveroistok", "Istok", "Jugoistok", "Jug", "Jugozapad", "Zapad", "Sjeverozapad"]},
+        {"key": "pets_allowed", "label": "Ljubimci dozvoljeni", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
@@ -285,7 +310,9 @@
         {"key": "has_bbq", "label": "Roštilj", "type": "boolean", "required": false, "searchable": true},
         {"key": "sea_view", "label": "Pogled na more", "type": "boolean", "required": false, "searchable": true},
         {"key": "pets_allowed", "label": "Ljubimci dozvoljeni", "type": "boolean", "required": false, "searchable": true},
-        {"key": "stars", "label": "Kategorizacija (Zvjezdice)", "type": "number", "required": false, "searchable": true}
+        {"key": "stars", "label": "Kategorizacija (Zvjezdice)", "type": "number", "required": false, "searchable": true},
+        {"key": "has_kitchen", "label": "Kuhinja", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_parking", "label": "Parking", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
@@ -302,7 +329,9 @@
           "values": ["Ured", "Skladište", "Ugostiteljski objekt", "Trgovina", "Radionica"]
         },
         {"key": "access_road", "label": "Pristup kamionima", "type": "boolean", "required": false, "searchable": true},
-        {"key": "sanitary_nodes", "label": "Sanitarni čvor", "type": "boolean", "required": false, "searchable": false}
+        {"key": "sanitary_nodes", "label": "Sanitarni čvor", "type": "boolean", "required": false, "searchable": false},
+        {"key": "heating", "label": "Grijanje", "type": "string", "required": false, "searchable": true, "values": ["Gradska toplana", "Etažno plinsko", "Struja", "Dizalica topline", "Drva/Peleti"]},
+        {"key": "ceiling_height_m", "label": "Visina stropa (m)", "type": "number", "required": false, "searchable": true}
       ]
     },
     {
@@ -319,7 +348,8 @@
           "values": ["Građevinsko", "Poljoprivredno", "Industrijsko"]
         },
         {"key": "building_permit", "label": "Građevinska dozvola", "type": "boolean", "required": false, "searchable": true},
-        {"key": "has_utilities", "label": "Struja/Voda do terena", "type": "boolean", "required": false, "searchable": true}
+        {"key": "has_utilities", "label": "Struja/Voda do terena", "type": "boolean", "required": false, "searchable": true},
+        {"key": "road_access", "label": "Pristup cestom", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
@@ -586,7 +616,8 @@
       "attributes": [
         {"key": "screen_size_inch", "label": "Dijagonala ekrana (inča)", "type": "number", "required": true, "searchable": true},
         {"key": "resolution", "label": "Rezolucija", "type": "string", "required": false, "searchable": true, "values": ["4K (UHD)", "Full HD", "8K", "HD Ready"]},
-        {"key": "display_tech", "label": "Tehnologija ekrana", "type": "string", "required": false, "searchable": true, "values": ["OLED", "QLED", "LED", "LCD"]}
+        {"key": "display_tech", "label": "Tehnologija ekrana", "type": "string", "required": false, "searchable": true, "values": ["OLED", "QLED", "LED", "LCD"]},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
     },
     {
@@ -602,7 +633,8 @@
           "searchable": true,
           "values": ["Slušalice", "Zvučnici", "Soundbar", "Pojačala", "Gramofoni"]
         },
-        {"key": "wireless", "label": "Bežično (Bluetooth)", "type": "boolean", "required": false, "searchable": true}
+        {"key": "wireless", "label": "Bežično (Bluetooth)", "type": "boolean", "required": false, "searchable": true},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
     },
     {
@@ -619,7 +651,8 @@
           "values": ["DSLR", "Mirrorless", "Kompaktni", "Akcijska kamera (GoPro)"]
         },
         {"key": "megapixels", "label": "Megapikseli", "type": "number", "required": false, "searchable": false},
-        {"key": "includes_lens", "label": "Uključuje objektiv", "type": "boolean", "required": false, "searchable": true}
+        {"key": "includes_lens", "label": "Uključuje objektiv", "type": "boolean", "required": false, "searchable": true},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
     },
     {
@@ -720,7 +753,8 @@
       "name": "Alati i DIY oprema",
       "parent_id": "house-garden-tools",
       "attributes": [
-        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]}
+        {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Rabljeno"]},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
     },
     {
@@ -922,7 +956,9 @@
       "id": "plants-seeds",
       "name": "Biljke i sjeme",
       "parent_id": "garden-outdoor",
-      "attributes": []
+      "attributes": [
+        {"key": "plant_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Cvjetnice", "Sadnice i presadnice", "Sjeme", "Lukovice", "Sobne biljke", "Voćke, grmlje i vinova loza"]}
+      ]
     },
     {
       "id": "pools",
@@ -950,7 +986,9 @@
       "id": "irrigation",
       "name": "Pumpe i natapanje",
       "parent_id": "garden-outdoor",
-      "attributes": []
+      "attributes": [
+        {"key": "irrigation_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Pumpe", "Crijeva i spojnice", "Prskalice", "Kap po kap", "Automatski sustavi"]}
+      ]
     },
     {
       "id": "outdoor-lighting",
@@ -1011,7 +1049,9 @@
       "id": "dishwashers",
       "name": "Perilice posuđa",
       "parent_id": "home-appliances",
-      "attributes": []
+      "attributes": [
+        {"key": "place_settings", "label": "Broj kompleta posuđa", "type": "number", "required": false, "searchable": true}
+      ]
     },
     {
       "id": "small-appliances",
@@ -1033,7 +1073,9 @@
       "id": "coffee-machines",
       "name": "Aparati za kavu",
       "parent_id": "home-appliances",
-      "attributes": []
+      "attributes": [
+        {"key": "coffee_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Espresso aparat", "Kapsulni aparat", "Mlinski (zrna)", "Drip / filter aparat", "Ručni (moka, french press)"]}
+      ]
     },
     {
       "id": "sewing-machines",
@@ -1442,7 +1484,7 @@
     {
       "id": "kids-baby",
       "name": "Dječja oprema i igračke",
-      "attributes": []
+    "attributes": [      ]
     },
     {
       "id": "baby-strollers",
@@ -1553,7 +1595,9 @@
       "attributes": [
         {"key": "bike_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Gradski", "Brdski (MTB)", "Cestovni", "E-bicikl", "Dječji", "BMX", "Električni"]},
         {"key": "frame_size", "label": "Veličina okvira", "type": "string", "required": false, "searchable": true, "values": ["XS (13-15\")", "S (15-17\")", "M (17-19\")", "L (19-21\")", "XL (21-23\")"]},
-        {"key": "wheel_size_inch", "label": "Veličina kotača (inča)", "type": "number", "required": false, "searchable": true}
+        {"key": "wheel_size_inch", "label": "Veličina kotača (inča)", "type": "number", "required": false, "searchable": true},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true},
+        {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true}
       ]
     },
     {
@@ -1569,7 +1613,8 @@
       "name": "Glazbeni instrumenti",
       "parent_id": "sports-hobby",
       "attributes": [
-        {"key": "instrument_type", "label": "Vrsta instrumenta", "type": "string", "required": true, "searchable": true, "values": ["Gitara", "Klavijature", "Bubnjevi", "Violina", "Puhački instrumenti", "Bas gitara", "Amplifikatori"]}
+        {"key": "instrument_type", "label": "Vrsta instrumenta", "type": "string", "required": true, "searchable": true, "values": ["Gitara", "Klavijature", "Bubnjevi", "Violina", "Puhački instrumenti", "Bas gitara", "Amplifikatori"]},
+        {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
     },
     {
@@ -1864,7 +1909,9 @@
       "parent_id": "agriculture",
       "attributes": [
         {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": true, "searchable": true},
-        {"key": "drive_type", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["4x2", "4x4", "Gusjeničar"]}
+        {"key": "drive_type", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["4x2", "4x4", "Gusjeničar"]},
+        {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true},
+        {"key": "working_hours", "label": "Sati rada", "type": "number", "required": false, "searchable": true}
       ]
     },
     {
@@ -1888,7 +1935,9 @@
       "name": "Profesionalni strojevi",
       "parent_id": "business-industrial",
       "attributes": [
-        {"key": "machine_type", "label": "Tip stroja", "type": "string", "required": true, "searchable": true, "values": ["Bager", "Utovarivač", "Viličar", "Kombi", "Kamion", "Cisterna", "Generatori"]}
+        {"key": "machine_type", "label": "Tip stroja", "type": "string", "required": true, "searchable": true, "values": ["Bager", "Utovarivač", "Viličar", "Kombi", "Kamion", "Cisterna", "Generatori"]},
+        {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true},
+        {"key": "working_hours", "label": "Sati rada", "type": "number", "required": false, "searchable": true}
       ]
     },
     {
@@ -1976,7 +2025,10 @@
       "attributes": [
         {"key": "breed", "label": "Pasmina", "type": "string", "required": true, "searchable": true},
         {"key": "pedigree", "label": "S rodovnikom (pedigree)", "type": "boolean", "required": false, "searchable": true},
-        {"key": "vaccinated", "label": "Cijepljen", "type": "boolean", "required": false, "searchable": true}
+        {"key": "vaccinated", "label": "Cijepljen", "type": "boolean", "required": false, "searchable": true},
+        {"key": "age_years", "label": "Dob (godine)", "type": "number", "required": false, "searchable": true},
+        {"key": "sex", "label": "Spol", "type": "string", "required": false, "searchable": true, "values": ["Mužjak", "Ženka"]},
+        {"key": "chipped", "label": "Čipiran", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
@@ -1985,7 +2037,9 @@
       "parent_id": "pets",
       "attributes": [
         {"key": "breed", "label": "Pasmina", "type": "string", "required": false, "searchable": true},
-        {"key": "pedigree", "label": "S rodovnikom (pedigree)", "type": "boolean", "required": false, "searchable": true}
+        {"key": "pedigree", "label": "S rodovnikom (pedigree)", "type": "boolean", "required": false, "searchable": true},
+        {"key": "age_years", "label": "Dob (godine)", "type": "number", "required": false, "searchable": true},
+        {"key": "sex", "label": "Spol", "type": "string", "required": false, "searchable": true, "values": ["Mužjak", "Ženka"]}
       ]
     },
     {
@@ -2016,6 +2070,47 @@
       "id": "donations",
       "name": "Poklanjam (Donacije)",
       "attributes": []
+    },
+    {
+      "id": "campers",
+      "name": "Kamp kućice i prikolice",
+      "parent_id": "motor-vehicles",
+      "attributes": [
+        {"key": "camper_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Kamp kućica (motorhome)", "Kamp prikolica (caravan)", "Kombi kamp vozilo"]},
+        {"key": "length_m", "label": "Dužina (m)", "type": "number", "required": false, "searchable": true},
+        {"key": "berths_count", "label": "Broj ležajeva", "type": "number", "required": false, "searchable": true},
+        {"key": "has_bathroom", "label": "Kupaonica i WC", "type": "boolean", "required": false, "searchable": true},
+        {"key": "has_heating", "label": "Grijanje", "type": "boolean", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "wearables",
+      "name": "Pametni satovi i nosiva elektronika",
+      "parent_id": "electronics",
+      "attributes": [
+        {"key": "wearable_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Pametni sat", "Fitness narukvica", "Pametne naočale", "Ostalo"]},
+        {"key": "model", "label": "Model", "type": "string", "required": false, "searchable": true},
+        {"key": "connectivity", "label": "Povezivanje", "type": "string", "required": false, "searchable": true, "values": ["Bluetooth", "Wi-Fi", "GPS", "LTE / eSIM"]}
+      ]
+    },
+    {
+      "id": "phone-accessories",
+      "name": "Dodaci za mobitele",
+      "parent_id": "phones",
+      "attributes": [
+        {"key": "accessory_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Maskice i zaštitna stakla", "Punjači i kablovi", "Power bank baterije", "Slušalice", "Držači i postolja", "Ostalo"]},
+        {"key": "compatible_brand", "label": "Kompatibilno s markom", "type": "string", "required": false, "searchable": true}
+      ]
+    },
+    {
+      "id": "drones",
+      "name": "Dronovi",
+      "parent_id": "photography",
+      "attributes": [
+        {"key": "drone_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Hobi dron", "Dron s kamerom", "FPV dron", "Mini / kompaktni dron", "Dijelovi i oprema"]},
+        {"key": "flight_time_min", "label": "Vrijeme leta (min)", "type": "number", "required": false, "searchable": false},
+        {"key": "camera_included", "label": "Uključena kamera", "type": "boolean", "required": false, "searchable": true}
+      ]
     }
   ]
 }
