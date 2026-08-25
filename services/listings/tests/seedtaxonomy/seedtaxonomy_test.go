@@ -218,6 +218,50 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 		}
 	}
 
+	// New reference-aligned categories (willhaben/Njuškalo/Kleinanzeigen):
+	// rooms/campers/books/horses/food-drinks resolve their own + inherited
+	// attrs like any other leaf, and the attribute additions to existing
+	// categories are present.
+	for _, tc := range []struct {
+		id    string
+		attrs []string
+	}{
+		{"rooms", []string{"furnished", "shared_room"}},
+		{"campers", []string{"camper_type", "berths_count"}},
+		{"books", []string{"book_type", "condition"}}, // condition inherited from media
+		{"horses", []string{"breed", "sex", "pedigree"}},
+		{"food-drinks", []string{"food_type", "origin"}},
+		{"apartments", []string{"furnished", "orientation", "is_new_build"}},
+		{"cars", []string{"has_carplay", "alloy_wheels", "emergency_brake_assist"}},
+	} {
+		defs, err := repo.GetCategoryAttributes(ctx, catID(tc.id))
+		if err != nil {
+			t.Fatalf("%s attributes: %v", tc.id, err)
+		}
+		byKey := map[string]model.AttributeDef{}
+		for _, d := range defs {
+			byKey[d.Key] = d
+		}
+		for _, k := range tc.attrs {
+			if _, ok := byKey[k]; !ok {
+				t.Fatalf("%s schema missing %s: %+v", tc.id, k, defs)
+			}
+		}
+	}
+	// motorcycles' moto_type covers the Njuškalo moped/quad branches.
+	contains := func(vals []string, want string) bool {
+		for _, v := range vals {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !contains(motoByKey["moto_type"].Values, "Moped do 45 km/h") ||
+		!contains(motoByKey["moto_type"].Values, "Quad / ATV") {
+		t.Fatalf("moto_type values = %v, want moped+quad", motoByKey["moto_type"].Values)
+	}
+
 	// Root categories carry no attributes of their own but exist.
 	exists, err := repo.CategoryExists(ctx, catID("realestate"))
 	if err != nil {
