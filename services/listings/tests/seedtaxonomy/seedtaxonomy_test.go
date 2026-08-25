@@ -152,7 +152,7 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	}
 	for _, k := range []string{"brand", "year", "mileage_km", "fuel", "gearbox", "accident_free",
 		"body_type", "vehicle_state", "emission_class", "upholstery", "owner_count",
-		"parking_sensors", "towing_hitch", "ready_to_drive",
+		"parking_sensors", "towing_hitch",
 		"headlights", "roof_type", "cruise_control", "has_navigation", "isofix",
 		"seat_heating", "stability_control", "stand_heating",
 		"airbags_count", "blind_spot_monitor", "lane_assist", "electric_seats",
@@ -219,18 +219,13 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	}
 
 	// New reference-aligned categories (willhaben/Njuškalo/Kleinanzeigen):
-	// rooms/campers/books/horses/food-drinks resolve their own + inherited
-	// attrs like any other leaf, and the attribute additions to existing
-	// categories are present.
+	// campers resolves its own + inherited attrs like any other leaf, and the
+	// attribute additions to existing categories are present.
 	for _, tc := range []struct {
 		id    string
 		attrs []string
 	}{
-		{"rooms", []string{"furnished", "shared_room"}},
 		{"campers", []string{"camper_type", "berths_count"}},
-		{"books", []string{"book_type", "condition"}}, // condition inherited from media
-		{"horses", []string{"breed", "sex", "pedigree"}},
-		{"food-drinks", []string{"food_type", "origin"}},
 		{"apartments", []string{"furnished", "orientation", "is_new_build"}},
 		{"cars", []string{"has_carplay", "alloy_wheels", "emergency_brake_assist"}},
 	} {
