@@ -38,6 +38,7 @@ type Publisher interface {
 	PublishUpdated(ctx context.Context, evt model.ListingEvent) error
 	PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error
 	PublishReported(ctx context.Context, evt model.ListingReportEvent) error
+	PublishViewed(ctx context.Context, evt model.UserViewedEvent) error
 }
 
 type Service struct {
@@ -50,8 +51,14 @@ func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
 	return &Service{repo: repo, pub: pub, logger: logger}
 }
 
-func (s *Service) Create(ctx context.Context, sellerID, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
+		return nil, err
+	}
+	if condition == "" {
+		condition = model.ConditionUsed
+	}
+	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
@@ -76,6 +83,7 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description strin
 		Title:       title,
 		Description: description,
 		PriceCents:  priceCents,
+		Condition:   condition,
 		CategoryID:  categoryID,
 		LocationID:  locationID,
 		Attributes:  attributes,
@@ -114,7 +122,7 @@ func (s *Service) List(ctx context.Context, locationID, categoryID string) ([]mo
 	return s.repo.List(ctx, locationID, categoryID)
 }
 
-func (s *Service) Update(ctx context.Context, userID, id, title, description string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -126,6 +134,9 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description str
 		return nil, sharederrors.ErrNotFound
 	}
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
+		return nil, err
+	}
+	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
@@ -144,7 +155,7 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description str
 		imageURLs = []string{}
 	}
 	l.Title, l.Description = title, description
-	l.PriceCents, l.CategoryID, l.LocationID = priceCents, categoryID, locationID
+	l.PriceCents, l.Condition, l.CategoryID, l.LocationID = priceCents, condition, categoryID, locationID
 	l.Attributes = attributes
 	l.ImageURLs = imageURLs
 	l.UpdatedAt = time.Now().UTC()
@@ -236,6 +247,29 @@ func (s *Service) Report(ctx context.Context, userID, listingID, reason string) 
 	return rep, nil
 }
 
+// View records that a user viewed a listing by publishing a user.viewed event
+// (logged-not-fatal). No DB write here — the profile lives in search-service.
+func (s *Service) View(ctx context.Context, userID, listingID string) error {
+	l, err := s.repo.GetByID(ctx, listingID)
+	if err != nil {
+		return err
+	}
+	if l == nil {
+		return sharederrors.ErrNotFound
+	}
+	if err := s.pub.PublishViewed(ctx, model.UserViewedEvent{
+		UserID:     userID,
+		ListingID:  listingID,
+		CategoryID: l.CategoryID,
+		LocationID: l.LocationID,
+		ViewedAt:   time.Now().UTC(),
+		Attributes: l.Attributes,
+	}); err != nil {
+		s.logger.Error("publish user viewed", "listing_id", listingID, "user_id", userID, "error", err)
+	}
+	return nil
+}
+
 func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) {
 	return s.repo.ListCategories(ctx)
 }
@@ -323,7 +357,7 @@ func (s *Service) validateCategory(ctx context.Context, categoryID string, attri
 	}
 
 	for k, v := range attributes {
-		if err := validateAttrValue(byKey[k].Type, v); err != nil {
+		if err := validateAttrValue(byKey[k].Type, v, byKey[k].Values); err != nil {
 			return sharederrors.ErrInvalidInput(fmt.Sprintf("attribute %q: %v", k, err))
 		}
 	}
@@ -331,7 +365,9 @@ func (s *Service) validateCategory(ctx context.Context, categoryID string, attri
 }
 
 // validateAttrValue checks a string value against the declared attribute type.
-func validateAttrValue(t model.AttributeType, v string) error {
+// When values is non-empty the value must be one of the allowed set (e.g.
+// gearbox ∈ {Ručni, Automatski, Poluautomatski}).
+func validateAttrValue(t model.AttributeType, v string, values []string) error {
 	switch t {
 	case model.AttrTypeNumber:
 		if _, err := strconv.ParseFloat(v, 64); err != nil {
@@ -342,6 +378,14 @@ func validateAttrValue(t model.AttributeType, v string) error {
 			return fmt.Errorf("must be true or false")
 		}
 	case model.AttrTypeString:
+		if len(values) > 0 {
+			for _, allowed := range values {
+				if v == allowed {
+					return nil
+				}
+			}
+			return fmt.Errorf("must be one of: %s", strings.Join(values, ", "))
+		}
 		// any non-empty string is fine
 	default:
 		return fmt.Errorf("unknown attribute type %q", t)
@@ -415,6 +459,14 @@ func validate(title string, priceCents int64, categoryID, locationID string) err
 	return nil
 }
 
+// validateCondition rejects anything outside {new, used}.
+func validateCondition(condition string) error {
+	if condition != model.ConditionNew && condition != model.ConditionUsed {
+		return sharederrors.ErrInvalidInput("condition must be new or used")
+	}
+	return nil
+}
+
 // validateImageURLs rejects entries that are not absolute http(s) URLs.
 func validateImageURLs(imageURLs []string) error {
 	for _, u := range imageURLs {
@@ -427,9 +479,13 @@ func validateImageURLs(imageURLs []string) error {
 }
 
 func toEvent(typ string, l model.Listing) model.ListingEvent {
+	condition := l.Condition
+	if condition == "" {
+		condition = model.ConditionUsed
+	}
 	return model.ListingEvent{
 		Type: typ, ID: l.ID, SellerID: l.SellerID, Title: l.Title, Description: l.Description,
-		PriceCents: l.PriceCents, CategoryID: l.CategoryID, LocationID: l.LocationID,
+		PriceCents: l.PriceCents, Condition: condition, CategoryID: l.CategoryID, LocationID: l.LocationID,
 		Lat: l.Lat, Lon: l.Lon, Attributes: l.Attributes, ImageURLs: l.ImageURLs, Status: l.Status,
 		CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt,
 	}

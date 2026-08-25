@@ -111,7 +111,7 @@ func newConsumerWithStore(mr *mockReader, ms *mockSearch, mw *mockWriter, store 
 func listingEvent(evtType, status string) map[string]interface{} {
 	return map[string]interface{}{
 		"type": evtType, "id": "lst-1", "seller_id": "user-1", "title": "Road bike",
-		"description": "Lightweight", "price_cents": int64(150000), "category_id": "cat-vehicles",
+		"description": "Lightweight", "price_cents": int64(150000), "condition": "used", "category_id": "cat-vehicles",
 		"location_id": "loc-vienna", "lat": nil, "lon": nil,
 		"attributes": "{}", "status": status, "created_at": int64(1700000000),
 		"updated_at": int64(1700000000),
@@ -176,6 +176,9 @@ func TestRunCreatedUpsertsDocument(t *testing.T) {
 	}
 	if doc["status"] != "active" || doc["created_at"] != int64(1700000000) {
 		t.Fatalf("unexpected doc: %v", doc)
+	}
+	if doc["condition"] != "used" {
+		t.Fatalf("condition = %v, want used", doc["condition"])
 	}
 	// lat/lon were nil in the event: no plain lat/lon fields and no _geo
 	// object (Meilisearch geo filters match on _geo only).
@@ -301,7 +304,7 @@ func TestEnsureIndexConfiguresAttributes(t *testing.T) {
 	if ms.ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ms.ensureCalls)
 	}
-	wantFilterable := []string{"location_id", "category_id", "price_cents", "status", "_geo"}
+	wantFilterable := []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
 	if len(ms.filterable) != len(wantFilterable) {
 		t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
 	}
@@ -364,6 +367,29 @@ func wrappedTaxonomy(t *testing.T, data map[string]interface{}) kafka.Message {
 		t.Fatalf("encode taxonomy event: %v", err)
 	}
 	return kafka.Message{Topic: consumer.TaxonomyTopic, Value: value}
+}
+
+func TestWarmTaxonomyPopulatesStore(t *testing.T) {
+	store := taxonomy.NewStore()
+	m := wrappedTaxonomy(t, taxonomyEvent([]map[string]interface{}{
+		catDef("vehicles", "Vehicles", nil, nil),
+		catDef("cars", "Cars", ptr("vehicles"), []map[string]interface{}{
+			attrDef("mileage_km", "Mileage (km)", "number", true, true),
+		}),
+	}))
+	m.Offset = 0
+	m.HighWaterMark = 1
+	mr := &mockReader{messages: []kafka.Message{m}}
+	c := newConsumerWithStore(mr, &mockSearch{}, &mockWriter{}, store)
+	if err := c.WarmTaxonomy(context.Background(), nil); err != nil {
+		t.Fatalf("warm taxonomy: %v", err)
+	}
+	if store.RootOf("cars") != "vehicles" {
+		t.Fatalf("root of cars = %q, want vehicles", store.RootOf("cars"))
+	}
+	if got := store.SearchableKeys("vehicles"); len(got) != 1 || got[0] != "mileage_km" {
+		t.Fatalf("searchable keys = %v", got)
+	}
 }
 
 func TestRunTaxonomyPopulatesStore(t *testing.T) {

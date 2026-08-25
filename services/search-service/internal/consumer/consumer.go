@@ -49,7 +49,7 @@ type SearchClient interface {
 }
 
 // baseFilterable are the filterable attributes every listing index shares.
-var baseFilterable = []string{"location_id", "category_id", "price_cents", "status", "_geo"}
+var baseFilterable = []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
 
 var sortable = []string{"price_cents", "created_at"}
 
@@ -178,6 +178,91 @@ func (c *Consumer) processTaxonomy(ctx context.Context, msg kafka.Message) error
 	return c.EnsureIndex(ctx)
 }
 
+// WarmTaxonomy replays taxonomy.changed from the very first offset (no
+// consumer group, so offsets never matter) into the in-memory store, then
+// re-configures the indexes. The main consumer resumes from its committed
+// group offset and would otherwise never see the snapshot again after a
+// restart, leaving the store empty and RootOf() routing everything to the
+// legacy index.
+func (c *Consumer) WarmTaxonomy(ctx context.Context, brokers []string) error {
+	if len(brokers) == 0 {
+		// Test path: a reader is injected via the mockReader.
+		return c.warmTaxonomyReader(ctx, c.Reader)
+	}
+	c.Logger.Info("warming taxonomy from kafka", "brokers", brokers)
+	conn, err := kafka.Dial("tcp", brokers[0])
+	if err != nil {
+		return fmt.Errorf("warm taxonomy dial: %w", err)
+	}
+	partitions, err := conn.ReadPartitions(TaxonomyTopic)
+	conn.Close()
+	if err != nil {
+		return fmt.Errorf("warm taxonomy partitions: %w", err)
+	}
+	for _, p := range partitions {
+		// Skip empty partitions: the groupless reader would otherwise block
+		// forever waiting for a message that never arrives.
+		pconn, err := kafka.DialLeader(ctx, "tcp", brokers[0], TaxonomyTopic, p.ID)
+		if err != nil {
+			continue
+		}
+		first, last, err := pconn.ReadOffsets()
+		pconn.Close()
+		if err != nil || last <= first {
+			continue
+		}
+		r := kafka.NewReader(kafka.ReaderConfig{
+			Brokers:     brokers,
+			Topic:       TaxonomyTopic,
+			Partition:   p.ID,
+			GroupID:     "",
+			StartOffset: kafka.FirstOffset,
+		})
+		for i := 0; i < int(last-first); i++ {
+			msg, err := r.ReadMessage(ctx)
+			if err != nil {
+				r.Close()
+				if ctx.Err() != nil {
+					return nil
+				}
+				return fmt.Errorf("warm taxonomy read partition %d: %w", p.ID, err)
+			}
+			// Tolerate messages from an older schema format (the topic's
+			// history predates the current taxonomy_event.avsc). Each
+			// snapshot replaces the whole store, so the newest decodable
+			// message wins; an undecodable one is simply skipped.
+			if err := c.processTaxonomy(ctx, msg); err != nil {
+				c.Logger.Warn("warm taxonomy skip undecodable message", "partition", p.ID, "offset", msg.Offset, "error", err)
+				continue
+			}
+		}
+		r.Close()
+	}
+	c.Logger.Info("warm taxonomy done")
+	return nil
+}
+
+// warmTaxonomyReader applies every taxonomy message from the given reader
+// (shared by WarmTaxonomy and its tests).
+func (c *Consumer) warmTaxonomyReader(ctx context.Context, r MessageReader) error {
+	for {
+		msg, err := r.ReadMessage(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("warm taxonomy read: %w", err)
+		}
+		if err := c.processTaxonomy(ctx, msg); err != nil {
+			return fmt.Errorf("warm taxonomy apply: %w", err)
+		}
+		if msg.HighWaterMark == 0 || msg.Offset == msg.HighWaterMark-1 {
+			break
+		}
+	}
+	return nil
+}
+
 // Close closes the reader and the search client (when it exposes Close).
 func (c *Consumer) Close() error {
 	var errs []error
@@ -221,6 +306,7 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 			"title":       sharedavro.GetString(data, "title"),
 			"description": sharedavro.GetString(data, "description"),
 			"price_cents": sharedavro.GetInt64(data, "price_cents"),
+			"condition":   sharedavro.GetString(data, "condition"),
 			"category_id": sharedavro.GetString(data, "category_id"),
 			"location_id": sharedavro.GetString(data, "location_id"),
 			"status":      sharedavro.GetString(data, "status"),

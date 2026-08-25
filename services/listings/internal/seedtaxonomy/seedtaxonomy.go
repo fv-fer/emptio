@@ -60,12 +60,13 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 		}
 		for _, a := range c.Attributes {
 			if _, err := pool.Exec(ctx,
-				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable)
-				 VALUES ($1, $2, $3, $4, $5, $6)
+				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable, values)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7)
 				 ON CONFLICT (category_id, key) DO UPDATE SET
 				   label = EXCLUDED.label, type = EXCLUDED.type,
-				   required = EXCLUDED.required, searchable = EXCLUDED.searchable`,
-				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable); err != nil {
+				   required = EXCLUDED.required, searchable = EXCLUDED.searchable,
+				   values = EXCLUDED.values`,
+				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values); err != nil {
 				return fmt.Errorf("upsert attribute %s/%s: %w", c.ID, a.Key, err)
 			}
 		}
@@ -90,9 +91,16 @@ func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef) err
 	for _, c := range cats {
 		attrs := make([]map[string]interface{}, 0, len(c.Attributes))
 		for _, a := range c.Attributes {
+			// Union ["null", array<string>]: nil interface picks null, a
+			// non-nil slice picks the array branch.
+			var vals interface{}
+			if len(a.Values) > 0 {
+				vals = a.Values
+			}
 			attrs = append(attrs, map[string]interface{}{
 				"key": a.Key, "label": a.Label, "type": string(a.Type),
 				"required": a.Required, "searchable": a.Searchable,
+				"values": vals,
 			})
 		}
 		catMaps = append(catMaps, map[string]interface{}{
