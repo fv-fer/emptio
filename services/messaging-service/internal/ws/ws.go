@@ -75,7 +75,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := websocket.Accept(w, r, nil)
+	// coder/websocket rejects cross-origin handshakes by default (Origin !=
+	// Host → 403). Browsers always send an Origin header and the gateway
+	// proxies /api/v1/ws from a different host than the web app's origin,
+	// so every browser client was rejected. Skipping the origin check is
+	// safe here: the handshake is already gated by a valid access JWT above,
+	// the stack's CORS policy is allow-all (internal/go/pkg/middleware), and
+	// the gateway is the single public entry point.
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}

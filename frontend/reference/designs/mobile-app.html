@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>emptio · native app concept (iOS)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  /* ── tokens · market direction (plan §9) ─────────────────────────────── */
+  :root {
+    --bg:      oklch(0.982 0.008 245);
+    --surface: oklch(1 0 0);
+    --fg:      oklch(0.24 0.03 260);
+    --muted:   oklch(0.50 0.02 255);
+    --border:  oklch(0.912 0.01 255);
+    --accent:  oklch(0.55 0.16 252);
+    --accent-strong: oklch(0.47 0.17 253);
+    --sun:     oklch(0.88 0.13 95);
+    --sun-deep: oklch(0.47 0.12 72);
+    --success: oklch(0.54 0.13 152);
+    --danger:  oklch(0.52 0.19 27);
+    --sky:     oklch(0.82 0.075 230);
+    --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+    --sun-soft:    color-mix(in oklch, var(--sun) 34%, transparent);
+    --fg-soft:     color-mix(in oklch, var(--fg) 5%, transparent);
+    --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
+    --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
+    --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+    --font-body:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono:    'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --gap-xs: 8px; --gap-sm: 12px; --gap-md: 20px; --gap-lg: 32px;
+    --radius: 12px; --radius-lg: 18px;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  img, svg { display: block; max-width: 100%; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; padding: 0; }
+  p { text-wrap: pretty; } h1, h2 { text-wrap: balance; margin: 0; font-family: var(--font-display); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  .container { max-width: 1240px; margin-inline: auto; padding-inline: 24px; }
+  h1 { font-family: var(--font-display); font-size: clamp(26px, 3vw, 38px); letter-spacing: -0.02em; line-height: 1.12; font-weight: 800; }
+  .lead { color: var(--muted); max-width: 60ch; }
+  .eyebrow { display: inline-block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--accent-strong); background: var(--sun-soft); border-radius: 999px; padding: 5px 14px; margin: 0 0 var(--gap-sm); }
+  .meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .section { padding-block: clamp(30px, 4.5vw, 56px); }
+  .section + .section { border-top: 1px solid var(--border); }
+
+  .topnav { position: sticky; top: 0; z-index: 10; background: color-mix(in oklch, var(--surface) 58%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--glass-border); }
+  .topnav-inner { display: flex; align-items: center; gap: var(--gap-md); padding-block: 12px; }
+  .nav-search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 9px; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 999px; padding: 9px 16px; color: var(--muted); transition: border-color .15s ease; backdrop-filter: blur(8px); }
+  .nav-search:focus-within { border-color: var(--accent); }
+  .nav-search input { flex: 1; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--fg); min-width: 0; }
+  .avatar { width: 37px; height: 37px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; }
+  .btn-secondary { background: var(--glass-surface); color: var(--fg); border: 1px solid var(--glass-border); backdrop-filter: blur(8px); }
+  .btn-secondary:hover { border-color: var(--muted); transform: translateY(-2px); }
+  @media (max-width: 920px) { .nav-search, .nav-links a.nav-item.hide-m { display: none; } }
+
+  .logo { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.015em; display: inline-flex; align-items: baseline; }
+  .logo em { font-style: normal; color: var(--accent); }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--gap-sm); }
+  .nav-links a.nav-item { font-size: 14px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-radius: 999px; }
+  .nav-links a.nav-item:hover { color: var(--fg); background: var(--fg-soft); }
+  .pagefoot { padding-block: var(--gap-lg); color: var(--muted); font-size: 13px; border-top: 1px solid var(--glass-border); }
+
+  /* ── device canvas ──────────────────────────────────────────────── */
+  .devices { display: flex; gap: 44px; flex-wrap: wrap; justify-content: center; align-items: flex-start; padding-block: 16px 8px; }
+  .device { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .phone { width: 332px; border-radius: 48px; border: 1px solid var(--border); background: var(--surface); padding: 9px; box-shadow: 0 1px 2px color-mix(in oklch, var(--fg) 7%, transparent), 0 28px 64px color-mix(in oklch, var(--fg) 12%, transparent); }
+  .screen { position: relative; border-radius: 39px; overflow: hidden; background: var(--bg); height: 648px; display: flex; flex-direction: column; }
+  .island { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); width: 88px; height: 25px; border-radius: 999px; background: var(--fg); z-index: 5; }
+  .statusbar { height: 40px; flex: none; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 22px 4px; font-size: 12.5px; font-weight: 600; }
+  .statusbar .sicons { display: flex; gap: 5px; align-items: center; }
+  .appbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .scroll { flex: 1; min-height: 0; overflow: hidden; padding: 0 16px; }
+  .homebar { flex: none; height: 22px; display: grid; place-items: center; }
+  .homebar i { width: 118px; height: 5px; border-radius: 999px; background: var(--fg); opacity: .85; }
+
+  /* in-app components */
+  .app-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px; }
+  .app-logo { font-family: var(--font-display); font-weight: 800; font-size: 17px; }
+  .app-logo em { font-style: normal; color: var(--accent); }
+  .loc-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 5px 10px; background: var(--surface); }
+  .search-pill { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 10px 14px; color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .chips { display: flex; gap: 7px; overflow: hidden; margin-bottom: 14px; }
+  .chip { flex: none; font-size: 11.5px; font-weight: 500; border: 1px solid var(--border); color: var(--muted); background: var(--surface); border-radius: 999px; padding: 5px 11px; }
+  .chip.on { background: var(--sun-soft); border-color: transparent; color: var(--fg); font-weight: 600; }
+  .row-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+  .row-label strong { font-family: var(--font-display); font-size: 14.5px; letter-spacing: -0.01em; }
+  .hlist { display: flex; gap: 10px; overflow: hidden; }
+  .mini-card { flex: none; width: 138px; background: var(--surface); border: 1px solid var(--border); border-radius: 13px; overflow: hidden; }
+  .mini-card .art { aspect-ratio: 4 / 3; }
+  .mini-card .b { padding: 8px 10px 10px; display: grid; gap: 2px; }
+  .mini-price { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 13px; letter-spacing: -0.01em; }
+  .mini-title { font-size: 11px; font-weight: 500; line-height: 1.3; color: var(--fg); }
+  .mini-meta { font-size: 9.5px; color: var(--muted); }
+  /* recommended feed · two-column grid */
+  .feed-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .feed-grid .mini-card { width: auto; }
+  /* neutral · no tint, no gradient (page + in-app art) */
+  .ph { position: relative; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 3.5%, var(--surface)); }
+  .ph svg.glyph { width: 34%; max-width: 54px; color: color-mix(in oklch, var(--fg) 40%, transparent); }
+
+  .feed-row { display: flex; gap: 11px; background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 9px; align-items: center; margin-bottom: 9px; }
+  .feed-art { width: 84px; height: 66px; border-radius: 9px; flex: none; }
+  .feed-b { flex: 1; min-width: 0; }
+  .feed-t { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .feed-m { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .feed-p { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 14px; letter-spacing: -0.01em; text-align: right; }
+
+  .tabbar { flex: none; display: flex; border-top: 1px solid var(--border); background: color-mix(in oklch, var(--surface) 94%, transparent); padding: 7px 6px 4px; }
+  .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2.5px; font-size: 9px; font-weight: 500; color: var(--muted); padding: 4px 0; }
+  .tabbar a svg { width: 21px; height: 21px; }
+  .tabbar a.on { color: var(--accent-strong); }
+  .sell-dot { width: 30px; height: 30px; margin-top: -14px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); display: grid; place-items: center; color: var(--accent-strong); box-shadow: 0 4px 10px color-mix(in oklch, var(--fg) 14%, transparent); }
+  .badge { position: absolute; top: -4px; right: 14%; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--sun); color: var(--fg); font-size: 8.5px; font-weight: 700; display: grid; place-items: center; }
+  .tab { position: relative; }
+
+  /* detail frame */
+  .d-nav { display: flex; align-items: center; justify-content: space-between; padding: 4px 14px 10px; }
+  .circ-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); display: grid; place-items: center; color: var(--fg); }
+  .d-gallery { border-radius: 16px; overflow: hidden; border: 1px solid var(--border); aspect-ratio: 4 / 3; position: relative; }
+  .d-count { position: absolute; right: 10px; bottom: 8px; background: color-mix(in oklch, var(--surface) 92%, transparent); backdrop-filter: blur(3px); font-family: var(--font-mono); font-size: 9.5px; padding: 3px 8px; border-radius: 999px; color: var(--muted); }
+  .d-price-row { display: flex; align-items: center; justify-content: space-between; margin-top: 13px; }
+  .d-price { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 24px; letter-spacing: -0.01em; }
+  .d-cond { font-family: var(--font-mono); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: var(--fg); background: var(--sun-soft); padding: 4px 9px; border-radius: 999px; }
+  .d-title { font-size: 15px; font-weight: 600; line-height: 1.35; margin-top: 5px; }
+  .d-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .attr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+  .desc { font-size: 12px; color: var(--fg); line-height: 1.55; margin-top: 11px; opacity: .92; }
+  .cta-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px calc(10px + 4px); border-top: 1px solid var(--border); background: color-mix(in oklch, var(--surface) 96%, transparent); backdrop-filter: blur(8px); }
+  .cta-bar .price-s { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17px; letter-spacing: -0.01em; }
+  .btn-msg { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; border-radius: 12px; background: var(--accent); color: var(--surface); font-size: 14px; font-weight: 600; }
+  .btn-msg:hover { background: var(--accent-strong); }
+
+  /* chat frame */
+  .c-head { display: flex; align-items: center; gap: 10px; padding: 4px 14px 10px; border-bottom: 1px solid var(--border); }
+  .c-avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-size: 11.5px; font-weight: 700; }
+  .c-name { font-size: 13.5px; font-weight: 600; line-height: 1.2; }
+  .c-sub { font-size: 10px; color: var(--muted); }
+  .msgs { flex: 1; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .bub { max-width: 76%; padding: 8px 12px 9px; border-radius: 15px; font-size: 12.5px; line-height: 1.45; }
+  .bub.theirs { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-top-left-radius: 5px; }
+  .bub.mine { align-self: flex-end; background: var(--accent-soft); border: 1px solid color-mix(in oklch, var(--accent) 32%, transparent); border-top-right-radius: 5px; }
+  .bub .t { display: block; text-align: right; font-family: var(--font-mono); font-size: 8px; color: var(--muted); margin-top: 3px; }
+  .typing-dots { align-self: flex-start; display: inline-flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 15px; border-top-left-radius: 5px; padding: 11px 13px; }
+  .typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: tb 1s ease infinite; }
+  .typing-dots i:nth-child(2) { animation-delay: .15s; } .typing-dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes tb { 0%,100% { transform: translateY(0); opacity:.45; } 50% { transform: translateY(-3px); opacity:1; } }
+  .composer { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--border); }
+  .comp-field { flex: 1; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 9px 14px; font-size: 12px; color: var(--muted); }
+  .send-circ { width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--accent); color: var(--surface); display: grid; place-items: center; }
+
+  /* sell frame */
+  .s-nav { display: flex; align-items: center; justify-content: space-between; padding: 4px 14px 8px; }
+  .s-title { font-family: var(--font-display); font-size: 13.5px; font-weight: 700; }
+  .s-prog { display: flex; align-items: center; gap: 9px; padding: 0 16px 11px; }
+  .s-prog .lbl { font-family: var(--font-mono); font-size: 9px; letter-spacing: .08em; color: var(--muted); flex: none; }
+  .s-track { flex: 1; height: 3px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .s-fill { display: block; height: 100%; width: 20%; border-radius: 999px; background: var(--accent); }
+  .dz-mini { border: 1.5px dashed color-mix(in oklch, var(--sun-deep) 40%, var(--border)); background: color-mix(in oklch, var(--sun) 7%, transparent); border-radius: 13px; padding: 13px; display: flex; align-items: center; gap: 9px; font-size: 11.5px; color: var(--fg); }
+  .pmini-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 9px; }
+  .pmini { position: relative; aspect-ratio: 1 / 1; border-radius: 11px; border: 1px solid var(--border); overflow: hidden; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); }
+  .pmini svg.g { width: 36%; max-width: 34px; color: color-mix(in oklch, var(--fg) 40%, transparent); }
+  .pmini.cover { outline: 2px solid var(--sun-deep); outline-offset: -2px; }
+  .pmini.failed { border: 1.5px dashed color-mix(in oklch, var(--danger) 55%, var(--border)); }
+  .pm-chip { position: absolute; top: 5px; left: 5px; font-family: var(--font-mono); font-size: 7.5px; letter-spacing: .07em; text-transform: uppercase; background: var(--sun); color: var(--fg); padding: 2px 6px; border-radius: 999px; font-weight: 600; }
+  .pm-pct { position: absolute; top: 5px; right: 5px; font-family: var(--font-mono); font-size: 8px; color: var(--fg); background: color-mix(in oklch, var(--surface) 92%, transparent); padding: 1px 5px; border-radius: 999px; }
+  .pm-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+  .pm-retry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 8.5px; font-weight: 600; color: var(--danger); background: color-mix(in oklch, var(--surface) 93%, transparent); border: 1px solid color-mix(in oklch, var(--danger) 35%, var(--border)); padding: 3px 8px; border-radius: 999px; display: inline-flex; gap: 3px; align-items: center; white-space: nowrap; }
+  .s-hintline { margin-top: 10px; }
+  .s-actions { flex: none; display: flex; gap: 9px; padding: 10px 16px 12px; border-top: 1px solid var(--border); background: color-mix(in oklch, var(--surface) 96%, transparent); }
+  .s-back { min-height: 44px; padding: 0 18px; display: inline-flex; align-items: center; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; font-weight: 600; color: var(--fg); }
+  .s-next { flex: 1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 12px; background: var(--accent); color: var(--surface); font-size: 14px; font-weight: 600; }
+
+  @media (max-width: 1180px) { .devices { gap: 32px; } }
+  /* ── market system · ambient blobs (page ambience only — the phone screen stays flat for native feel) ── */
+  .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(72px); pointer-events: none; }
+  .b1 { width: 480px; height: 480px; left: -140px; top: -110px; background: radial-gradient(circle, color-mix(in oklch, var(--accent) 20%, transparent), transparent 68%); }
+  .b2 { width: 540px; height: 540px; right: -170px; top: 190px; background: radial-gradient(circle, color-mix(in oklch, var(--sky) 36%, transparent), transparent 68%); }
+</style>
+</head>
+<body>
+
+<header class="topnav" data-od-id="topnav">
+  <div class="container topnav-inner">
+    <a class="logo" href="home-market.html">emptio<em>.</em></a>
+    <form class="nav-search" action="search.html" role="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" placeholder="Search listings…" aria-label="Search listings" />
+    </form>
+    <div class="nav-links">
+      <a class="nav-item hide-m" href="messages.html">Messages</a>
+      <a class="btn btn-secondary" href="sell.html" style="min-height:38px; padding: 7px 15px;">Sell</a>
+      <a class="avatar" href="account.html" aria-label="Account (demo user)">AK</a>
+    </div>
+  </div>
+</header>
+
+<div class="blob b1" aria-hidden="true"></div>
+<div class="blob b2" aria-hidden="true"></div>
+
+<main id="content">
+
+<section class="section" data-od-id="app-intro">
+  <div class="container">
+    <p class="meta" style="margin: 0 0 12px;"><a href="index.html" style="text-decoration: underline;">← All screens</a></p>
+    <p class="eyebrow">Mobile app · Expo · React Native · NativeWind v4</p>
+    <h1>Emptio in your pocket.</h1>
+    <p class="lead" style="margin-top: 12px;">Four core moments of the native app (the home feed, a listing, a live chat and the selling flow), built from exactly the same design tokens as the web screens. Tab bar, safe areas and touch targets follow platform conventions.</p>
+  </div>
+</section>
+
+<section class="section" data-od-id="device-canvas">
+  <div class="container devices">
+
+    <!-- FRAME A · HOME -->
+    <div class="device" data-od-id="frame-home">
+      <div class="phone"><div class="screen">
+        <span class="island"></span>
+        <div class="statusbar"><span class="num">9:41</span><span class="sicons"><svg width="15" height="10" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="0.8"/><rect x="4.3" y="5" width="3" height="6" rx="0.8"/><rect x="8.6" y="2.5" width="3" height="8.5" rx="0.8"/><rect x="12.9" y="0" width="3" height="11" rx="0.8"/></svg><svg width="20" height="10" viewBox="0 0 25 12" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="21" height="11" rx="3.5"/><rect x="2.2" y="2.2" width="14" height="7.6" rx="2" fill="currentColor" stroke="none"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" stroke="none"/></svg></span></div>
+        <div class="appbody">
+          <div class="app-head">
+            <span class="app-logo">emptio<em>.</em></span>
+            <span class="loc-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z"/></svg>Riverside</span>
+          </div>
+          <div class="scroll">
+            <div class="search-pill"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search listings…</div>
+            <div class="row-label"><strong>Recommended</strong><span class="meta">for you</span></div>
+            <div class="feed-grid">
+              <div class="mini-card"><div class="art ph"><svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg></div><div class="b"><span class="mini-price">$340</span><span class="mini-title">Hardtail MTB, frame M</span><span class="mini-meta">Riverside · 2h</span></div></div>
+              <div class="mini-card"><div class="art ph"><svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="8" y="3.5" width="8" height="17" rx="2"/><path d="M11 17.5h2"/></svg></div><div class="b"><span class="mini-price">$420</span><span class="mini-title">iPhone 13 · 128 GB</span><span class="mini-meta">Old Town · 5h</span></div></div>
+              <div class="mini-card"><div class="art ph"><svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="9.5" cy="15.5" r="4.2"/><circle cx="9.5" cy="15.5" r="1.2"/><path d="M12.4 12.6 18.5 6.5M17.5 5.2l2 2"/></svg></div><div class="b"><span class="mini-price">$180</span><span class="mini-title">Acoustic guitar</span><span class="mini-meta">Good · Old Town</span></div></div>
+              <div class="mini-card"><div class="art ph"><svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3.5 16c.2-1.8 1.3-2.3 2.8-2.9l3.2-1.3 2.4-2.8c2 .4 3.9 1.9 6.3 2.4 1.7.4 2.3 1.2 2.3 2.6v2H3.5z"/><path d="M3.5 18.5h17"/></svg></div><div class="b"><span class="mini-price">$45</span><span class="mini-title">Running shoes · EU 43</span><span class="mini-meta">Like new · Harbor District</span></div></div>
+            </div>
+          </div>
+          <div class="tabbar">
+            <a class="on" href="home-market.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></svg>Home</a>
+            <a href="search.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</a>
+            <a class="tab" href="sell.html"><span class="sell-dot"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></span>Sell</a>
+            <a class="tab" href="messages.html"><span class="badge">3</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg>Chats</a>
+            <a href="account.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Account</a>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div>
+      </div></div>
+      <p class="meta" style="text-align:center;">A · Home feed<br /><span style="opacity:.75;">recommended-only · two-column grid</span></p>
+    </div>
+
+    <!-- FRAME B · LISTING DETAIL -->
+    <div class="device" data-od-id="frame-listing">
+      <div class="phone"><div class="screen">
+        <span class="island"></span>
+        <div class="statusbar"><span class="num">9:41</span><span class="sicons"><svg width="15" height="10" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="0.8"/><rect x="4.3" y="5" width="3" height="6" rx="0.8"/><rect x="8.6" y="2.5" width="3" height="8.5" rx="0.8"/><rect x="12.9" y="0" width="3" height="11" rx="0.8"/></svg><svg width="20" height="10" viewBox="0 0 25 12" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="21" height="11" rx="3.5"/><rect x="2.2" y="2.2" width="14" height="7.6" rx="2" fill="currentColor" stroke="none"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" stroke="none"/></svg></span></div>
+        <div class="appbody">
+          <div class="d-nav">
+            <span class="circ-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m14 6-6 6 6 6"/></svg></span>
+            <span style="font-size:12px; font-weight:600;">Listing</span>
+            <span class="circ-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 13v6h14v-6"/></svg></span>
+          </div>
+          <div class="scroll" style="padding-top:2px;">
+            <div class="d-gallery ph">
+              <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" style="max-width:96px;"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg>
+              <span class="d-count num">1 / 4</span>
+            </div>
+            <div class="d-price-row"><span class="d-price">$340</span><span class="d-cond">Used · good</span></div>
+            <div class="d-title">Hardtail mountain bike, frame M</div>
+            <p class="d-meta">Riverside · posted 2h ago · Jonas D.</p>
+            <div class="attr-chips">
+              <span class="chip">Frame M</span><span class="chip">29″ wheels</span><span class="chip">21-speed</span><span class="chip">Disc brakes</span>
+            </div>
+            <p class="desc">Selling after upgrading to full suspension. Two seasons on forest trails, shifts cleanly, brakes bled last month. Comes with spare tube and bottle cage.</p>
+          </div>
+          <div class="cta-bar">
+            <span class="price-s">$340</span>
+            <a class="btn-msg" href="messages.html">Message seller<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg></a>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div>
+      </div></div>
+      <p class="meta" style="text-align:center;">B · Listing detail<br /><span style="opacity:.75;">push navigation: tab bar hidden, sticky CTA</span></p>
+    </div>
+
+    <!-- FRAME C · CHAT -->
+    <div class="device" data-od-id="frame-chat">
+      <div class="phone"><div class="screen">
+        <span class="island"></span>
+        <div class="statusbar"><span class="num">9:41</span><span class="sicons"><svg width="15" height="10" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="0.8"/><rect x="4.3" y="5" width="3" height="6" rx="0.8"/><rect x="8.6" y="2.5" width="3" height="8.5" rx="0.8"/><rect x="12.9" y="0" width="3" height="11" rx="0.8"/></svg><svg width="20" height="10" viewBox="0 0 25 12" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="21" height="11" rx="3.5"/><rect x="2.2" y="2.2" width="14" height="7.6" rx="2" fill="currentColor" stroke="none"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" stroke="none"/></svg></span></div>
+        <div class="appbody">
+          <div class="c-head">
+            <span class="circ-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m14 6-6 6 6 6"/></svg></span>
+            <span class="c-avatar">JD</span>
+            <div><div class="c-name">Jonas D.</div><div class="c-sub">Hardtail mountain bike · $340</div></div>
+            <span class="loc-pill" style="margin-left:auto;"><span style="width:6px;height:6px;border-radius:50%;background:var(--success);"></span>live</span>
+          </div>
+          <div class="msgs">
+            <div class="bub theirs">Hi! Is the bike still available?<span class="t">18:02</span></div>
+            <div class="bub mine">Yes it is, welcome to test ride it.<span class="t">18:20 · sent</span></div>
+            <div class="bub mine">Can you do $320 if I pick up today?<span class="t">09:03 · sent</span></div>
+            <div class="typing-dots"><i></i><i></i><i></i></div>
+          </div>
+          <div class="composer">
+            <span class="circ-btn" style="width:36px;height:36px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/></svg></span>
+            <span class="comp-field">Message…</span>
+            <span class="send-circ"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.5 3.5 3 10.6l6.2 2.4L11.6 19z"/><path d="M20.5 3.5 9.2 13"/></svg></span>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div>
+      </div></div>
+      <p class="meta" style="text-align:center;">C · Live chat thread<br /><span style="opacity:.75;">WS indicator · typing state · camera attach</span></p>
+    </div>
+
+    <!-- FRAME D · SELL WIZARD -->
+    <div class="device" data-od-id="frame-sell">
+      <div class="phone"><div class="screen">
+        <span class="island"></span>
+        <div class="statusbar"><span class="num">9:41</span><span class="sicons"><svg width="15" height="10" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="0.8"/><rect x="4.3" y="5" width="3" height="6" rx="0.8"/><rect x="8.6" y="2.5" width="3" height="8.5" rx="0.8"/><rect x="12.9" y="0" width="3" height="11" rx="0.8"/></svg><svg width="20" height="10" viewBox="0 0 25 12" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="21" height="11" rx="3.5"/><rect x="2.2" y="2.2" width="14" height="7.6" rx="2" fill="currentColor" stroke="none"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" stroke="none"/></svg></span></div>
+        <div class="appbody">
+          <div class="s-nav">
+            <span class="circ-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m14 6-6 6 6 6"/></svg></span>
+            <span class="s-title">Sell</span>
+            <span class="circ-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 5l14 14M19 5 5 19"/></svg></span>
+          </div>
+          <div class="s-prog">
+            <span class="lbl">STEP 1 OF 5</span>
+            <span class="s-track"><span class="s-fill" style="width:20%;"></span></span>
+          </div>
+          <div class="scroll" style="padding-top:2px;">
+            <div class="dz-mini">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="flex:none;"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/></svg>
+              <span><strong style="font-weight:600;">Add photos</strong> · camera or library</span>
+            </div>
+            <div class="pmini-grid">
+              <div class="pmini cover">
+                <svg class="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg>
+                <span class="pm-chip">Cover</span>
+              </div>
+              <div class="pmini">
+                <svg class="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v3.5M12 16.5V20M4 12h3.5M16.5 12H20"/></svg>
+                <span class="pm-pct">64%</span>
+                <span class="pm-bar" style="width:64%;"></span>
+              </div>
+              <div class="pmini failed">
+                <svg class="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="9" cy="13" r="4"/><circle cx="17.5" cy="8.5" r="2.6"/><path d="M9 13l8.5-4.5"/></svg>
+                <span class="pm-retry"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 11a8 8 0 1 0 .4 4M20 4v5h-5"/></svg>Retry</span>
+              </div>
+            </div>
+            <p class="hint s-hintline">Star the sharpest shot as cover; uploads resume on Wi-Fi.</p>
+          </div>
+          <div class="s-actions">
+            <span class="s-back">Back</span>
+            <span class="s-next">Continue<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div>
+      </div></div>
+      <p class="meta" style="text-align:center;">D · Sell wizard<br /><span style="opacity:.75;">step 1 of 5 · photos up front · cover / uploading / failed states</span></p>
+    </div>
+
+  </div>
+</section>
+
+<section class="section" data-od-id="native-notes">
+  <div class="container" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 28px;">
+    <div>
+      <p class="eyebrow" style="margin-bottom:10px;">Shared with web</p>
+      <ul style="margin:0; padding-left:18px; color:var(--muted); font-size:14px; display:grid; gap:8px;">
+        <li>One token source feeds both Tailwind (web) and NativeWind (app).</li>
+        <li>Screens map to <span class="num">expo-router</span> routes mirroring the web IA.</li>
+        <li>Same typed API client and WebSocket manager.</li>
+      </ul>
+    </div>
+    <div>
+      <p class="eyebrow" style="margin-bottom:10px;">Native-only behaviours</p>
+      <ul style="margin:0; padding-left:18px; color:var(--muted); font-size:14px; display:grid; gap:8px;">
+        <li>Camera/gallery pickers feed <span class="num">POST /media</span> directly.</li>
+        <li>Haptic tick on message send; keyboard-safe composer insets.</li>
+        <li>Pull-to-refresh on feed and conversation list.</li>
+      </ul>
+    </div>
+    <div>
+      <p class="eyebrow" style="margin-bottom:10px;">Deferred until backend supports</p>
+      <ul style="margin:0; padding-left:18px; color:var(--muted); font-size:14px; display:grid; gap:8px;">
+        <li>Push notifications: needs topics on messaging-service.</li>
+        <li>“My ads” tab content: blocked on <span class="num">seller_id=me</span>.</li>
+        <li>Saved searches: no backend surface yet.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="pagefoot" data-od-id="footer">
+  <div class="container" style="display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+    <span>© emptio · prototype</span>
+    <span class="meta">device frames are illustrative · not affiliated with any hardware brand</span>
+  </div>
+</footer>
+
+</body>
+</html>

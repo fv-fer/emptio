@@ -31,22 +31,24 @@ export default function Account() {
   if (!user) {
     return (
       <View className="flex-1 gap-3 p-6 pt-20">
-        <Text className="text-2xl font-extrabold">{WELCOME_BACK_TITLE}</Text>
-        <TextInput value={email} onChangeText={setEmail} placeholder={EMAIL_PLACEHOLDER} keyboardType="email-address"
-                autoCapitalize="none" className="rounded-xl border border-neutral-200 px-4 py-3" />
+        <Text className="font-display text-2xl font-extrabold text-fg">{WELCOME_BACK_TITLE}</Text>
+        <TextInput value={email} onChangeText={setEmail} placeholder={EMAIL_PLACEHOLDER} placeholderTextColor="#5c646f"
+                keyboardType="email-address" autoCapitalize="none"
+                className="rounded-lg border border-border bg-surface px-4 py-3 text-fg" />
         <TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder={PASSWORD_PLACEHOLDER}
-                className="rounded-xl border border-neutral-200 px-4 py-3" />
-        {error ? <Text className="text-red-600">{error}</Text> : null}
-        <Button title={SIGN_IN} onPress={() => void login()} disabled={!email || !password} />
+                placeholderTextColor="#5c646f"
+                className="rounded-lg border border-border bg-surface px-4 py-3 text-fg" />
+        {error ? <Text className="text-danger">{error}</Text> : null}
+        <Button title={SIGN_IN} color="#0c72cb" onPress={() => void login()} disabled={!email || !password} />
       </View>
     );
   }
 
   return (
     <View className="flex-1 items-center gap-2 p-10 pt-24">
-      <Text className="text-2xl font-extrabold">{user.name ?? user.email}</Text>
-      <Text className="font-mono text-xs uppercase text-neutral-500">{ACCOUNT_TYPE_PREFIX}{user.account_type}</Text>
-      <Button title={SIGN_OUT} onPress={() => { clearTokens(); setUser(null); }} />
+      <Text className="font-display text-2xl font-extrabold text-fg">{user.name ?? user.email}</Text>
+      <Text className="font-mono text-xs uppercase text-muted">{ACCOUNT_TYPE_PREFIX}{user.account_type}</Text>
+      <Button title={SIGN_OUT} color="#be2323" onPress={() => { clearTokens(); setUser(null); }} />
     </View>
   );
 }

@@ -1,16 +1,20 @@
 import "../global.css";
 import { Tabs } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useFonts, BricolageGrotesque_800ExtraBold, BricolageGrotesque_700Bold } from "@expo-google-fonts/bricolage-grotesque";
 import { TAB_ACCOUNT, TAB_CHATS, TAB_HOME, TAB_SEARCH, TAB_SELL } from "@emptio/i18n";
 
 export default function Layout() {
+  const [fontsLoaded] = useFonts({ BricolageGrotesque_800ExtraBold, BricolageGrotesque_700Bold });
+  if (!fontsLoaded) return null;
+
   return (
     <>
       <StatusBar style="dark" />
       <Tabs
         screenOptions={{
-          headerTitleStyle: { fontFamily: undefined, fontWeight: "800" },
-          tabBarActiveTintColor: "#2f52d4",
+          headerTitleStyle: { fontFamily: "BricolageGrotesque_800ExtraBold", fontWeight: "800" },
+          tabBarActiveTintColor: "#0058b6",
         }}
       >
         <Tabs.Screen name="index" options={{ title: TAB_HOME }} />

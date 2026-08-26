@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Messages · emptio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  /* ── tokens · market direction (plan §9) ─────────────────────────────── */
+  :root {
+    --bg:      oklch(0.982 0.008 245);
+    --surface: oklch(1 0 0);
+    --fg:      oklch(0.24 0.03 260);
+    --muted:   oklch(0.50 0.02 255);
+    --border:  oklch(0.912 0.01 255);
+    --accent:  oklch(0.55 0.16 252);
+    --accent-strong: oklch(0.47 0.17 253);
+    --sun:     oklch(0.88 0.13 95);
+    --sun-deep: oklch(0.47 0.12 72);
+    --success: oklch(0.54 0.13 152);
+    --danger:  oklch(0.52 0.19 27);
+    --sky:     oklch(0.82 0.075 230);
+    --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+    --sun-soft:    color-mix(in oklch, var(--sun) 34%, transparent);
+    --fg-soft:     color-mix(in oklch, var(--fg) 5%, transparent);
+    --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
+    --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
+    --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+    --font-body:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono:    'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --gap-xs: 8px; --gap-sm: 12px; --gap-md: 20px; --gap-lg: 32px;
+    --container: 1200px; --gutter: 24px;
+    --radius: 12px; --radius-lg: 18px;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  img, svg { display: block; max-width: 100%; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; padding: 0; }
+  h1, h2, h3 { text-wrap: balance; margin: 0; font-family: var(--font-display); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  .container { max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); }
+  h3 { font-size: 15px; font-weight: 700; }
+  .meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  .topnav { position: sticky; top: 0; z-index: 30; background: color-mix(in oklch, var(--surface) 58%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--glass-border); }
+  .topnav-inner { display: flex; align-items: center; gap: var(--gap-md); padding-block: 12px; }
+  .nav-search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 9px; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 999px; padding: 9px 16px; color: var(--muted); transition: border-color .15s ease; backdrop-filter: blur(8px); }
+  .nav-search:focus-within { border-color: var(--accent); }
+  .nav-search input { flex: 1; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--fg); min-width: 0; }
+  .btn-secondary { background: var(--glass-surface); color: var(--fg); border: 1px solid var(--glass-border); backdrop-filter: blur(8px); }
+  .btn-secondary:hover { border-color: var(--muted); transform: translateY(-2px); }
+
+  .logo { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.015em; display: inline-flex; align-items: baseline; }
+  .logo em { font-style: normal; color: var(--accent); }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--gap-sm); }
+  .nav-links a.nav-item { font-size: 14px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-radius: 999px; }
+  .nav-links a.nav-item:hover { color: var(--fg); background: var(--fg-soft); }
+  .avatar { width: 37px; height: 37px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; flex: none; }
+  @media (max-width: 920px) { .nav-links a.nav-item.hide-m { display: none; } }
+
+  .tabbar { display: none; }
+  @media (max-width: 920px) {
+    body { padding-bottom: 66px; }
+    .tabbar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: flex; background: color-mix(in oklch, var(--surface) 66%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-top: 1px solid var(--glass-border); padding-bottom: env(safe-area-inset-bottom); }
+    .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 10px; font-size: 10.5px; font-weight: 500; color: var(--muted); }
+    .tabbar a svg { width: 22px; height: 22px; }
+    .tabbar a[aria-current] { color: var(--accent-strong); }
+  }
+
+  /* layout */
+  .msg-wrap { padding-block: 22px 28px; }
+  .msg-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; height: calc(100vh - 158px); min-height: 460px; }
+  @media (max-width: 920px) {
+    .msg-layout { grid-template-columns: 1fr; height: calc(100vh - 210px); }
+    .pane-thread { display: none !important; }
+    .msg-layout.thread-open .pane-list { display: none; }
+    .msg-layout.thread-open .pane-thread { display: flex !important; }
+  }
+
+  .pane { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+
+  /* list pane */
+  .list-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--border); }
+  .convos { overflow-y: auto; flex: 1; }
+  .convo { width: 100%; display: flex; gap: 12px; align-items: flex-start; padding: 14px 18px; border-bottom: 1px solid var(--border); text-align: left; transition: background .15s ease; }
+  .convo:hover { background: var(--fg-soft); }
+  .convo.active { background: var(--fg-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .convo .who { min-width: 0; flex: 1; }
+  .convo .top-line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .convo .name { font-weight: 500; font-size: 14.5px; }
+  .convo.active .name { font-weight: 600; }
+  .convo .snippet { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; margin-top: 2px; }
+  .convo .when { flex: none; }
+  .unread { min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--sun); color: var(--fg); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+  .avatar.sm { width: 40px; height: 40px; font-size: 13px; }
+
+  /* thread pane */
+  .thread-head { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 1px solid var(--border); }
+  .listing-mini { display: flex; align-items: center; gap: 10px; margin-left: auto; border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px 6px 6px; }
+  .listing-mini:hover { border-color: var(--fg); }
+  .mini-art { width: 34px; height: 26px; border-radius: 6px; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); }
+  .mini-art svg { width: 20px; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: pulse 2.2s ease infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .back-btn { display: none; width: 36px; height: 36px; border-radius: 9px; place-items: center; border: 1px solid var(--border); }
+  @media (max-width: 920px) { .back-btn { display: grid; } .listing-mini .lm-text { display: none; } }
+
+  .msgs { flex: 1; overflow-y: auto; padding: 20px 18px; display: flex; flex-direction: column; gap: 8px; background: linear-gradient(color-mix(in oklch, var(--bg) 60%, transparent), transparent 120px), var(--surface); }
+  .day-sep { text-align: center; margin: 10px 0 6px; }
+  .day-sep .meta { display: inline-block; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; }
+  .bubble-row { display: flex; }
+  .bubble-row.mine { justify-content: flex-end; }
+  .bubble { max-width: 72%; padding: 9px 14px 10px; border-radius: 16px; font-size: 14.5px; line-height: 1.45; }
+  .bubble.theirs { background: var(--surface); border: 1px solid var(--border); border-top-left-radius: 5px; }
+  .bubble.mine { background: var(--accent-soft); border: 1px solid color-mix(in oklch, var(--accent) 32%, transparent); border-top-right-radius: 5px; }
+  .bubble .t { display: block; font-family: var(--font-mono); font-size: 9.5px; color: var(--muted); margin-top: 4px; text-align: right; }
+  .bubble.att { padding: 7px; }
+  .att-art { width: 148px; aspect-ratio: 4/3; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); }
+  .att-art svg { width: 34%; color: color-mix(in oklch, var(--fg) 42%, transparent); }
+  .typing { display: inline-flex; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; border-top-left-radius: 5px; }
+  .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: bounce 1s ease infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%,100% { transform: translateY(0); opacity: .45; } 50% { transform: translateY(-3px); opacity: 1; } }
+
+  .composer { display: flex; align-items: flex-end; gap: 10px; padding: 13px 16px; border-top: 1px solid var(--border); }
+  .icon-btn { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border); color: var(--muted); transition: all .15s ease; }
+  .icon-btn:hover { color: var(--fg); border-color: var(--fg); }
+  .composer textarea { flex: 1; resize: none; border: 1px solid var(--border); border-radius: 22px; padding: 11px 16px; font: inherit; font-size: 14.5px; background: var(--bg); color: var(--fg); min-height: 44px; max-height: 120px; outline: none; }
+  .composer textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .send-btn { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--surface); transition: background .15s ease, transform .05s ease; }
+  .send-btn:hover { background: var(--accent-strong); }
+  .send-btn:active { transform: scale(.96); }
+  /* ── market system · ambient blobs ──────────────────────────────── */
+  .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(72px); pointer-events: none; }
+  .b1 { width: 480px; height: 480px; left: -140px; top: -110px; background: radial-gradient(circle, color-mix(in oklch, var(--accent) 20%, transparent), transparent 68%); }
+  .b2 { width: 540px; height: 540px; right: -170px; top: 190px; background: radial-gradient(circle, color-mix(in oklch, var(--sky) 36%, transparent), transparent 68%); }
+  main, header, footer, .tabbar { position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+
+<header class="topnav" data-od-id="topnav">
+  <div class="container topnav-inner">
+    <a class="logo" href="home-market.html">emptio<em>.</em></a>
+    <form class="nav-search" action="search.html" role="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" placeholder="Search listings…" aria-label="Search listings" />
+    </form>
+    <div class="nav-links">
+      <a class="nav-item hide-m" href="messages.html">Messages</a>
+      <a class="btn btn-secondary" href="sell.html" style="min-height:38px; padding: 7px 15px;">Sell</a>
+      <a class="avatar" href="account.html" aria-label="Account (demo user)">AK</a>
+    </div>
+  </div>
+</header>
+
+<div class="blob b1" aria-hidden="true"></div>
+<div class="blob b2" aria-hidden="true"></div>
+
+<main id="content">
+<section class="msg-wrap" data-od-id="messages-screen">
+  <div class="container">
+    <div class="row-between" style="margin-bottom: 16px;">
+      <h1 style="font-family: var(--font-display); font-size: clamp(21px, 2.6vw, 28px); font-weight: 800; letter-spacing:-0.02em; margin: 0;">Messages</h1>
+      <span class="row" style="gap:7px;" title="WebSocket connected"><span class="live-dot"></span><span class="meta">ws live</span></span>
+    </div>
+    <div class="msg-layout" id="layout">
+
+      <!-- LIST -->
+      <aside class="pane pane-list" data-od-id="conversation-list" aria-label="Conversations">
+        <div class="list-head row-between">
+          <strong style="font-size: 15px;">All chats</strong>
+          <span class="meta" id="unreadTotal">3 unread</span>
+        </div>
+        <div class="convos" id="convos"></div>
+      </aside>
+
+      <!-- THREAD -->
+      <section class="pane pane-thread" data-od-id="thread-pane" aria-label="Chat thread">
+        <div class="thread-head">
+          <button class="back-btn" id="backBtn" aria-label="Back to conversations"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m14 6-6 6 6 6"/></svg></button>
+          <span class="avatar sm" id="peerAvatar">JD</span>
+          <div>
+            <h3 id="peerName">Jonas D.</h3>
+            <p class="meta" style="margin-top:1px;">typically replies within an hour</p>
+          </div>
+          <a class="listing-mini" href="listing.html" data-od-id="linked-listing-chip">
+            <span class="mini-art"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg></span>
+            <span class="lm-text">
+              <span style="display:block; font-size: 12px; color: var(--muted); max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Hardtail mountain bike</span>
+              <strong class="num" style="font-size: 13px;">$340</strong>
+            </span>
+          </a>
+        </div>
+
+        <div class="msgs" id="msgs" aria-live="polite"></div>
+
+        <form class="composer" id="composer">
+          <button type="button" class="icon-btn" id="attachBtn" aria-label="Attach photo" title="Attach photo">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/></svg>
+          </button>
+          <textarea id="draft" rows="1" placeholder="Write a message…" aria-label="Message text"></textarea>
+          <button type="submit" class="send-btn" aria-label="Send message">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20.5 3.5 3 10.6l6.2 2.4L11.6 19z"/><path d="M20.5 3.5 9.2 13"/></svg>
+          </button>
+        </form>
+      </section>
+
+    </div>
+  </div>
+</section>
+</main>
+
+<nav class="tabbar" data-od-id="mobile-tabbar" aria-label="Primary">
+  <a href="home-market.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></svg>Home</a>
+  <a href="search.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</a>
+  <a href="sell.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Sell</a>
+  <a href="messages.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg>Chats</a>
+  <a href="account.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Account</a>
+</nav>
+
+<script>
+(function () {
+  var convos = [
+    { id: 0, name: 'Jonas D.', init: 'JD', when: '09:41', unread: 0,
+      msgs: [
+        { sep: 'Yesterday' },
+        { mine: false, text: 'Hi! Is the bike still available?', t: '18:02' },
+        { mine: true, text: 'Yes it is, you are welcome to come and test ride it.', t: '18:20' },
+        { sep: 'Today' },
+        { mine: false, att: true, label: 'IMG_2043.jpg · 1.2 MB', t: '09:12' },
+        { mine: false, text: 'This is my old one for comparison. Would $300 work if I pick up today?', t: '09:13' }
+      ],
+      replies: ['Can we meet at Riverside station at 5pm?', 'I can do $310 if you throw in the spare tube.', 'Great, see you there!'] },
+
+    { id: 1, name: 'Maria K.', init: 'MK', when: '08:55', unread: 2,
+      msgs: [
+        { sep: 'Today' },
+        { mine: false, text: 'Hello! Does the sofa have any stains or pet damage?', t: '08:40' },
+        { mine: false, text: 'Also, would delivery be possible to Old Town?', t: '08:55' }
+      ],
+      replies: ['No stains, comes from a smoke-free home.', 'Delivery could work for a small fee.'] },
+
+    { id: 2, name: 'Tom W.', init: 'TW', when: 'Mon', unread: 1,
+      msgs: [ { sep: 'Monday' }, { mine: true, text: 'Hi Tom, is the shutter count still available? Ready to pay the asking price.', t: '14:31' }, { mine: false, text: 'Sure, shutter is at 4,180. When suits you?', t: '16:02' } ],
+      replies: ['Thursday evening works.', 'Perfect, I will bring the original box too.'] },
+
+    { id: 3, name: 'Anna P.', init: 'AP', when: 'Sun', unread: 0,
+      msgs: [ { sep: 'Sunday' }, { mine: false, text: 'Thank you again, stroller picked up, my kid loves it!', t: '11:24' }, { mine: true, text: 'So glad to hear that. Enjoy!', t: '11:40' } ],
+      replies: [] },
+
+    { id: 4, name: 'Lena R.', init: 'LR', when: 'Sat', unread: 0,
+      msgs: [ { sep: 'Saturday' }, { mine: true, text: 'Are the shoes still size 43?', t: '10:03' }, { mine: false, text: 'Yes! Selling them because I ordered the wrong half size.', t: '10:15' } ],
+      replies: [] }
+  ];
+
+  var convosEl = document.getElementById('convos');
+  var msgsEl = document.getElementById('msgs');
+  var layout = document.getElementById('layout');
+  var active = 0;
+
+  function renderList() {
+    convosEl.innerHTML = '';
+    convos.forEach(function (c) {
+      var last = c.msgs.filter(function (m) { return m.text; }).pop();
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'convo' + (c.id === active ? ' active' : '');
+      b.innerHTML =
+        '<span class="avatar sm">' + c.init + '</span>' +
+        '<span class="who"><span class="top-line"><span class="name">' + c.name + '</span>' +
+        '<span class="meta">' + c.when + '</span></span>' +
+        '<span class="snippet">' + (last ? last.text.replace(/</g, '&lt;') : '') + '</span></span>' +
+        (c.unread ? '<span class="unread">' + c.unread + '</span>' : '');
+      b.addEventListener('click', function () {
+        active = c.id; c.unread = 0;
+        renderList(); renderThread();
+        layout.classList.add('thread-open');
+        updateUnread();
+      });
+      convosEl.appendChild(b);
+    });
+  }
+
+  function renderThread() {
+    var c = convos[active];
+    document.getElementById('peerName').textContent = c.name;
+    document.getElementById('peerAvatar').textContent = c.init;
+    document.getElementById('backBtn').focus({ preventScroll: true });
+    msgsEl.innerHTML = '';
+    c.msgs.forEach(function (m) { msgsEl.appendChild(bubbleEl(m)); });
+    scrollEnd();
+  }
+
+  function bubbleEl(m) {
+    if (m.sep) {
+      var s = document.createElement('div');
+      s.className = 'day-sep';
+      s.innerHTML = '<span class="meta">' + m.sep + '</span>';
+      return s;
+    }
+    var row = document.createElement('div');
+    row.className = 'bubble-row' + (m.mine ? ' mine' : '');
+    var b = document.createElement('div');
+    b.className = 'bubble ' + (m.mine ? 'mine' : 'theirs') + (m.att ? ' att' : '');
+    if (m.att) {
+      b.innerHTML = '<span class="att-art"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/></svg></span><span class="meta">' + m.label + '</span>';
+    } else {
+      b.textContent = m.text;
+    }
+    b.insertAdjacentHTML('beforeend', '<span class="t">' + m.t + (m.mine ? ' · sent' : '') + '</span>');
+    row.appendChild(b);
+    return row;
+  }
+
+  function now() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function scrollEnd() { msgsEl.scrollTop = msgsEl.scrollHeight; }
+  function updateUnread() {
+    var total = convos.reduce(function (n, c) { return n + c.unread; }, 0);
+    document.getElementById('unreadTotal').textContent = total ? total + ' unread' : 'all read';
+  }
+
+  var replyTimer = null;
+  document.getElementById('composer').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var ta = document.getElementById('draft');
+    var text = ta.value.trim();
+    if (!text) return;
+    var c = convos[active];
+    c.msgs.push({ mine: true, text: text, t: now() });
+    msgsEl.appendChild(bubbleEl(c.msgs[c.msgs.length - 1]));
+    ta.value = ''; ta.style.height = 'auto';
+    scrollEnd();
+
+    if (!c.replies.length || replyTimer) return;
+    var typing = document.createElement('div');
+    typing.className = 'bubble-row';
+    typing.innerHTML = '<span class="typing" aria-label="' + c.name + ' is typing"><i></i><i></i><i></i></span>';
+    setTimeout(function () { msgsEl.appendChild(typing); scrollEnd(); }, 700);
+    replyTimer = setTimeout(function () {
+      typing.remove(); replyTimer = null;
+      var msg = { mine: false, text: c.replies.shift(), t: now() };
+      c.msgs.push(msg);
+      msgsEl.appendChild(bubbleEl(msg));
+      scrollEnd();
+    }, 2300);
+  });
+
+  var draft = document.getElementById('draft');
+  draft.addEventListener('input', function () { draft.style.height = 'auto'; draft.style.height = Math.min(draft.scrollHeight, 120) + 'px'; });
+
+  document.getElementById('attachBtn').addEventListener('click', function () {
+    var c = convos[active];
+    var m = { mine: true, att: true, label: 'photo_0412.jpg · 980 KB', t: now() };
+    c.msgs.push(m);
+    msgsEl.appendChild(bubbleEl(m));
+    scrollEnd();
+  });
+
+  document.getElementById('backBtn').addEventListener('click', function () { layout.classList.remove('thread-open'); });
+
+  renderList();
+  renderThread();
+  updateUnread();
+
+  if (new URLSearchParams(location.search).get('new') === '1') {
+    var ta = document.getElementById('draft');
+    ta.placeholder = 'Hi! Is this still available?';
+    ta.focus({ preventScroll: true });
+    if (window.matchMedia('(max-width: 920px)').matches) layout.classList.add('thread-open');
+  }
+})();
+</script>
+
+</body>
+</html>
