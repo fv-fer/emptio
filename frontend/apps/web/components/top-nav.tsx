@@ -1,26 +1,75 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
-  AVATAR_INITIALS, BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
-  SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER,
+  BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
+  SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER, SIGN_IN,
+  TAB_ACCOUNT, TAB_CHATS, TAB_HOME, TAB_SEARCH, TAB_SELL,
 } from "@emptio/i18n";
 
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0].match(/\p{L}/u)?.[0] ?? "";
+  const second = parts[1]?.match(/\p{L}/u)?.[0] ?? "";
+  return (first + second).toUpperCase() || "?";
+}
+
+const TAB_ICONS: Record<string, React.ReactNode> = {
+  home: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m4 11 8-7 8 7" /><path d="M6 9.5V20h12V9.5" /></svg>,
+  search: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>,
+  sell: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>,
+  chats: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16v11H9l-5 4z" /><path d="M8 10h8M8 13h5" /></svg>,
+  account: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="4" /><path d="M4.5 20c1.5-3.5 4-5 7.5-5s6 1.5 7.5 5" /></svg>,
+};
+
 export function TopNav() {
+  const [name, setName] = useState<string | null>(null);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    const sync = () => {
+      setName(localStorage.getItem("emptio.access")
+        ? localStorage.getItem("emptio.name") ?? ""
+        : null);
+    };
+    sync();
+    window.addEventListener("emptio:auth", sync);
+    return () => window.removeEventListener("emptio:auth", sync);
+  }, []);
+
+  const current = (p: string) => pathname === p || pathname.startsWith(p + "/") ? "page" : undefined;
+
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--glass-border)] bg-[var(--glass-surface)] backdrop-blur-xl">
-      <div className="mx-auto flex max-w-6xl items-center gap-5 px-6 py-3">
-        <Link href="/" className="font-display text-xl font-extrabold tracking-tight">
-          {BRAND_NAME}<span className="text-accent">.</span>
-        </Link>
-        <form action="/search" role="search" className="flex flex-1 max-w-md items-center gap-2 rounded-full border border-bdr bg-white/70 px-4 py-2 text-muted">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input name="q" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_ARIA_LABEL} className="w-full border-0 bg-transparent text-sm text-fg outline-none placeholder:text-muted" />
-        </form>
-        <nav className="ml-auto flex items-center gap-3 text-sm font-medium">
-          <Link href="/messages" className="rounded-full px-3 py-2 text-muted hover:bg-fg/5 hover:text-fg">{NAV_MESSAGES}</Link>
-          <Link href="/sell" className="rounded-full border border-bdr bg-white/70 px-4 py-2 font-semibold hover:border-muted">{NAV_SELL}</Link>
-          <Link href="/account" aria-label={NAV_ACCOUNT_ARIA_LABEL} className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-accent to-sun text-xs font-bold text-white">{AVATAR_INITIALS}</Link>
-        </nav>
-      </div>
-    </header>
+    <>
+      <header className="topnav">
+        <div className="container topnav-inner">
+          <Link href="/" className="logo">emptio<em>.</em></Link>
+          <form className="nav-search" action="/search" role="search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input type="search" name="q" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_ARIA_LABEL} />
+          </form>
+          <nav className="nav-links">
+            <Link href="/messages" className="nav-item hide-m" aria-current={current("/messages")}>{NAV_MESSAGES}</Link>
+            <Link href="/sell" className="btn btn-secondary" style={{ minHeight: 38, padding: "7px 15px" }}>{NAV_SELL}</Link>
+            {name === null ? (
+              <Link href="/auth" className="btn btn-primary" style={{ minHeight: 38, padding: "7px 15px" }}>{SIGN_IN}</Link>
+            ) : (
+              <Link href="/account" aria-label={NAV_ACCOUNT_ARIA_LABEL} className="avatar">{initials(name)}</Link>
+            )}
+          </nav>
+        </div>
+      </header>
+
+      <nav className="tabbar" aria-label="Primarna navigacija">
+        <Link href="/" aria-current={current("/")} aria-label={TAB_HOME}>{TAB_ICONS.home}{TAB_HOME}</Link>
+        <Link href="/search" aria-current={current("/search")} aria-label={TAB_SEARCH}>{TAB_ICONS.search}{TAB_SEARCH}</Link>
+        <Link href="/sell" aria-current={current("/sell")} aria-label={TAB_SELL}>{TAB_ICONS.sell}{TAB_SELL}</Link>
+        <Link href="/messages" aria-current={current("/messages")} aria-label={TAB_CHATS}>{TAB_ICONS.chats}{TAB_CHATS}</Link>
+        <Link href="/account" aria-current={current("/account")} aria-label={TAB_ACCOUNT}>{TAB_ICONS.account}{TAB_ACCOUNT}</Link>
+      </nav>
+    </>
   );
 }

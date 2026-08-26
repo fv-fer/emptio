@@ -31,15 +31,20 @@ export default function Search() {
           value={q}
           onChangeText={(t) => void run(t)}
           placeholder={SEARCH_PLACEHOLDER}
-          className="rounded-full border border-neutral-200 px-5 py-3 text-base"
+          placeholderTextColor="#5c646f"
+          className="rounded-full border border-border bg-surface px-5 py-3 text-base text-fg"
         />
       }
       ListEmptyComponent={
-        <Text className="pt-10 text-center text-neutral-400">{SEARCH_EMPTY_HINT}</Text>
+        <Text className="pt-10 text-center text-muted">{SEARCH_EMPTY_HINT}</Text>
       }
       renderItem={({ item }) => (
         <Link href={{ pathname: "/listing/[id]", params: { id: item.id } }} asChild>
-          <Text className="border-b border-neutral-100 py-3">{price(item.price_cents, CURRENCY_SYMBOL)} · {item.title}</Text>
+          <View className="border-b border-border py-3">
+            <Text className="font-display text-lg font-extrabold text-fg">{price(item.price_cents, CURRENCY_SYMBOL)}</Text>
+            <Text className="text-fg">{item.title}</Text>
+            <Text className="mt-0.5 text-xs text-muted">{item.location_name ?? item.category_name}</Text>
+          </View>
         </Link>
       )}
       ItemSeparatorComponent={() => <View />}

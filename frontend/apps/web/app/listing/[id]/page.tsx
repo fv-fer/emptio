@@ -1,8 +1,14 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { gw } from "@/lib/gateway";
 import { price } from "@emptio/api";
+import { Gallery } from "@/components/gallery";
 import { MessageSeller } from "@/components/message-seller";
-import { CURRENCY_SYMBOL, SAFETY_NOTE, SAMPLE_PHOTO } from "@emptio/i18n";
+import {
+  BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
+  LISTING_POSTED_META, PICKUP_LOCATION_HEADING, SAFETY_NOTE, SELLER_LABEL,
+  CONDITION_LABELS,
+} from "@emptio/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -11,36 +17,82 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const l = await gw().listing(id).catch(() => null);
   if (!l) notFound();
 
-  return (
-    <article className="grid gap-8 lg:grid-cols-[1fr_320px]">
-      <div className="space-y-6">
-        <div className="aspect-[16/10] overflow-hidden rounded-lg bg-fg/[0.04]">
-          {l.image_urls?.[0]
-            ? // eslint-disable-next-line @next/next/no-img-element
-              <img src={l.image_urls[0]} alt={l.title} className="h-full w-full object-cover" />
-            : <div className="grid h-full place-items-center text-sm uppercase tracking-widest text-muted">{SAMPLE_PHOTO}</div>}
-        </div>
-        <div>
-          <h1 className="font-display text-3xl font-extrabold">{l.title}</h1>
-          <p className="mt-1 font-mono text-sm text-muted">{l.category_name} · {l.location_name}</p>
-          {l.description ? <p className="mt-4 whitespace-pre-line leading-relaxed">{l.description}</p> : null}
-        </div>
-        {l.attributes && Object.keys(l.attributes).length > 0 ? (
-          <dl className="divide-y divide-bdr rounded-lg border border-bdr bg-white">
-            {Object.entries(l.attributes).map(([k, v]) => (
-              <div key={k} className="flex justify-between px-4 py-2.5 text-sm">
-                <dt className="text-muted capitalize">{k.replace(/_/g, " ")}</dt><dd className="font-medium">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-      </div>
+  const attrs = l.attributes ?? {};
+  const condLabel = CONDITION_LABELS[l.condition ?? ""] ?? l.condition ?? "";
+  const posted = l.created_at ? new Date(l.created_at).toLocaleDateString("hr-HR") : "";
 
-      <aside className="h-fit space-y-4 rounded-lg border border-bdr bg-white p-5 lg:sticky lg:top-20">
-        <p className="font-display text-3xl font-extrabold">{price(l.price_cents, CURRENCY_SYMBOL)}</p>
-        <MessageSeller listingId={l.id} />
-        <p className="text-xs text-muted">{SAFETY_NOTE}</p>
-      </aside>
-    </article>
+  return (
+    <div className="section">
+      <nav className="breadcrumb" aria-label="Putanja">
+        <Link href="/">{BREADCRUMB_HOME}</Link><span className="sep">/</span>
+        {l.category_name ? <><Link href={"/search?category_id=" + l.category_id}>{l.category_name}</Link><span className="sep">/</span></> : null}
+        <span>{l.title}</span>
+      </nav>
+
+      <div className="grid-2-1">
+        <div style={{ minWidth: 0 }}>
+          <Gallery images={l.image_urls ?? []} title={l.title} />
+
+          <h1 style={{ marginTop: 26 }}>{l.title}</h1>
+          <p className="meta" style={{ marginTop: 8 }}>
+            {posted ? posted + " · " : ""}{l.location_name ?? ""} · {l.category_name ?? ""} · {LISTING_POSTED_META} <span className="num">{l.id.slice(0, 8)}</span>
+          </p>
+
+          {l.description ? (
+            <div className="section" style={{ paddingBlock: "28px 0" }}>
+              <h2>{DESCRIPTION_HEADING}</h2>
+              <p style={{ maxWidth: "68ch", marginTop: 12, whiteSpace: "pre-line" }}>{l.description}</p>
+            </div>
+          ) : null}
+
+          {Object.keys(attrs).length > 0 && (
+            <div className="section" style={{ paddingBlock: "28px 0" }}>
+              <h2 style={{ marginBottom: 12 }}>{DETAILS_HEADING}</h2>
+              <table className="attrs">
+                <tbody>
+                  {Object.entries(attrs).map(([k, v]) => (
+                    <tr key={k}>
+                      <th scope="row">{k.replace(/_/g, " ")}</th>
+                      <td>{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="section" style={{ paddingBlock: "28px 0" }}>
+            <h2 style={{ marginBottom: 14 }}>{PICKUP_LOCATION_HEADING}</h2>
+            <div className="loc-card">
+              <div className="mini-map" aria-hidden="true">
+                <svg className="pin" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+              </div>
+              <div>
+                <strong>{l.location_name ?? "nije postavljeno"}</strong>
+                {l.lat != null && l.lon != null ? (
+                  <p className="meta" style={{ marginTop: 4 }}>lat <span className="num">{l.lat.toFixed(4)}</span> · lon <span className="num">{l.lon.toFixed(4)}</span></p>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside className="buy-card">
+          <div className="price-xl">{price(l.price_cents, CURRENCY_SYMBOL)}</div>
+          {condLabel && <span className="pill-cond">{condLabel}</span>}
+          <MessageSeller listingId={l.id} sellerId={l.seller_id} />
+          {l.seller_id ? (
+            <div className="seller-row">
+              <span className="avatar">{l.seller_id.slice(0, 2).toUpperCase()}</span>
+              <div>
+                <strong style={{ fontSize: 14 }}>{SELLER_LABEL}</strong>
+                <p className="meta">{l.seller_id.slice(0, 12)}</p>
+              </div>
+            </div>
+          ) : null}
+          <p className="meta" style={{ fontSize: 11.5 }}>{SAFETY_NOTE}</p>
+        </aside>
+      </div>
+    </div>
   );
 }

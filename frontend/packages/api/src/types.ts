@@ -34,6 +34,8 @@ export interface LocationNode {
   id: string;
   name: string;
   parent_id: string | null;
+  lat?: number;
+  lon?: number;
 }
 
 export interface MediaAsset {
@@ -76,6 +78,8 @@ export interface SearchPage {
 export interface Conversation {
   id: string;
   listing_id?: string;
+  buyer_id?: string;
+  seller_id?: string;
   participants?: string[];
   last_message_at?: string;
 }
@@ -84,7 +88,9 @@ export interface Message {
   id: string;
   conversation_id: string;
   sender_id: string;
-  body: string;
+  /** The service names the payload field `text` (HTTP + WS frames). */
+  text: string;
+  body?: string; // legacy alias, kept for older cached shapes
   created_at: string;
 }
 

@@ -20,7 +20,8 @@ export class GatewayClient {
 
   constructor(private readonly opts: GatewayOptions) {
     this.base = opts.baseUrl.replace(/\/$/, "");
-    this.impl = opts.fetchImpl ?? fetch;
+    // bind: a bare browser `fetch` called as a method throws Illegal invocation.
+    this.impl = opts.fetchImpl ?? fetch.bind(globalThis);
   }
 
   wsUrl(token: string): string {
@@ -148,18 +149,21 @@ export class GatewayClient {
   conversations() {
     return this.request<Conversation[]>("/api/v1/conversations");
   }
-  createConversation(body: { listing_id: string }) {
+  createConversation(body: { listing_id: string; seller_id: string }) {
     return this.request<Conversation>("/api/v1/conversations", { method: "POST", body: JSON.stringify(body) });
   }
   messages(conversationId: string, q?: Query) {
-    return this.request<Message[]>("/api/v1/conversations/" + conversationId + "/messages" + GatewayClient.qs(q));
+    // The service answers JSON null for an empty thread — normalize to [].
+    return this.request<Message[] | null>("/api/v1/conversations/" + conversationId + "/messages" + GatewayClient.qs(q))
+      .then((m) => m ?? []);
   }
   sendMessage(conversationId: string, body: string) {
-    return this.request<Message>("/api/v1/conversations/" + conversationId + "/messages", { method: "POST", body: JSON.stringify({ body }) });
+    // The service reads `text` (inboundFrame/HTTP contract), not `body`.
+    return this.request<Message>("/api/v1/conversations/" + conversationId + "/messages", { method: "POST", body: JSON.stringify({ text: body }) });
   }
 }
 
 export function price(cents?: number, currency = "$"): string {
-  if (cents == null) return "—";
+  if (cents == null) return "na upit";
   return currency + (cents / 100).toLocaleString("en-US");
 }

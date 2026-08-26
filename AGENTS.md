@@ -146,6 +146,11 @@ Everything is rate-limited (100 req, burst 10). Auth split:
   compose) — valid on the docker network, not from the host browser.
 - **Consumers at FirstOffset** replay topic history on first start (including legacy
   non-Avro messages) — they land in DLQ once, then the group commits past them.
+- **coder/websocket rejects cross-origin by default** — a browser WS client sends
+  `Origin`, which must match the request Host or a pattern in `AcceptOptions.OriginPatterns`,
+  else 403. messaging-service's `GET /api/v1/ws` uses `InsecureSkipVerify` (handshake is
+  JWT-gated before Accept; stack CORS is allow-all) — keep that in mind if the endpoint
+  is ever exposed unauthenticated.
 - **Multiple `go.mod` files** (one per service + `internal/go`) — `make tidy` touches all.
 
 ## Agent tooling

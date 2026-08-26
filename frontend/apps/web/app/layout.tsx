@@ -20,12 +20,16 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang={HTML_LANG} className={`${display.variable} ${body.variable} ${mono.variable}`}>
-      <body className="min-h-dvh antialiased">
+      <body className="antialiased">
+        <div className="blob b1" aria-hidden="true" />
+        <div className="blob b2" aria-hidden="true" />
         <TopNav />
-        <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
-        <footer className="border-t border-bdr py-8 text-center text-sm text-muted">
-          {FOOTER_NOTICE}
-          <Link href="/auth" className="underline">{FOOTER_SIGN_IN_LINK}</Link>
+        <main id="content" className="container">{children}</main>
+        <footer className="pagefoot">
+          <div className="container row-between">
+            <span>{FOOTER_NOTICE}<Link href="/auth" className="underline">{FOOTER_SIGN_IN_LINK}</Link></span>
+            <span className="meta">{BRAND_NAME} · REST + Meilisearch</span>
+          </div>
         </footer>
       </body>
     </html>

@@ -24,7 +24,6 @@ export const PASSWORD_PLACEHOLDER = "Lozinka";
 export const SAMPLE_PHOTO = "primjer fotografije";
 export const PHOTO_PLACEHOLDER = "fotografija";
 export const NO_PHOTO_YET = "još nema fotografije";
-export const AVATAR_INITIALS = "AK";
 
 // ── top navigation ───────────────────────────────────────────────────────────
 export const NAV_MESSAGES = "Poruke";
@@ -43,6 +42,7 @@ export const HOME_SUBTITLE =
 export const HOME_SEARCH_PLACEHOLDER = "Što tražite?";
 export const HOME_SEARCH_BUTTON = "Traži";
 export const HOME_CATEGORIES_HEADING = "Kategorije";
+export const HOME_SHOW_ALL_CATEGORIES = "Prikaži sve kategorije";
 export const RECOMMENDED_HEADING = "Preporučeno";
 export const POOL_LABEL = "skup · ";
 export const RECOMMENDATIONS_EMPTY =
@@ -54,6 +54,18 @@ export const RESULTS_FOR_PREFIX = " za „";
 export const RESULTS_QUOTE_END = "”";
 export const RESULTS_FOUND_SUFFIX = " pronađeno";
 export const NO_MATCHES = "Nema pogodaka — probajte s manje riječi.";
+
+// ── search filters sidebar ───────────────────────────────────────────────────
+export const FILTERS_HEADING = "Filtri";
+export const FILTERS_PRICE_LABEL = "Cijena (€)";
+export const FILTERS_FROM = "od";
+export const FILTERS_TO = "do";
+export const FILTERS_APPLY = "Primijeni filtre";
+export const FILTERS_CLEAR = "Očisti filtre";
+export const FILTERS_YES = "Da";
+export const FILTERS_NO = "Ne";
+export const FILTERS_ANY_OPTION = "Svi";
+export const SIDEBAR_CATEGORIES_HEADING = "Kategorije";
 export const PREVIOUS_PAGE = "← Prethodna";
 export const NEXT_PAGE = "Sljedeća stranica →";
 
@@ -96,7 +108,7 @@ export const SEND_BUTTON = "Pošalji";
 // ── sell flow (web wizard + mobile scaffold) ─────────────────────────────────
 export const SELL_STEPS = ["Osnovno", "Kategorija", "Detalji", "Lokacija", "Pregled"] as const;
 export const WHAT_ARE_YOU_SELLING_PLACEHOLDER = "Što prodajete?";
-export const DESCRIPTION_OPTIONAL_PLACEHOLDER = "Opis — neobavezno";
+export const DESCRIPTION_OPTIONAL_PLACEHOLDER = "Opis · neobavezno";
 export const ADD_PHOTOS_BUTTON = "+ Dodaj fotografije";
 export const UPLOADING_STATUS = "učitavanje…";
 export const PHOTO_READY_STATUS = "fotografija spremna";
@@ -114,15 +126,11 @@ export const PRICE_LABEL = "Cijena · €";
 export const PRICE_EXAMPLE_PLACEHOLDER = "340";
 export const PRICE_IN_EUR_PLACEHOLDER = "Cijena u €";
 export const CONDITION_NEW_LABEL = "Novo";
-export const CONDITION_LIKE_NEW_LABEL = "Kao novo";
-export const CONDITION_GOOD_LABEL = "Dobro";
-export const CONDITION_PARTS_LABEL = "Za dijelove";
+export const CONDITION_USED_LABEL = "Korišteno";
 /** Keys are the raw condition values persisted to the listings API. */
 export const CONDITION_LABELS: Record<string, string> = {
   "new": CONDITION_NEW_LABEL,
-  "like-new": CONDITION_LIKE_NEW_LABEL,
-  "good": CONDITION_GOOD_LABEL,
-  "parts": CONDITION_PARTS_LABEL,
+  "used": CONDITION_USED_LABEL,
 };
 export const REVIEW_TITLE_LABEL = "Naslov:";
 export const REVIEW_CATEGORY_LABEL = "Kategorija:";
@@ -140,12 +148,12 @@ export const AD_PUBLISHED_ALERT = "Oglas je objavljen";
 export const PUBLISH_FAILED_ALERT = "Objava nije uspjela";
 export const UNKNOWN_ERROR_FALLBACK = "nepoznata greška";
 export const MEDIA_PIPELINE_NOTE =
-  "Ovdje slijedi učitavanje fotografija — media pipeline je već spojen u @emptio/api.";
+  "Ovdje slijedi učitavanje fotografija · media pipeline je već spojen u @emptio/api.";
 
 // ── listing detail ───────────────────────────────────────────────────────────
 export const MESSAGE_SELLER_BUTTON = "Pošalji poruku prodavatelju";
 export const OPENING_STATUS = "Otvaranje…";
-export const SAFETY_NOTE = "Bez plaćanja unutar aplikacije — dogovorite siguran susret na javnom mjestu.";
+export const SAFETY_NOTE = "Bez plaćanja unutar aplikacije · dogovorite siguran susret na javnom mjestu.";
 
 // ── mobile tabs ──────────────────────────────────────────────────────────────
 export const TAB_HOME = "Početna";
@@ -159,3 +167,114 @@ export const SEARCH_EMPTY_HINT = "Upišite pojam za pretragu — rezultati dolaz
 
 // ── mobile feed ──────────────────────────────────────────────────────────────
 export const WELCOME_BACK_TITLE = "Dobro došli natrag.";
+
+// ── home hero ─────────────────────────────────────────────────────────────────
+export const HOME_EYEBROW = "besplatno objavljivanje · bez naknada";
+export const HOME_HERO_PLACEHOLDER = "Bicikl, kauč, iPhone…";
+export const HOME_ALL_CATEGORIES = "Sve kategorije";
+export const HOME_ALL_LOCATIONS = "Sve lokacije";
+export const HOME_POPULAR_LABEL = "Popularno:";
+export const HOME_POPULAR_TERMS = ["bicikl", "iphone", "kauč", "televizor", "auto"] as const;
+
+// ── search page ───────────────────────────────────────────────────────────────
+export const FILTERS_CATEGORY_LABEL = "Kategorija";
+export const FILTERS_CONDITION_LABEL = "Stanje";
+export const FILTERS_LOCATION_LABEL = "Lokacija · kvart";
+export const FILTERS_CITY_LABEL = "Grad";
+export const FILTERS_RADIUS_LABEL = "Radijus ·";
+export const FILTERS_KM_SUFFIX = " km od vas";
+export const FILTERS_MAPS_TO = "mapira na";
+export const FILTERS_SHOW_RESULTS = "Prikaži rezultate";
+export const FILTERS_REMOVE_ARIA = "Ukloni filtar";
+
+// ── listing detail ────────────────────────────────────────────────────────────
+export const BREADCRUMB_HOME = "Početna";
+export const LISTING_POSTED_META = "objavljeno";
+export const DESCRIPTION_HEADING = "Opis";
+export const DETAILS_HEADING = "Detalji";
+export const PICKUP_LOCATION_HEADING = "Lokacija preuzimanja";
+export const SOLD_BADGE = "Prodano";
+export const SELLER_LABEL = "Prodavatelj";
+export const MESSAGE_SELLER_OPTIONS = [
+  "Je li oglas još dostupan?",
+  "Mogu li doći pogledati?",
+  "Možete li poslati više fotografija?",
+] as const;
+export const MESSAGE_CUSTOM_PLACEHOLDER = "Napišite poruku…";
+export const MESSAGE_OPEN_CONVERSATION = "Otvori razgovor";
+
+// ── sell wizard ───────────────────────────────────────────────────────────────
+export const SELL_TITLE_LABEL = "Što prodajete?";
+export const SELL_TITLE_PLACEHOLDER = "npr. Bicikl, okvir M";
+export const SELL_TITLE_HINT = "Jasan naslov prodaje brže.";
+export const SELL_TITLE_ERROR = "Najmanje 5 znakova: marka, model, veličina.";
+export const SELL_PHOTOS_LABEL = "Fotografije";
+export const SELL_PHOTOS_HINT = "POST /media · WebP inačice automatski · do 10 datoteka";
+export const SELL_DROPZONE_TITLE = "Dodirnite za dodavanje fotografija";
+export const SELL_DROPZONE_SUB = "ili ih povucite ovdje";
+export const SELL_COVER_CHIP = "naslovna";
+export const SELL_PHOTO_COUNT_PREFIX = "fotografija: ";
+export const SELL_PICK_CATEGORY_TITLE = "Odaberite kategoriju";
+export const SELL_PICK_CATEGORY_HINT = "Tri razine, ista taksonomija kao pretraga · GET /categories";
+export const SELL_ITEM_DETAILS_TITLE = "Detalji artikla";
+export const SELL_ITEM_DETAILS_HINT = "Polja se prilagođavaju kategoriji · GET /categories/{id}/attributes";
+export const SELL_ATTR_EMPTY_TITLE = "Ovdje nije potrebno ništa dodatno.";
+export const SELL_ATTR_EMPTY_HINT = "Ova kategorija nema polja atributa, nastavite dalje.";
+export const SELL_DESC_LABEL = "Opis · neobavezno";
+export const SELL_DESC_PLACEHOLDER = "Stanje, starost, mane, što je uključeno…";
+export const SELL_LOCATION_TITLE = "Gdje se artikal nalazi?";
+export const SELL_LOCATION_HINT = "Grad i kvart se koriste za pretragu u blizini.";
+export const SELL_PRICE_NEGOTIABLE = "Cijena po dogovoru";
+export const SELL_REVIEW_TITLE = "Pregled";
+export const SELL_REVIEW_HINT = "Ovako će oglas izgledati nakon objave.";
+export const SELL_GATE_TITLE = "Napišite naslov od najmanje 5 znakova i dodajte barem jednu fotografiju.";
+export const SELL_GATE_CATEGORY = "Odaberite kategoriju do posljednje razine.";
+export const SELL_GATE_DETAILS = "Ispunite obavezna polja kategorije.";
+export const SELL_GATE_LOCATION = "Odaberite grad i unesite cijenu.";
+
+// ── account ───────────────────────────────────────────────────────────────────
+export const ACCOUNT_HEADING = "Račun";
+export const ACCOUNT_EMAIL_VERIFIED = "E-pošta potvrđena";
+export const ACCOUNT_TYPE_ROW = "Vrsta računa";
+export const ACCOUNT_SIGN_IN_ROW = "Prijava";
+export const ACCOUNT_SIGN_IN_EMAIL_ONLY = "E-pošta";
+export const ACCOUNT_MEMBER_SINCE = "Član od";
+export const EDIT_PROFILE = "Uredi profil";
+export const MY_ADS_HEADING = "Moji oglasi";
+export const MY_ADS_BLOCKED_ON_BACKEND = "blokirano na backendu";
+export const MY_ADS_BLOCKED_TITLE = "Ploči prodavatelja nedostaje jedan endpoint";
+export const MY_ADS_BLOCKED_BODY =
+  "Gateway nema način za dohvat vlastitih oglasa: GET /listings filtrira samo po lokaciji i kategoriji. Dodavanje JWT parametra seller_id=me otključava ovaj zaslon: upravljanje oglasima, oznaka prodano ili arhivirano (PATCH /listings/{id}/status već postoji).";
+export const MY_ADS_BLOCKED_TODO = "praćeno kao TODO(open-gap1) u emptio-marketplace-plan.md";
+export const RECENTLY_VIEWED_HEADING = "Nedavno pregledano";
+export const VIEWED_SOURCE = "GET /me/viewed";
+export const CLEAR_HISTORY = "očisti povijest";
+export const VIEWED_EMPTY = "Još niste pregledali nijedan oglas.";
+
+// ── auth ──────────────────────────────────────────────────────────────────────
+export const AUTH_EYEBROW = "Račun";
+export const AUTH_LOGIN_LEAD = "Prijavite se za slanje poruka prodavateljima i objavu vlastitih oglasa.";
+export const AUTH_REGISTER_LEAD = "Stvorite račun za slanje poruka prodavateljima i objavu oglasa.";
+export const AUTH_EMAIL_LABEL = "E-pošta";
+export const AUTH_PASSWORD_LABEL = "Lozinka";
+export const AUTH_DISPLAY_NAME_LABEL = "Ime za prikaz";
+export const AUTH_EMAIL_ERROR = "Unesite ispravnu adresu e-pošte.";
+export const AUTH_PASSWORD_ERROR = "Unesite lozinku.";
+export const AUTH_NAME_ERROR = "Ime za prikaz je obavezno.";
+export const AUTH_OR = "ili";
+export const AUTH_GOOGLE = "Nastavi s Googleom";
+export const AUTH_GOOGLE_UNAVAILABLE = "Google prijava nije spojena na backend, registrirajte se e-poštom.";
+export const AUTH_SHOW_PASSWORD = "Prikaži lozinku";
+export const AUTH_BAD_CREDENTIALS = "Podaci se ne podudaraju s računom.";
+
+// ── messages ──────────────────────────────────────────────────────────────────
+export const MSG_HEADING = "Poruke";
+export const MSG_WS_LIVE = "ws uživo";
+export const MSG_ALL_CHATS = "Svi razgovori";
+export const MSG_UNREAD_SUFFIX = " nepročitano";
+export const MSG_TYPICALLY_REPLIES = "obično odgovara u roku od sat vremena";
+export const MSG_BACK_ARIA = "Natrag na razgovore";
+export const MSG_ATTACH_ARIA = "Dodaj fotografiju";
+export const MSG_SEND_ARIA = "Pošalji poruku";
+export const MSG_TODAY = "Danas";
+export const MSG_YESTERDAY = "Jučer";

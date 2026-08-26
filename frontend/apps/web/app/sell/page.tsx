@@ -4,24 +4,31 @@ import { useEffect, useMemo, useState } from "react";
 import type { AttributeField, Category, Listing } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import {
-  ADD_PHOTOS_BUTTON, ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL,
-  CONDITION_LABELS, CONTINUE_BUTTON, DESCRIPTION_LABEL,
-  DESCRIPTION_OPTIONAL_PLACEHOLDER, LISTING_ID_PREFIX, NEIGHBOURHOOD_LABEL,
-  NEIGHBOURHOOD_OPTIONAL, NO_ATTRIBUTE_FIELDS, PHOTO_READY_STATUS,
-  PICK_CATEGORY_HINT, PUBLISH_AD_BUTTON, PUBLISHING_STATUS, PRICE_EXAMPLE_PLACEHOLDER,
-  PRICE_LABEL, RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
-  REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER, SELECT_PLACEHOLDER,
-  SELL_STEPS, UPLOADING_STATUS, VIEW_LISTING, WHAT_ARE_YOU_SELLING_PLACEHOLDER,
-  YOUR_AD_IS_LIVE, CURRENCY_SYMBOL,
+  ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
+  CONTINUE_BUTTON, CURRENCY_SYMBOL, LISTING_ID_PREFIX, NEIGHBOURHOOD_LABEL,
+  NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE, PRICE_EXAMPLE_PLACEHOLDER,
+  PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS, RETRY_UPLOAD_LINK,
+  REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL, REVIEW_PRICE_LABEL,
+  REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER, SELECT_PLACEHOLDER,
+  SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE, SELL_COVER_CHIP,
+  SELL_DESC_LABEL, SELL_DESC_PLACEHOLDER, SELL_DROPZONE_SUB, SELL_DROPZONE_TITLE,
+  SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, SELL_GATE_TITLE,
+  SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE, SELL_LOCATION_HINT,
+  SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX, SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL,
+  SELL_PICK_CATEGORY_HINT, SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT,
+  SELL_REVIEW_TITLE, SELL_STEPS, SELL_TITLE_ERROR, SELL_TITLE_HINT,
+  SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER, VIEW_LISTING, YOUR_AD_IS_LIVE,
 } from "@emptio/i18n";
 
 const STEPS = SELL_STEPS;
+const GATES = [SELL_GATE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, null] as const;
 
-interface Photo { id: string; status: "uploading" | "ready" | "failed"; pct: number }
+interface Photo { id: string; status: "uploading" | "ready" | "failed"; pct: number; preview?: string; file?: File }
 
 export default function SellPage() {
   const [step, setStep] = useState(0);
   const [title, setTitle] = useState("");
+  const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([{ id: "", status: "failed", pct: 0 }]);
   const [cats, setCats] = useState<Category[]>([]);
@@ -32,8 +39,8 @@ export default function SellPage() {
   const [hoods, setHoods] = useState<{ id: string; name: string }[]>([]);
   const [city, setCity] = useState("");
   const [hood, setHood] = useState("");
-  const [priceCents, setPriceCents] = useState("");
-  const [condition, setCondition] = useState("good");
+  const [price, setPrice] = useState("");
+  const [condition, setCondition] = useState("new");
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
 
@@ -55,15 +62,30 @@ export default function SellPage() {
       const file = input.files?.[0];
       if (!file) return;
       const id = crypto.randomUUID();
-      setPhotos((p) => [...p.filter((x) => x.id !== ""), { id, status: "uploading", pct: 10 }]);
+      const preview = URL.createObjectURL(file);
+      setPhotos((p) => [...p.filter((x) => x.id !== ""), { id, status: "uploading", pct: 10, preview, file }]);
       try {
-        await gw.uploadMedia(file, file.name);
-        setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "ready", pct: 100 } : x)));
+        const asset = await gw.uploadMedia(file, file.name);
+        setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
       } catch {
         setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "failed" } : x)));
       }
     };
     input.click();
+  }
+
+  function removePhoto(p: Photo) {
+    setPhotos((all) => all.filter((x) => x.id !== p.id));
+  }
+
+  function retryPhoto(p: Photo) {
+    if (!p.file) return; // seeded placeholder has no file to re-upload
+    setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "uploading", pct: 20 } : x)));
+    gw.uploadMedia(p.file, p.file.name).then((asset) => {
+      setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
+    }).catch(() => {
+      setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "failed" } : x)));
+    });
   }
 
   const roots = cats.filter((c) => !c.parent_id);
@@ -74,7 +96,6 @@ export default function SellPage() {
     if (!cat.parent_id) {
       const kids = childrenOf(cat.id);
       if (kids.length === 0) {
-        // leaf at level 1
         setPath([cat]);
         setAttrValues({});
         try { setAttrs(await gw.categoryAttributes(cat.id)); } catch { setAttrs([]); }
@@ -95,16 +116,13 @@ export default function SellPage() {
     try { setHoods(await gw.locations(id)); } catch { setHoods([]); }
   }
 
-  function retryPhoto(p: Photo) {
-    setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "uploading", pct: 20 } : x)));
-  }
-
   const leaf = path[path.length - 1];
+  const readyPhotos = photos.filter((p) => p.status === "ready");
   const canContinue = [
-    title.trim().length >= 5 && photos.some((p) => p.status === "ready"),
+    title.trim().length >= 5 && readyPhotos.length > 0,
     Boolean(leaf),
     attrs.filter((a) => a.required).every((a) => attrValues[a.key]),
-    Boolean(city) && Number(priceCents) > 0,
+    Boolean(city) && Number(price) > 0,
     true,
   ][step];
 
@@ -114,12 +132,12 @@ export default function SellPage() {
       const created = await gw.createListing({
         title,
         description,
-        price_cents: Math.round(Number(priceCents) * 100),
+        price_cents: Math.round(Number(price) * 100),
         condition,
         category_id: leaf?.id,
         location_id: hood || city,
         attributes: attrValues,
-        image_urls: photos.filter((p) => p.status === "ready").map((p) => p.id),
+        image_urls: readyPhotos.map((p) => p.id),
       });
       setPublished(created);
     } finally {
@@ -129,145 +147,244 @@ export default function SellPage() {
 
   if (published) {
     return (
-      <div className="mx-auto max-w-md rounded-lg border border-bdr bg-white p-8 text-center">
-        <h1 className="font-display text-2xl font-extrabold">{YOUR_AD_IS_LIVE}</h1>
-        <p className="mt-2 font-mono text-sm text-muted">{LISTING_ID_PREFIX}{published.id}</p>
-        <a href={"/listing/" + published.id} className="mt-6 inline-block rounded-full bg-accent px-6 py-3 font-semibold text-white hover:bg-accent-strong">{VIEW_LISTING}</a>
+      <div className="mx-auto max-w-md rounded-xl border border-bdr bg-white p-8 text-center">
+        <h1 className="text-2xl font-extrabold">{YOUR_AD_IS_LIVE}</h1>
+        <p className="mt-2 meta">{LISTING_ID_PREFIX}<span className="num">{published.id}</span></p>
+        <a href={"/listing/" + published.id} className="btn btn-primary mt-6 inline-block">{VIEW_LISTING}</a>
       </div>
     );
   }
 
+  const stepTwo = childrenOf(path[0]?.id);
+  const stepThree = path[1] ? childrenOf(path[1].id) : [];
+
   return (
-    <div className="mx-auto max-w-2xl space-y-8">
-      <ol className="flex gap-2 font-mono text-xs uppercase tracking-wide">
+    <div style={{ maxWidth: 760, marginInline: "auto" }}>
+      <h1>{POST_AN_AD_TITLE}</h1>
+
+      <ol className="stepper" aria-label="Napredak">
         {STEPS.map((label, i) => (
-          <li key={label} className={i === step ? "font-semibold text-fg" : i < step ? "text-sun-deep" : "text-muted"}>
-            {i + 1}. {label}
+          <li key={label} className={i === step ? "current" : i < step ? "done" : ""}>
+            <span className="step-dot num">{i + 1}</span><span className="lbl">{label}</span>
           </li>
         ))}
       </ol>
 
       {step === 0 && (
-        <section className="space-y-4 rounded-lg border border-bdr bg-white p-6">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={WHAT_ARE_YOU_SELLING_PLACEHOLDER}
-                 className="w-full rounded border border-bdr px-4 py-3 outline-none focus:border-accent" />
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder={DESCRIPTION_OPTIONAL_PLACEHOLDER}
-                    className="min-h-24 w-full rounded border border-bdr px-4 py-3 outline-none focus:border-accent" />
-          <div>
-            <button onClick={addPhoto} className="rounded-full border border-dashed border-bdr px-5 py-3 text-sm font-medium hover:border-sun-deep">{ADD_PHOTOS_BUTTON}</button>
-            <ul className="mt-3 flex flex-wrap gap-2 font-mono text-xs">
-              {photos.map((p) => (
-                <li key={p.id || "seed"} className={"rounded-full px-3 py-1.5 " + (p.status === "ready" ? "bg-sun/40" : p.status === "uploading" ? "bg-accent/10" : "bg-danger/10 text-danger")}>
-                  {p.status === "uploading" ? UPLOADING_STATUS : p.status === "ready" ? PHOTO_READY_STATUS : (
-                    <button onClick={() => retryPhoto(p)} className="underline">{RETRY_UPLOAD_LINK}</button>
-                  )}
-                </li>
-              ))}
-            </ul>
+        <div className="panel">
+          <div className="field">
+            <label htmlFor="title">{SELL_TITLE_LABEL}</label>
+            <input className={"input" + (titleTouched && title.length < 5 ? " err" : "")} id="title" value={title}
+                   onChange={(e) => setTitle(e.target.value)} onBlur={() => setTitleTouched(true)}
+                   placeholder={SELL_TITLE_PLACEHOLDER} maxLength={80} autoComplete="off" />
+            <span className={"err-msg" + (titleTouched && title.length < 5 ? " show" : "")}>{SELL_TITLE_ERROR}</span>
+            <span className="hint">{SELL_TITLE_HINT}</span>
           </div>
-        </section>
+          <h3 style={{ margin: "8px 0 2px" }}>{SELL_PHOTOS_LABEL}</h3>
+          <p className="hint" style={{ margin: "0 0 14px" }}><span className="num">POST /media</span> · {SELL_PHOTOS_HINT}</p>
+          <button className="dropzone" type="button" role="button" tabIndex={0} style={{ width: "100%" }} onClick={addPhoto}>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ margin: "0 auto 10px" }}><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
+            <strong style={{ color: "var(--fg)", fontWeight: 500 }}>{SELL_DROPZONE_TITLE}</strong><br />
+            {SELL_DROPZONE_SUB}
+          </button>
+          {photos.length > 0 && (
+            <div className="pgrid">
+              {photos.map((p, i) => (
+                <div key={p.id || "seed"} className={"pcell" + (i === 0 && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "")}>
+                  {p.preview ? <img src={p.preview} alt="" /> : (
+                    <svg className="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
+                  )}
+                  {i === 0 && p.status === "ready" && <span className="pcover-chip">{SELL_COVER_CHIP}</span>}
+                  {p.status === "uploading" && (
+                    <>
+                      <span className="ppct">{p.pct}%</span>
+                      <span className="pbar" style={{ width: p.pct + "%" }} />
+                    </>
+                  )}
+                  {p.status === "failed" && (
+                    <button className="pretry" onClick={() => retryPhoto(p)}>{RETRY_UPLOAD_LINK}</button>
+                  )}
+                  {p.status === "ready" && (
+                    <span className="ptools">
+                      <button className="ptool" aria-label="Ukloni fotografiju" onClick={() => removePhoto(p)}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" /></svg>
+                      </button>
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="photo-count" aria-live="polite">{SELL_PHOTO_COUNT_PREFIX}{readyPhotos.length}</p>
+        </div>
       )}
 
       {step === 1 && (
-        <section className="space-y-3 rounded-lg border border-bdr bg-white p-6">
-          <div className="flex flex-wrap gap-2">
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_PICK_CATEGORY_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 14px" }}>{SELL_PICK_CATEGORY_HINT}</p>
+          <div className="crumbs" aria-live="polite">
+            {path.map((c, i) => (
+              <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                {i > 0 && <span className="crumb-sep">›</span>}
+                <span className={"crumb" + (i === path.length - 1 && stepTwo.length === 0 ? " leaf" : "")}>{c.name}</span>
+              </span>
+            ))}
+          </div>
+          <div className="cat-tiles">
             {roots.map((c) => (
-              <button key={c.id} onClick={() => void choose(c)}
-                      className={"rounded-full border px-4 py-2 text-sm " + (path[0]?.id === c.id ? "border-accent bg-accent/10" : "border-bdr hover:border-muted")}>
+              <button key={c.id} type="button" className={"cat-tile" + (path[0]?.id === c.id ? " sel" : "")} onClick={() => void choose(c)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" /></svg>
                 {c.name}
               </button>
             ))}
           </div>
-          {childrenOf(path[0]?.id).length > 0 && (
-            <div className="flex flex-wrap gap-2 border-t border-bdr pt-3">
-              {childrenOf(path[0]?.id).map((c) => (
-                <button key={c.id} onClick={() => void choose(c)}
-                        className={"rounded-full border px-4 py-2 text-sm " + (leaf?.id === c.id ? "border-accent bg-accent/10" : "border-bdr hover:border-muted")}>
-                  {c.name}
-                </button>
-              ))}
+          {stepTwo.length > 0 && (
+            <div>
+              <p className="meta lvl-label">{path[0]?.name}</p>
+              <div className="cat-level">
+                {stepTwo.map((c) => (
+                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id || path[1]?.id === c.id}
+                          onClick={() => void choose(c)}>
+                    <span className="grow">{c.name}</span>
+                    {childrenOf(c.id).length > 0 && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 6 6 6-6 6" /></svg>}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
-          {!leaf && <p className="text-sm text-muted">{PICK_CATEGORY_HINT}</p>}
-        </section>
+          {path[1] && stepThree.length > 0 && (
+            <div>
+              <p className="meta lvl-label">{path[1]?.name}</p>
+              <div className="cat-level">
+                {stepThree.map((c) => (
+                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id} onClick={() => void choose(c)}>
+                    <span className="grow">{c.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {step === 2 && (
-        <section className="space-y-4 rounded-lg border border-bdr bg-white p-6">
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_ITEM_DETAILS_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_ITEM_DETAILS_HINT}</p>
           {attrs.length === 0 ? (
-            <p className="text-sm text-muted">{NO_ATTRIBUTE_FIELDS}</p>
+            <div className="panel" style={{ padding: "18px 20px", background: "var(--surface)", borderStyle: "dashed" }}>
+              <strong style={{ fontWeight: 600 }}>{SELL_ATTR_EMPTY_TITLE}</strong>
+              <p className="hint" style={{ margin: "4px 0 0" }}>{SELL_ATTR_EMPTY_HINT}</p>
+            </div>
           ) : attrs.map((a) => (
-            <label key={a.key} className="block text-sm">
-              <span className="font-medium">{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</span>
+            <div className="field" key={a.key}>
+              <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
               {a.values?.length ? (
-                <select value={attrValues[a.key] ?? ""} onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}
-                        className="mt-1 w-full rounded border border-bdr px-3 py-2.5 outline-none focus:border-accent">
+                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
                   <option value="">{SELECT_PLACEHOLDER}</option>
                   {a.values.map((v) => <option key={v}>{v}</option>)}
                 </select>
+              ) : a.type === "number" ? (
+                <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
+                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+              ) : a.type === "boolean" ? (
+                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
+                  <option value="">{SELECT_PLACEHOLDER}</option>
+                  <option value="true">Da</option>
+                  <option value="false">Ne</option>
+                </select>
               ) : (
-                <input value={attrValues[a.key] ?? ""} onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}
-                       className="mt-1 w-full rounded border border-bdr px-3 py-2.5 outline-none focus:border-accent" />
+                <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
               )}
-            </label>
+            </div>
           ))}
-          <label className="block text-sm">
-            <span className="font-medium">{DESCRIPTION_LABEL}</span>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)}
-                      className="mt-1 min-h-20 w-full rounded border border-bdr px-3 py-2.5 outline-none focus:border-accent" />
-          </label>
-        </section>
+          <div className="field" style={{ marginTop: 20 }}>
+            <label htmlFor="desc">{SELL_DESC_LABEL}</label>
+            <textarea className="textarea" id="desc" value={description} onChange={(e) => setDescription(e.target.value)}
+                      placeholder={SELL_DESC_PLACEHOLDER} maxLength={2000} />
+            <span className="hint num" style={{ alignSelf: "flex-end" }}>{description.length} / 2000</span>
+          </div>
+        </div>
       )}
 
       {step === 3 && (
-        <section className="space-y-4 rounded-lg border border-bdr bg-white p-6">
-          <label className="block text-sm">
-            <span className="font-medium">{CITY_LABEL}</span>
-            <select value={city} onChange={(e) => void pickCity(e.target.value)} className="mt-1 w-full rounded border border-bdr px-3 py-2.5">
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_LOCATION_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_LOCATION_HINT}</p>
+          <div className="field">
+            <label htmlFor="city">{CITY_LABEL}</label>
+            <select className="select" id="city" value={city} onChange={(e) => void pickCity(e.target.value)}>
               <option value="">{SELECT_CITY_PLACEHOLDER}</option>
               {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-          </label>
+          </div>
           {hoods.length > 0 && (
-            <label className="block text-sm">
-              <span className="font-medium">{NEIGHBOURHOOD_LABEL}</span>
-              <select value={hood} onChange={(e) => setHood(e.target.value)} className="mt-1 w-full rounded border border-bdr px-3 py-2.5">
+            <div className="field">
+              <label htmlFor="hood">{NEIGHBOURHOOD_LABEL}</label>
+              <select className="select" id="hood" value={hood} onChange={(e) => setHood(e.target.value)}>
                 <option value="">{NEIGHBOURHOOD_OPTIONAL}</option>
                 {hoods.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
               </select>
-            </label>
+            </div>
           )}
-          <label className="block text-sm">
-            <span className="font-medium">{PRICE_LABEL}</span>
-            <input type="number" min="0" value={priceCents} onChange={(e) => setPriceCents(e.target.value)}
-                   placeholder={PRICE_EXAMPLE_PLACEHOLDER} className="mt-1 w-40 rounded border border-bdr px-3 py-2.5" />
-          </label>
-          <fieldset className="flex gap-2">
-            {["new", "like-new", "good", "parts"].map((c) => (
-              <label key={c} className={"cursor-pointer rounded-full border px-4 py-1.5 text-xs " + (condition === c ? "border-fg bg-fg text-white" : "border-bdr text-muted")}>
-                <input type="radio" name="cond" checked={condition === c} onChange={() => setCondition(c)} className="sr-only" />
+          <div className="field">
+            <label htmlFor="price">{PRICE_LABEL}</label>
+            <input className="input num" id="price" type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)}
+                   placeholder={PRICE_EXAMPLE_PLACEHOLDER} style={{ maxWidth: 180 }} />
+          </div>
+          <div className="seg" style={{ marginBottom: 18 }}>
+            {["new", "used"].map((c) => (
+              <label key={c}>
+                <input type="radio" name="cond" checked={condition === c} onChange={() => setCondition(c)} />
                 {CONDITION_LABELS[c]}
               </label>
             ))}
-          </fieldset>
-        </section>
+          </div>
+        </div>
       )}
 
       {step === 4 && (
-        <section className="space-y-2 rounded-lg border border-bdr bg-white p-6 text-sm">
-          <p><span className="text-muted">{REVIEW_TITLE_LABEL}</span> <strong>{title}</strong></p>
-          <p><span className="text-muted">{REVIEW_CATEGORY_LABEL}</span> {path.map((c) => c.name).join(" › ")}</p>
-          <p><span className="text-muted">{REVIEW_PRICE_LABEL}</span> {CURRENCY_SYMBOL}{priceCents}{condition !== "" ? ` · ${CONDITION_LABELS[condition] ?? condition}` : ""}</p>
-          <p><span className="text-muted">{REVIEW_PHOTOS_READY_LABEL}</span> {photos.filter((p) => p.status === "ready").length}</p>
-        </section>
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_REVIEW_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_REVIEW_HINT}</p>
+          <div className="rv-wrap">
+            <div className="lcard">
+              <div className="lcard-media ph">
+                {readyPhotos[0]?.preview ? <img src={readyPhotos[0].preview} alt="" /> : (
+                  <svg className="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
+                )}
+              </div>
+              <div className="lcard-body">
+                <div className="price">{CURRENCY_SYMBOL}{price || "na upit"}</div>
+                <div className="lcard-title">{title || "nije postavljeno"}</div>
+                <div className="lcard-meta"><span>{hood || city ? (hoods.find((h) => h.id === hood)?.name ?? cities.find((c) => c.id === city)?.name ?? "") : ""}</span><span className="num">{readyPhotos.length}</span></div>
+              </div>
+            </div>
+            <dl>
+              <div className="review-row"><dt>{REVIEW_TITLE_LABEL}</dt><dd>{title || "nije postavljeno"}</dd></div>
+              <div className="review-row"><dt>{REVIEW_CATEGORY_LABEL}</dt><dd>{path.map((c) => c.name).join(" › ")}</dd></div>
+              <div className="review-row"><dt>{REVIEW_PRICE_LABEL}</dt><dd>{CURRENCY_SYMBOL}{price || "na upit"} · {CONDITION_LABELS[condition]}</dd></div>
+              <div className="review-row"><dt>{REVIEW_PHOTOS_READY_LABEL}</dt><dd className="num">{readyPhotos.length}</dd></div>
+            </dl>
+          </div>
+        </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <button disabled={step === 0} onClick={() => setStep(step - 1)} className="rounded-full border border-bdr px-5 py-2.5 font-medium disabled:opacity-40">{BACK_BUTTON}</button>
+      <div className="row-between" style={{ marginTop: 20 }}>
+        <button type="button" className="btn btn-secondary" disabled={step === 0} onClick={() => setStep(step - 1)}>{BACK_BUTTON}</button>
+        <p className="hint gate-hint" role="status" style={{ flex: 1, textAlign: "right", marginRight: 8 }}>
+          {GATES[step] ? (canContinue ? "" : GATES[step]) : ""}
+        </p>
         {step < 4 ? (
-          <button disabled={!canContinue} onClick={() => setStep(step + 1)} className="rounded-full bg-accent px-6 py-2.5 font-semibold text-white shadow disabled:bg-accent/30">{CONTINUE_BUTTON}</button>
+          <button type="button" className="btn btn-primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>{CONTINUE_BUTTON}</button>
         ) : (
-          <button disabled={!canContinue || publishing} onClick={publish} className="rounded-full bg-accent px-6 py-2.5 font-semibold text-white shadow disabled:bg-accent/30">{publishing ? PUBLISHING_STATUS : PUBLISH_AD_BUTTON}</button>
+          <button type="button" className="btn btn-primary" disabled={!canContinue || publishing} onClick={() => void publish()}>
+            {publishing ? PUBLISHING_STATUS : PUBLISH_AD_BUTTON}
+          </button>
         )}
       </div>
     </div>

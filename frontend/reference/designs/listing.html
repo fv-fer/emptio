@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hardtail mountain bike, frame M · emptio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  /* ── tokens · market direction (plan §9) ─────────────────────────────── */
+  :root {
+    --bg:      oklch(0.982 0.008 245);
+    --surface: oklch(1 0 0);
+    --fg:      oklch(0.24 0.03 260);
+    --muted:   oklch(0.50 0.02 255);
+    --border:  oklch(0.912 0.01 255);
+    --accent:  oklch(0.55 0.16 252);
+    --accent-strong: oklch(0.47 0.17 253);
+    --sun:     oklch(0.88 0.13 95);
+    --sun-deep: oklch(0.47 0.12 72);
+    --success: oklch(0.54 0.13 152);
+    --danger:  oklch(0.52 0.19 27);
+    --sky:     oklch(0.82 0.075 230);
+    --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+    --sun-soft:    color-mix(in oklch, var(--sun) 34%, transparent);
+    --fg-soft:     color-mix(in oklch, var(--fg) 5%, transparent);
+    --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
+    --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
+    --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+    --font-body:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono:    'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --fs-h1: clamp(22px, 2.8vw, 32px);
+    --fs-h3: 16.5px;
+    --gap-xs: 8px; --gap-sm: 12px; --gap-md: 20px; --gap-lg: 32px; --gap-xl: 56px;
+    --container: 1200px; --gutter: 24px;
+    --radius: 12px; --radius-lg: 18px;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.55; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  img, svg { display: block; max-width: 100%; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; padding: 0; }
+  p { text-wrap: pretty; } h1, h2, h3 { text-wrap: balance; margin: 0; font-family: var(--font-display); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  .container { max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); }
+  .section { padding-block: clamp(28px, 4vw, 44px); }
+  h1 { font-family: var(--font-display); font-size: var(--fs-h1); line-height: 1.18; letter-spacing: -0.018em; font-weight: 800; }
+  h2 { font-family: var(--font-display); font-size: clamp(19px, 2vw, 23px); letter-spacing: -0.012em; font-weight: 700; }
+  h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
+  .meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  .row { display: flex; align-items: center; gap: var(--gap-md); }
+  .grid-2-1 { display: grid; grid-template-columns: minmax(0,7fr) minmax(300px,4fr); gap: var(--gap-lg); align-items: start; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap-md); }
+  @media (max-width: 920px) { .grid-2-1, .grid-4 { grid-template-columns: 1fr; } }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; min-height: 46px; width: 100%; border-radius: 999px; border: 0; font-size: 15px; font-weight: 600; transition: transform 0.15s cubic-bezier(0.23,1,0.32,1), box-shadow 0.2s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+  .btn-primary { background: var(--accent); color: var(--surface); box-shadow: 0 8px 22px color-mix(in oklch, var(--accent) 30%, transparent), 3px 3px 0 var(--accent-strong); }
+  .btn-primary:hover { background: var(--accent-strong); transform: translate(-2px, -2px); box-shadow: 0 12px 26px color-mix(in oklch, var(--accent) 38%, transparent), 5px 5px 0 var(--accent-strong); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-secondary { background: var(--glass-surface); color: var(--fg); border: 1px solid var(--glass-border); backdrop-filter: blur(8px); }
+  .btn-secondary:hover { border-color: var(--muted); transform: translateY(-2px); }
+
+  .topnav { position: sticky; top: 0; z-index: 30; background: color-mix(in oklch, var(--surface) 58%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--glass-border); }
+  .topnav-inner { display: flex; align-items: center; gap: var(--gap-md); padding-block: 12px; }
+  .nav-search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 9px; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 999px; padding: 9px 16px; color: var(--muted); transition: border-color .15s ease; backdrop-filter: blur(8px); }
+  .nav-search:focus-within { border-color: var(--accent); }
+  .nav-search input { flex: 1; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--fg); min-width: 0; }
+
+  .logo { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.015em; display: inline-flex; align-items: baseline; }
+  .logo em { font-style: normal; color: var(--accent); }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--gap-sm); }
+  .nav-links a.nav-item { font-size: 14px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-radius: 999px; }
+  .nav-links a.nav-item:hover { color: var(--fg); background: var(--fg-soft); }
+  .avatar { width: 37px; height: 37px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; }
+  @media (max-width: 920px) { .nav-links a.nav-item.hide-m { display: none; } }
+
+  .tabbar { display: none; }
+  @media (max-width: 920px) {
+    body { padding-bottom: 66px; }
+    .tabbar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: flex; background: color-mix(in oklch, var(--surface) 66%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-top: 1px solid var(--glass-border); padding-bottom: env(safe-area-inset-bottom); }
+    .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 10px; font-size: 10.5px; font-weight: 500; color: var(--muted); }
+    .tabbar a svg { width: 22px; height: 22px; }
+    .tabbar a[aria-current] { color: var(--accent-strong); }
+  }
+  .pagefoot { padding-block: var(--gap-lg); color: var(--muted); font-size: 13px; border-top: 1px solid var(--glass-border); }
+
+  .breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 16px; flex-wrap: wrap; }
+  .breadcrumb a:hover { color: var(--fg); }
+  .breadcrumb .sep { color: var(--border); }
+
+  /* neutral · no tint, no gradient */
+  .ph { position: relative; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 3.5%, var(--surface)); }
+  .ph > svg.ph-glyph { width: 26%; max-width: 110px; color: color-mix(in oklch, var(--fg) 42%, transparent); }
+  .ph-cap { position: absolute; left: 12px; bottom: 10px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+
+  .gallery-main { aspect-ratio: 4 / 3; border-radius: var(--radius-lg); border: 1px solid var(--border); overflow: hidden; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+  .thumb { aspect-ratio: 4 / 3; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; cursor: pointer; padding: 0; }
+  .thumb[aria-selected="true"] { outline: 2px solid var(--sun-deep); outline-offset: 1px; }
+  .thumb .ph > svg.ph-glyph { width: 40%; max-width: 44px; }
+
+  .buy-card { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 22px; position: sticky; top: 76px; display: grid; gap: 14px; }
+  .price-xl { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: -0.01em; }
+  .pill-cond { display: inline-flex; align-self: flex-start; align-items: center; padding: 4px 11px; background: var(--sun-soft); color: var(--fg); border-radius: 999px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; }
+  .seller-row { display: flex; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .seller-row .avatar { width: 42px; height: 42px; font-size: 14px; }
+
+  .attrs { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .attrs th, .attrs td { text-align: left; padding: 11px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .attrs th { width: 38%; color: var(--muted); font-weight: 500; }
+
+  .loc-card { display: flex; gap: 14px; align-items: flex-start; background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 18px; }
+  .mini-map { width: 74px; height: 74px; flex: none; border-radius: 10px; border: 1px dashed var(--border); position: relative; overflow: hidden; background: linear-gradient(var(--fg-soft), transparent); }
+  .mini-map::after { content: ''; position: absolute; inset: 0; background:
+    linear-gradient(color-mix(in oklch, var(--fg) 10%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklch, var(--fg) 10%, transparent) 1px, transparent 1px);
+    background-size: 12px 12px; opacity: .6; }
+  .pin { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); color: var(--sun-deep); z-index: 1; }
+
+  .lcard { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; transition: border-color 0.15s ease, transform 0.2s cubic-bezier(0.23,1,0.32,1), box-shadow 0.2s ease; }
+  .lcard:hover { transform: translateY(-4px); border-color: color-mix(in oklch, var(--accent) 34%, var(--glass-border)); box-shadow: 0 22px 48px color-mix(in oklch, var(--accent) 16%, transparent); }
+  .lcard-media { aspect-ratio: 4 / 3; }
+  .lcard-body { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 5px; }
+  .price { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17.5px; letter-spacing: -0.01em; }
+  .lcard-title { font-size: 14.5px; font-weight: 500; line-height: 1.35; }
+  .lcard-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12.5px; }
+
+  .modal-backdrop { display: none; position: fixed; inset: 0; z-index: 50; background: color-mix(in oklch, var(--fg) 34%, transparent); padding: 20px; align-items: center; justify-content: center; }
+  .modal-backdrop.open { display: flex; }
+  .modal { background: var(--surface); border-radius: var(--radius-lg); max-width: 440px; width: 100%; padding: 26px; box-shadow: 0 24px 64px color-mix(in oklch, var(--fg) 30%, transparent); }
+  .radio-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 14.5px; cursor: pointer; }
+  .radio-line:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  /* ── market system · ambient blobs ──────────────────────────────── */
+  .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(72px); pointer-events: none; }
+  .b1 { width: 480px; height: 480px; left: -140px; top: -110px; background: radial-gradient(circle, color-mix(in oklch, var(--accent) 20%, transparent), transparent 68%); }
+  .b2 { width: 540px; height: 540px; right: -170px; top: 190px; background: radial-gradient(circle, color-mix(in oklch, var(--sky) 36%, transparent), transparent 68%); }
+  main, header, footer, .tabbar { position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+
+<header class="topnav" data-od-id="topnav">
+  <div class="container topnav-inner">
+    <a class="logo" href="home-market.html">emptio<em>.</em></a>
+    <form class="nav-search" action="search.html" role="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" placeholder="Search listings…" aria-label="Search listings" />
+    </form>
+    <div class="nav-links">
+      <a class="nav-item hide-m" href="messages.html">Messages</a>
+      <a class="btn btn-secondary" href="sell.html" style="min-height:38px; padding: 7px 15px;">Sell</a>
+      <a class="avatar" href="account.html" aria-label="Account (demo user)">AK</a>
+    </div>
+  </div>
+</header>
+
+<div class="blob b1" aria-hidden="true"></div>
+<div class="blob b2" aria-hidden="true"></div>
+
+<main id="content">
+<section class="section" data-od-id="listing-detail">
+  <div class="container">
+
+    <nav class="breadcrumb" aria-label="Breadcrumb" data-od-id="breadcrumb">
+      <a href="home-market.html">Home</a><span class="sep">/</span>
+      <a href="search.html?category_ids=sports">Sports &amp; Outdoors</a><span class="sep">/</span>
+      <span>Mountain bike, frame M</span>
+    </nav>
+
+    <div class="grid-2-1">
+
+      <div style="min-width: 0;">
+        <div class="gallery-main ph" id="mainShot" data-od-id="gallery-main">
+          <svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg>
+          <span class="ph-cap">photo 1 of 4 · sample</span>
+        </div>
+        <div class="thumbs" role="tablist" aria-label="Listing photos">
+          <button class="thumb" role="tab" aria-selected="true" aria-label="Photo 1"><div class="ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg></div></button>
+          <button class="thumb" role="tab" aria-selected="false" aria-label="Photo 2, rear wheel"><div class="ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/></svg></div></button>
+          <button class="thumb" role="tab" aria-selected="false" aria-label="Photo 3, drivetrain"><div class="ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="9" cy="13" r="4"/><circle cx="17.5" cy="8.5" r="2.6"/><path d="M9 13 17.5 8.5"/></svg></div></button>
+          <button class="thumb" role="tab" aria-selected="false" aria-label="Photo 4, handlebar"><div class="ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4 9c3 0 4.5-2 8-2s5 2 8 2M12 7v5"/><circle cx="12" cy="14.5" r="2"/></svg></div></button>
+        </div>
+
+        <h1 style="margin-top: 26px;" data-od-id="listing-title">Hardtail mountain bike, frame M</h1>
+        <p class="meta" style="margin-top: 8px;">Posted 2h ago · Riverside · listing id <span class="num">lst_9f3k27</span></p>
+
+        <div class="section" style="padding-block: 28px 0;" data-od-id="description">
+          <h2>Description</h2>
+          <p style="color: var(--fg); max-width: 68ch; margin-top: 12px;">Selling my hardtail after upgrading to a full-suspension frame. Ridden two seasons on forest trails, never crashed hard. Shifts cleanly through all 21 gears, hydraulic brakes bled last month. Frame size M; I'm 178 cm and it fits well.</p>
+          <p style="color: var(--fg); max-width: 68ch; margin: 10px 0 0;">Comes with the original pedals, a bottle cage and a spare inner tube. Happy to meet at the Riverside station so you can take a test ride.</p>
+        </div>
+
+        <div class="section" style="padding-block: 28px 0;" data-od-id="attributes">
+          <h2 style="margin-bottom: 6px;">Details</h2>
+          <p class="meta" style="margin: 4px 0 10px;">GET /categories/{id}/attributes · per-category schema</p>
+          <table class="attrs">
+            <tbody>
+              <tr><th scope="row">Condition</th><td>Used, good</td></tr>
+              <tr><th scope="row">Brand</th><td>Trek</td></tr>
+              <tr><th scope="row">Frame size</th><td>M (17″)</td></tr>
+              <tr><th scope="row">Gears</th><td>21-speed Shimano</td></tr>
+              <tr><th scope="row">Brakes</th><td>Hydraulic disc</td></tr>
+              <tr><th scope="row">Wheel size</th><td>29″</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section" style="padding-block: 28px 0;" data-od-id="location-block">
+          <h2 style="margin-bottom: 14px;">Pickup location</h2>
+          <div class="loc-card">
+            <div class="mini-map" aria-hidden="true"><svg class="pin" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+            <div>
+              <h3>Riverside</h3>
+              <p class="meta" style="margin-top: 4px;">lat 52.5103 · lon 13.4411 · radius filter friendly</p>
+              <p style="margin: 6px 0 0; font-size: 14px; color: var(--muted);">Exact meeting point is agreed in chat.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="buy-card" data-od-id="buy-card" aria-label="Price and contact">
+        <div class="price-xl">$340</div>
+        <span class="pill-cond">Used · good</span>
+        <a class="btn btn-primary" href="messages.html?new=1" data-od-id="cta-message-seller">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg>
+          Message seller
+        </a>
+        <p class="meta" style="text-align:center;">creates POST /conversations · replies by chat only</p>
+        <div class="seller-row">
+          <span class="avatar" aria-hidden="true">JD</span>
+          <div>
+            <h3>Jonas D.</h3>
+            <p class="meta" style="margin-top:2px;">Member since 2024 · 3 active ads</p>
+          </div>
+        </div>
+        <button class="btn btn-secondary" id="reportBtn" data-od-id="cta-report">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 21V4M5 5c2-.8 4-.8 6 0s4 .8 6 0v8c-2 .8-4 .8-6 0s-4-.8-6 0"/></svg>
+          Report this listing
+        </button>
+      </aside>
+
+    </div>
+
+    <div class="section" style="padding-block: 40px 0;" data-od-id="similar">
+      <div class="row-between" style="margin-bottom: 16px;">
+        <h2>Similar listings</h2>
+        <a class="meta" href="search.html" style="text-decoration:none;">more in Sports &amp; Outdoors →</a>
+      </div>
+      <div class="grid-4">
+        <a class="lcard" href="search.html"><div class="lcard-media ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg></div><div class="lcard-body"><div class="price">$520</div><div class="lcard-title">Full-suspension MTB, frame L</div><div class="lcard-meta"><span>Old Town</span><span class="num">6h ago</span></div></div></a>
+        <a class="lcard" href="search.html"><div class="lcard-media ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/></svg></div><div class="lcard-body"><div class="price">$190</div><div class="lcard-title">Kids mountain bike, frame S</div><div class="lcard-meta"><span>Riverside</span><span class="num">2d ago</span></div></div></a>
+        <a class="lcard" href="search.html"><div class="lcard-media ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9.5" cy="9.5" r="1.6"/><path d="m4 17 5-5 4 4 3-3 4 4"/></svg></div><div class="lcard-body"><div class="price">$95</div><div class="lcard-title">Cycling computer GPS</div><div class="lcard-meta"><span>North Quarter</span><span class="num">1d ago</span></div></div></a>
+        <a class="lcard" href="search.html"><div class="lcard-media ph"><svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3.5 16c.2-1.8 1.3-2.3 2.8-2.9l3.2-1.3 2.4-2.8c2 .4 3.9 1.9 6.3 2.4 1.7.4 2.3 1.2 2.3 2.6v2H3.5z"/><path d="M3.5 18.5h17"/></svg></div><div class="lcard-body"><div class="price">$60</div><div class="lcard-title">MTB shoes, EU 43, SPD</div><div class="lcard-meta"><span>Harbor District</span><span class="num">3d ago</span></div></div></a>
+      </div>
+    </div>
+
+  </div>
+</section>
+</main>
+
+<footer class="pagefoot" data-od-id="footer">
+  <div class="container row-between">
+    <span>© emptio · prototype</span>
+    <span class="meta">meet in public · pay in person · report abuse</span>
+  </div>
+</footer>
+
+<nav class="tabbar" data-od-id="mobile-tabbar" aria-label="Primary">
+  <a href="home-market.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></svg>Home</a>
+  <a href="search.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</a>
+  <a href="sell.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Sell</a>
+  <a href="messages.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg>Chats</a>
+  <a href="account.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Account</a>
+</nav>
+
+<div class="modal-backdrop" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+  <div class="modal" data-od-id="report-modal">
+    <div id="reportForm">
+      <div class="row-between" style="margin-bottom: 14px;">
+        <h2 id="reportTitle">Report listing</h2>
+        <button id="closeModal" aria-label="Close" style="color:var(--muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+      </div>
+      <p style="margin: 0 0 16px; color: var(--muted); font-size: 14px;">POST /listings/{id}/reports; our trust service reviews within a day.</p>
+      <div style="display:grid; gap: 9px;">
+        <label class="radio-line"><input type="radio" name="reason" checked /> Scam or fraud suspected</label>
+        <label class="radio-line"><input type="radio" name="reason" /> Sold elsewhere or duplicate</label>
+        <label class="radio-line"><input type="radio" name="reason" /> Wrong category or spam</label>
+        <label class="radio-line"><input type="radio" name="reason" /> Prohibited item</label>
+      </div>
+      <button class="btn btn-primary" id="submitReport" style="margin-top: 18px;">Submit report</button>
+    </div>
+    <div id="reportDone" style="display:none; text-align:center; padding: 12px 0;">
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="1.6" style="margin: 0 auto 14px;"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg>
+      <h3>Thanks, report received</h3>
+      <p class="meta" style="margin-top: 6px;">event published · trust.flagged</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var main = document.getElementById('mainShot');
+  var captions = ['photo 1 of 4 · sample', 'photo 2 of 4 · rear wheel', 'photo 3 of 4 · drivetrain', 'photo 4 of 4 · handlebar'];
+  document.querySelectorAll('.thumb').forEach(function (t, i) {
+    t.addEventListener('click', function () {
+      document.querySelectorAll('.thumb').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+      t.setAttribute('aria-selected', 'true');
+      main.querySelector('.ph-cap').textContent = captions[i];
+      var glyphs = main.querySelectorAll('svg.ph-glyph');
+      if (!glyphs.length) return;
+      var g = glyphs[0];
+      var src = t.querySelector('svg.ph-glyph');
+      if (src) g.innerHTML = src.innerHTML;
+    });
+  });
+
+  var modal = document.getElementById('reportModal');
+  function open() { modal.classList.add('open'); document.getElementById('closeModal').focus(); }
+  function close() { modal.classList.remove('open'); document.getElementById('reportBtn').focus(); }
+  document.getElementById('reportBtn').addEventListener('click', open);
+  document.getElementById('closeModal').addEventListener('click', close);
+  modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && modal.classList.contains('open')) close(); });
+  document.getElementById('submitReport').addEventListener('click', function () {
+    document.getElementById('reportForm').style.display = 'none';
+    document.getElementById('reportDone').style.display = '';
+  });
+})();
+</script>
+
+</body>
+</html>

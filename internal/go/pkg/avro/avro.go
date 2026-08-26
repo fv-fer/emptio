@@ -158,6 +158,20 @@ func GetFloat64(m map[string]interface{}, key string) float64 {
 	return 0
 }
 
+// GetStringSlice extracts an array<string> field (Avro array), returning an
+// empty slice when absent or of the wrong shape.
+func GetStringSlice(m map[string]interface{}, key string) []string {
+	out := []string{}
+	if v, ok := m[key].([]interface{}); ok {
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
 // GetStringMap extracts a map<string,string> field (Avro map), returning an
 // empty map when absent or of the wrong shape.
 func GetStringMap(m map[string]interface{}, key string) map[string]string {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Image, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { price } from "@emptio/api";
 import { gw } from "@/src/api";
@@ -14,25 +14,29 @@ export default function ListingDetail() {
     gw.listing(id).then(setListing).catch(() => setListing(null));
   }, [id]);
 
-  if (!listing) return <ActivityIndicator className="mt-10" />;
+  if (!listing) return <ActivityIndicator className="mt-10" color="#0c72cb" />;
 
   return (
-    <ScrollView className="flex-1 bg-white" contentContainerClassName="p-4 gap-4">
-      <View className="aspect-video items-center justify-center rounded-xl bg-neutral-100">
-        <Text className="text-xs uppercase tracking-widest text-neutral-400">{SAMPLE_PHOTO}</Text>
+    <ScrollView className="flex-1 bg-surface" contentContainerClassName="p-4 gap-4">
+      <View className="aspect-video items-center justify-center overflow-hidden rounded-lg bg-fg-soft">
+        {listing.image_urls?.[0] ? (
+          <Image source={{ uri: listing.image_urls[0] }} className="h-full w-full" resizeMode="cover" />
+        ) : (
+          <Text className="text-xs uppercase tracking-widest text-muted">{SAMPLE_PHOTO}</Text>
+        )}
       </View>
       <View className="gap-1">
-        <Text className="text-3xl font-extrabold">{price(listing.price_cents, CURRENCY_SYMBOL)}</Text>
-        <Text className="text-xl font-bold">{listing.title}</Text>
-        <Text className="text-sm text-neutral-500">{listing.category_name} · {listing.location_name}</Text>
+        <Text className="font-display text-3xl font-extrabold text-fg">{price(listing.price_cents, CURRENCY_SYMBOL)}</Text>
+        <Text className="text-xl font-bold text-fg">{listing.title}</Text>
+        <Text className="text-sm text-muted">{listing.category_name} · {listing.location_name}</Text>
       </View>
-      {listing.description ? <Text>{listing.description}</Text> : null}
+      {listing.description ? <Text className="text-fg">{listing.description}</Text> : null}
       {listing.attributes && Object.keys(listing.attributes).length > 0 ? (
-        <View className="rounded-xl border border-neutral-200">
+        <View className="rounded-lg border border-border">
           {Object.entries(listing.attributes).map(([k, v]) => (
-            <View key={k} className="flex-row justify-between border-b border-neutral-200 px-4 py-2.5 last:border-b-0">
-              <Text className="text-neutral-500">{k.replace(/_/g, " ")}</Text>
-              <Text className="font-medium">{String(v)}</Text>
+            <View key={k} className="flex-row justify-between border-b border-border px-4 py-2.5 last:border-b-0">
+              <Text className="text-muted">{k.replace(/_/g, " ")}</Text>
+              <Text className="font-medium text-fg">{String(v)}</Text>
             </View>
           ))}
         </View>

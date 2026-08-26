@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign in · emptio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  /* ── tokens · market direction (plan §9) ─────────────────────────────── */
+  :root {
+    --bg:      oklch(0.982 0.008 245);
+    --surface: oklch(1 0 0);
+    --fg:      oklch(0.24 0.03 260);
+    --muted:   oklch(0.50 0.02 255);
+    --border:  oklch(0.912 0.01 255);
+    --accent:  oklch(0.55 0.16 252);
+    --accent-strong: oklch(0.47 0.17 253);
+    --sun:     oklch(0.88 0.13 95);
+    --sun-deep: oklch(0.47 0.12 72);
+    --success: oklch(0.54 0.13 152);
+    --danger:  oklch(0.52 0.19 27);
+    --sky:     oklch(0.82 0.075 230);
+    --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+    --sun-soft:    color-mix(in oklch, var(--sun) 34%, transparent);
+    --fg-soft:     color-mix(in oklch, var(--fg) 5%, transparent);
+    --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
+    --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
+    --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+    --font-body:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono:    'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --fs-h1: clamp(22px, 2.8vw, 30px);
+    --gap-xs: 8px; --gap-sm: 12px; --gap-md: 20px; --gap-lg: 32px;
+    --container: 780px; --gutter: 24px;
+    --radius: 12px; --radius-lg: 18px;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.55; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  img, svg { display: block; max-width: 100%; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; padding: 0; }
+  p { text-wrap: pretty; } h1, h2, h3 { text-wrap: balance; margin: 0; font-family: var(--font-display); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  .container { max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); }
+  h1 { font-family: var(--font-display); font-size: var(--fs-h1); letter-spacing: -0.02em; font-weight: 800; }
+  h3 { font-size: 16px; font-weight: 700; }
+  .meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; gap: var(--gap-md); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 20px; min-height: 46px; border-radius: 999px; border: 0; font-size: 15px; font-weight: 600; transition: transform 0.15s cubic-bezier(0.23,1,0.32,1), box-shadow 0.2s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+  .btn-primary { background: var(--accent); color: var(--surface); box-shadow: 0 8px 22px color-mix(in oklch, var(--accent) 30%, transparent), 3px 3px 0 var(--accent-strong); }
+  .btn-primary:hover { background: var(--accent-strong); transform: translate(-2px, -2px); box-shadow: 0 12px 26px color-mix(in oklch, var(--accent) 38%, transparent), 5px 5px 0 var(--accent-strong); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-secondary { background: var(--glass-surface); color: var(--fg); border: 1px solid var(--glass-border); backdrop-filter: blur(8px); }
+  .btn-secondary:hover { border-color: var(--muted); transform: translateY(-2px); }
+  .btn-block { width: 100%; }
+
+  /* unified top navigation · identical on every page */
+  .topnav { position: sticky; top: 0; z-index: 30; background: color-mix(in oklch, var(--surface) 58%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--glass-border); }
+  .topnav-inner { display: flex; align-items: center; gap: var(--gap-md); padding-block: 12px; }
+  .logo { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.015em; display: inline-flex; align-items: baseline; }
+  .logo em { font-style: normal; color: var(--accent); }
+  .nav-search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 9px; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 999px; padding: 9px 16px; color: var(--muted); transition: border-color .15s ease; backdrop-filter: blur(8px); }
+  .nav-search:focus-within { border-color: var(--accent); }
+  .nav-search input { flex: 1; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--fg); min-width: 0; }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--gap-sm); }
+  .nav-links a.nav-item { font-size: 14px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-radius: 999px; }
+  .nav-links a.nav-item:hover { color: var(--fg); background: var(--fg-soft); }
+  .avatar { width: 37px; height: 37px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; }
+  @media (max-width: 920px) { .topnav .meta, .nav-search, .nav-links a.nav-item.hide-m { display: none; } }
+
+  .tabbar { display: none; }
+  @media (max-width: 920px) {
+    body { padding-bottom: 66px; }
+    .tabbar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: flex; background: color-mix(in oklch, var(--surface) 66%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-top: 1px solid var(--glass-border); padding-bottom: env(safe-area-inset-bottom); }
+    .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 10px; font-size: 10.5px; font-weight: 500; color: var(--muted); }
+    .tabbar a svg { width: 22px; height: 22px; }
+    .tabbar a[aria-current] { color: var(--accent-strong); }
+  }
+  .pagefoot { padding-block: var(--gap-lg); color: var(--muted); font-size: 13px; border-top: 1px solid var(--glass-border); }
+
+  /* auth screen */
+  .auth-head { margin-top: clamp(28px, 5vw, 56px); }
+  .eyebrow { display: inline-block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--accent-strong); background: var(--sun-soft); border-radius: 999px; padding: 5px 14px; margin: 0 0 var(--gap-sm); }
+  .hl { background: linear-gradient(180deg, transparent 56%, var(--sun) 44%); padding-inline: 3px; border-radius: 3px; }
+  .lead { color: var(--muted); max-width: 46ch; margin: 10px 0 26px; }
+  .panel { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 26px; }
+  .auth-panel { max-width: 480px; margin-bottom: clamp(40px, 6vw, 72px); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+  .seg label { padding: 7px 16px; border-radius: 999px; font-size: 13.5px; font-weight: 500; color: var(--muted); cursor: pointer; transition: all .15s ease; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(input:checked) { background: var(--fg); color: var(--surface); }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .seg-block { display: flex; margin-bottom: 22px; }
+  .seg-block label { flex: 1; text-align: center; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .field > label { font-size: 13.5px; font-weight: 500; }
+  .input { width: 100%; padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit; font-size: 15px; }
+  .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .err-msg { display: none; font-size: 12.5px; color: var(--danger); }
+  .err-msg.show { display: block; }
+  .input.err { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 13%, transparent); }
+  .form-error { display: none; align-items: center; gap: 9px; border: 1px solid color-mix(in oklch, var(--danger) 35%, var(--border)); background: color-mix(in oklch, var(--danger) 7%, transparent); color: var(--danger); font-size: 13.5px; border-radius: var(--radius); padding: 11px 14px; margin-bottom: 16px; }
+  .form-error.show { display: flex; }
+  .pw-wrap { position: relative; }
+  .pw-wrap .input { padding-right: 46px; }
+  .pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); transition: color .15s ease, background .15s ease; }
+  .pw-toggle:hover { color: var(--fg); background: var(--fg-soft); }
+  .divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12.5px; margin: 18px 0; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .fineprint { margin: 14px 0 0; text-align: center; }
+  .fineprint button { font-size: 13.5px; font-weight: 500; color: var(--accent-strong); }
+  .fineprint button:hover { text-decoration: underline; }
+  .chip-ok { display: inline-block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; background: var(--sun-soft); color: var(--fg); font-weight: 600; border-radius: 999px; padding: 4px 11px; }
+</style>
+</head>
+<body>
+
+<header class="topnav" data-od-id="topnav">
+  <div class="container topnav-inner">
+    <a class="logo" href="home-market.html">emptio<em>.</em></a>
+    <form class="nav-search" action="search.html" role="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" placeholder="Search listings…" aria-label="Search listings" />
+    </form>
+    <div class="nav-links">
+      <a class="nav-item hide-m" href="messages.html">Messages</a>
+      <a class="btn btn-secondary" href="sell.html" style="min-height:38px; padding: 7px 15px;">Sell</a>
+      <a class="avatar" href="account.html" aria-label="Account (demo user)">AK</a>
+    </div>
+  </div>
+</header>
+
+<main id="content">
+<section data-od-id="auth-screen">
+  <div class="container">
+    <div class="auth-head">
+      <p class="eyebrow">Account</p>
+      <h1 id="authTitle">Welcome <span class="hl">back</span>.</h1>
+      <p class="lead" id="authLead">Sign in to message sellers, track replies and post your own ads.</p>
+    </div>
+
+    <div class="panel auth-panel">
+      <!-- mode switch -->
+      <div class="seg seg-block" id="authTabs" data-od-id="auth-tabs" role="tablist" aria-label="Sign in or register">
+        <label><input type="radio" name="authMode" value="login" checked /> Sign in</label>
+        <label><input type="radio" name="authMode" value="register" /> Register</label>
+      </div>
+
+      <div class="form-error" id="formError" role="alert">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="flex:none;"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+        <span id="formErrorText">Those details don't match an account.</span>
+      </div>
+
+      <!-- SIGN IN -->
+      <form id="formLogin" data-od-id="form-login" novalidate>
+        <div class="field">
+          <label for="liEmail">Email</label>
+          <input class="input" id="liEmail" type="email" placeholder="you@example.com" autocomplete="email" />
+          <span class="err-msg" id="liEmailErr">Enter a valid email address.</span>
+        </div>
+        <div class="field">
+          <label for="liPass">Password</label>
+          <div class="pw-wrap">
+            <input class="input" id="liPass" type="password" placeholder="Your password" autocomplete="current-password" />
+            <button type="button" class="pw-toggle" data-target="liPass" aria-label="Show password"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+          <span class="err-msg" id="liPassErr">Enter your password.</span>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" data-od-id="signin-button">Sign in</button>
+        <p class="meta fineprint" style="margin-top:14px;">POST /api/v1/auth/login</p>
+        <div class="divider">or</div>
+        <button type="button" class="btn btn-secondary btn-block" id="oauthBtn" data-od-id="oauth-button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M21 12h-8.5M15.5 8.2A7 7 0 1 0 15.5 15.8"/></svg>
+          Continue with Google
+        </button>
+      </form>
+
+      <!-- REGISTER -->
+      <form id="formRegister" data-od-id="form-register" novalidate hidden>
+        <div class="field">
+          <label for="rgName">Display name</label>
+          <input class="input" id="rgName" type="text" placeholder="How buyers will see you" autocomplete="name" />
+          <span class="err-msg" id="rgNameErr">A display name is required.</span>
+        </div>
+        <div class="field">
+          <label for="rgEmail">Email</label>
+          <input class="input" id="rgEmail" type="email" placeholder="you@example.com" autocomplete="email" />
+          <span class="err-msg" id="rgEmailErr">Enter a valid email address.</span>
+        </div>
+        <div class="field">
+          <label for="rgPass">Password</label>
+          <div class="pw-wrap">
+            <input class="input" id="rgPass" type="password" placeholder="At least 8 characters" autocomplete="new-password" />
+            <button type="button" class="pw-toggle" data-target="rgPass" aria-label="Show password"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+          <span class="err-msg" id="rgPassErr">Use at least 8 characters.</span>
+        </div>
+        <div class="field">
+          <label>Account type</label>
+          <div class="seg" role="radiogroup" aria-label="Account type">
+            <label><input type="radio" name="accountType" value="person" checked /> Private person</label>
+            <label><input type="radio" name="accountType" value="business" /> Business</label>
+          </div>
+          <span class="hint">Business accounts get a seller badge on listings.</span>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" data-od-id="register-button">Create account</button>
+        <p class="meta fineprint" style="margin-top:14px;">POST /api/v1/auth/register · 201 {user, tokens}</p>
+      </form>
+
+      <!-- SUCCESS -->
+      <div id="authDone" hidden data-od-id="auth-success">
+        <div style="text-align:center; padding: 10px 0 4px;">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="1.6" style="margin: 0 auto 16px;"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg>
+          <h2 style="font-family: var(--font-display); font-size: 23px;" id="okTitle">Signed in as Alex K.</h2>
+          <p class="meta" style="margin: 10px 0 0;" id="okMeta">access + refresh JWT session, GET /api/v1/auth/me</p>
+          <p style="margin: 14px 0 0;"><span class="chip-ok" id="okChip" hidden>account_type · business</span></p>
+          <div class="row" style="justify-content:center; flex-wrap:wrap; margin-top: 24px;">
+            <a class="btn btn-primary" href="home-market.html" style="width:auto;">Continue browsing</a>
+            <a class="btn btn-secondary" href="account.html" style="width:auto;">Your account</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+</main>
+
+<footer class="pagefoot" data-od-id="footer">
+  <div class="container row-between">
+    <span>© emptio · prototype</span>
+    <span class="meta">demo only · no real credentials are sent</span>
+  </div>
+</footer>
+
+<nav class="tabbar" data-od-id="mobile-tabbar" aria-label="Primary">
+  <a href="home-market.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></svg>Home</a>
+  <a href="search.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</a>
+  <a href="sell.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Sell</a>
+  <a href="messages.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg>Chats</a>
+  <a href="account.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Account</a>
+</nav>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  function setErr(input, errId, on) {
+    input.classList.toggle('err', on);
+    $(errId).classList.toggle('show', on);
+  }
+  ['liEmail', 'liPass', 'rgName', 'rgEmail', 'rgPass'].forEach(function (id) {
+    $(id).addEventListener('input', function () {
+      this.classList.remove('err');
+    });
+  });
+
+  /* password visibility */
+  document.querySelectorAll('.pw-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var inp = $(btn.dataset.target);
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.innerHTML = show
+        ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/></svg>'
+        : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    });
+  });
+
+  /* mode switching */
+  function setMode(m) {
+    var login = m === 'login';
+    $('formLogin').hidden = !login;
+    $('formRegister').hidden = login;
+    $('formError').classList.remove('show');
+    $('authTitle').innerHTML = login
+      ? 'Welcome <span class="hl">back</span>.'
+      : 'Join the <span class="hl">market</span>.';
+    $('authLead').textContent = login
+      ? 'Sign in to message sellers, track replies and post your own ads.'
+      : 'One account for browsing, selling and chatting. Private or business.';
+  }
+  document.querySelectorAll('input[name="authMode"]').forEach(function (r) {
+    r.addEventListener('change', function () { if (r.checked) setMode(r.value); });
+  });
+
+  function fail(msg) {
+    $('formErrorText').textContent = msg;
+    $('formError').classList.add('show');
+  }
+
+  $('formLogin').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var okE = EMAIL.test($('liEmail').value.trim());
+    var okP = $('liPass').value.length > 0;
+    setErr($('liEmail'), 'liEmailErr', !okE);
+    setErr($('liPass'), 'liPassErr', !okP);
+    if (!okE || !okP) return;
+    succeed('login');
+  });
+
+  $('formRegister').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var okN = $('rgName').value.trim().length > 0;
+    var okE = EMAIL.test($('rgEmail').value.trim());
+    var okP = $('rgPass').value.length >= 8;
+    setErr($('rgName'), 'rgNameErr', !okN);
+    setErr($('rgEmail'), 'rgEmailErr', !okE);
+    setErr($('rgPass'), 'rgPassErr', !okP);
+    if (!okN || !okE || !okP) return;
+    var at = document.querySelector('input[name="accountType"]:checked').value;
+    succeed(at === 'business' ? 'business' : 'register');
+  });
+
+  $('oauthBtn').addEventListener('click', function () { succeed('oauth'); });
+
+  function rememberSession(kind) {
+    try {
+      localStorage.setItem('emptio.session', JSON.stringify({
+        name: 'Alex K.',
+        email: 'alex@example.com',
+        type: kind === 'business' ? 'business' : 'person'
+      }));
+    } catch (e) { /* private mode */ }
+  }
+
+  function succeed(kind) {
+    rememberSession(kind);
+    $('formLogin').hidden = true;
+    $('formRegister').hidden = true;
+    $('authTabs').hidden = true;
+    $('formError').classList.remove('show');
+    var title = $('okTitle'), meta = $('okMeta'), chip = $('okChip');
+    if (kind === 'login') {
+      title.textContent = 'Signed in as Alex K.';
+      meta.textContent = 'access + refresh JWT session, GET /api/v1/auth/me';
+      chip.hidden = true;
+    } else if (kind === 'oauth') {
+      title.textContent = 'Signed in with Google.';
+      meta.textContent = 'POST /api/v1/auth/oauth · provider verified server-side';
+      chip.hidden = true;
+    } else {
+      title.textContent = 'Account created. Welcome, Alex K.';
+      meta.textContent = '201 Created · {user, tokens}';
+      chip.hidden = kind !== 'business';
+      chip.textContent = 'account_type · ' + (kind === 'business' ? 'business' : 'person');
+    }
+    $('authTitle').textContent = 'You\u2019re in.';
+    $('authLead').textContent = 'This is where the prototype hands over to the session.';
+    $('authDone').hidden = false;
+    window.scrollTo({ top: 0 });
+  }
+
+  /* returning visitor with a live demo session lands straight on success */
+  try {
+    var sess = JSON.parse(localStorage.getItem('emptio.session') || 'null');
+    if (sess && sess.name) {
+      succeed(sess.type === 'business' ? 'business' : 'login');
+    }
+  } catch (e) { /* ignore */ }
+})();
+</script>
+
+</body>
+</html>

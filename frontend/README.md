@@ -43,3 +43,10 @@ messages, WebSocket thread updates (`GET /api/v1/ws?token=`).
 
 Open (tracked in plan doc): push notifications, secure token storage on mobile,
 seller_id filter for “My ads” (blocked upstream), image-picker UX polish.
+
+## Design reference
+
+The visual source of truth lives in
+[`reference/designs/`](reference/designs/) (open the `.html` files in a
+browser). Read `reference/DESIGNS.md` first; `reference/emptio-marketplace-plan.md`
+holds the full decision log.
