@@ -20,4 +20,5 @@ ENTRYPOINT ["server"]
 FROM alpine:3.20 AS seedtaxonomy
 COPY --from=builder /out/seedtaxonomy /usr/local/bin/seedtaxonomy
 COPY schemas/category_attributes.json /schemas/category_attributes.json
+COPY schemas/locations.json /schemas/locations.json
 ENTRYPOINT ["/usr/local/bin/seedtaxonomy"]

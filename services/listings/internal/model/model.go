@@ -7,6 +7,8 @@ const (
 	StatusSold     = "sold"
 	StatusArchived = "archived"
 
+	LocationTypeCountry       = "country"
+	LocationTypeCounty        = "county"
 	LocationTypeCity          = "city"
 	LocationTypeNeighbourhood = "neighbourhood"
 
@@ -104,9 +106,10 @@ type AttributeDef struct {
 	Values     []string      `json:"values,omitempty"`
 }
 
-// Location is a single row of the unified locations table: type is "city" or
-// "neighbourhood"; a neighbourhood's ParentID points at its city. Both carry
-// their own lat/lon (small cities simply have no neighbourhood rows).
+// Location is a single row of the unified locations table. The hierarchy is
+// country -> county (županija) -> city -> neighbourhood; a row's ParentID
+// points at its parent in the same table. All rows carry their own lat/lon
+// (small cities simply have no neighbourhood rows).
 type Location struct {
 	ID       string   `json:"id"`
 	Type     string   `json:"type"`

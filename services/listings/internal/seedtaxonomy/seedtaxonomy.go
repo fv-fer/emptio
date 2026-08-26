@@ -30,6 +30,17 @@ type CategoryDef struct {
 	Attributes []model.AttributeDef `json:"attributes"`
 }
 
+// LocationDef is one row of the canonical locations file: country → county →
+// city → neighbourhood hierarchy, each with its own lat/lon.
+type LocationDef struct {
+	ID       string   `json:"id"`
+	Type     string   `json:"type"`
+	Name     string   `json:"name"`
+	ParentID *string  `json:"parent_id"`
+	Lat      *float64 `json:"lat"`
+	Lon      *float64 `json:"lon"`
+}
+
 // Load reads and parses the canonical category attributes JSON.
 func Load(path string) ([]CategoryDef, error) {
 	data, err := os.ReadFile(path)
@@ -46,6 +57,24 @@ func Load(path string) ([]CategoryDef, error) {
 		return nil, fmt.Errorf("no categories in %s", path)
 	}
 	return file.Categories, nil
+}
+
+// LoadLocations reads and parses the canonical locations JSON.
+func LoadLocations(path string) ([]LocationDef, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	var file struct {
+		Locations []LocationDef `json:"locations"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if len(file.Locations) == 0 {
+		return nil, fmt.Errorf("no locations in %s", path)
+	}
+	return file.Locations, nil
 }
 
 // Upsert inserts/updates categories and their attribute definitions
@@ -68,6 +97,39 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 				   values = EXCLUDED.values`,
 				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values); err != nil {
 				return fmt.Errorf("upsert attribute %s/%s: %w", c.ID, a.Key, err)
+			}
+		}
+	}
+	return nil
+}
+
+// UpsertLocations inserts/updates the unified locations table idempotently.
+// Parents (country/county) are written before their children so the self-FK
+// always resolves regardless of file order.
+func UpsertLocations(ctx context.Context, pool *pgxpool.Pool, locs []LocationDef) error {
+	insert := func(l LocationDef) error {
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO locations (id, type, name, parent_id, lat, lon)
+			 VALUES ($1, $2, $3, $4, $5, $6)
+			 ON CONFLICT (id) DO UPDATE SET
+			   type = EXCLUDED.type, name = EXCLUDED.name,
+			   parent_id = EXCLUDED.parent_id, lat = EXCLUDED.lat, lon = EXCLUDED.lon`,
+			l.ID, l.Type, l.Name, l.ParentID, l.Lat, l.Lon); err != nil {
+			return fmt.Errorf("upsert location %s: %w", l.ID, err)
+		}
+		return nil
+	}
+	for _, l := range locs {
+		if l.ParentID == nil {
+			if err := insert(l); err != nil {
+				return err
+			}
+		}
+	}
+	for _, l := range locs {
+		if l.ParentID != nil {
+			if err := insert(l); err != nil {
+				return err
 			}
 		}
 	}

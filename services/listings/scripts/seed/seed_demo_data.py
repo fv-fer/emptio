@@ -7,7 +7,7 @@ Attribute values are generated from each category's resolved schema served by
 the API itself, so required fields always validate.
 
 Usage:
-    python3 services/listings/scripts/seed_demo_data.py [--gateway URL] [--users N]
+    python3 services/listings/scripts/seed/seed_demo_data.py [--gateway URL] [--users N]
         [--cars N] [--houses N] [--others N] [--fast] [--dry-run]
 
 Defaults: gateway http://localhost:8080, 10 users, 20/15/15 listings.

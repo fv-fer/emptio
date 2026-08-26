@@ -38,12 +38,17 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS locations (
 			id TEXT PRIMARY KEY,
-			type TEXT NOT NULL CHECK (type IN ('city', 'neighbourhood')),
+			type TEXT NOT NULL CHECK (type IN ('country', 'county', 'city', 'neighbourhood')),
 			name TEXT NOT NULL,
 			parent_id TEXT REFERENCES locations(id),
 			lat DOUBLE PRECISION NOT NULL,
 			lon DOUBLE PRECISION NOT NULL
 		)`,
+		// Widen the type check for databases created before country/county
+		// seeding existed (CREATE TABLE IF NOT EXISTS never touches it).
+		`ALTER TABLE locations DROP CONSTRAINT IF EXISTS locations_type_check,
+			ADD CONSTRAINT locations_type_check
+			CHECK (type IN ('country', 'county', 'city', 'neighbourhood'))`,
 		`CREATE TABLE IF NOT EXISTS listings (
 			id TEXT PRIMARY KEY,
 			seller_id TEXT NOT NULL,
