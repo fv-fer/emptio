@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* NativeWind cannot resolve oklch color-mix vars — bind concrete values for RN */
+:root {
+  --bg: #f7f9fc;
+  --surface: #ffffff;
+  --fg: #23262e;
+  --muted: #737a89;
+  --border: #e6e9f0;
+  --accent: #3b63f3;
+  --accent-strong: #2f52d4;
+  --sun: #f2dc9b;
+  --sun-deep: #8a5f22;
+}

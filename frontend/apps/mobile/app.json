@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "emptio",
+    "slug": "emptio",
+    "scheme": "emptio",
+    "plugins": ["expo-router"],
+    "experiments": { "typedRoutes": true }
+  }
+}
