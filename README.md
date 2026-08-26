@@ -25,7 +25,7 @@ a time, no stubs.
         │ postgres (per-svc)  │  │ meilisearch│ │ redis  │ │ minio  │
         │ auth/listings/...   │  │  :7700    │ │ :6379  │ │ :9000  │
         └─────────────────────┘  └──────────┘ └────────┘ └─────────┘
-                        monitoring: prometheus :9090 · grafana :3000
+                        monitoring: prometheus :9090 · grafana :3001
 ```
 
 ## Services
@@ -41,7 +41,7 @@ a time, no stubs.
 | trust-service | 8097 | Fraud score + live category suggestion (`trust.flagged`, `trust.category_suggested`) |
 
 Infrastructure: postgres :5432, redpanda (Kafka :9092, schema registry :8081, Console :8082),
-redis :6379, minio :9000 (console :9001), meilisearch :7700, prometheus :9090, grafana :3000.
+redis :6379, minio :9000 (console :9001), meilisearch :7700, prometheus :9090, grafana :3001.
 
 ## Repo layout
 
@@ -72,7 +72,7 @@ make ps | make logs
 ```
 
 - API: http://localhost:8080 (`/healthz`, `/api/v1/*` proxied to services)
-- Redpanda Console: http://localhost:8082 · MinIO console: http://localhost:9001 · Grafana: http://localhost:3000 (admin/admin)
+- Redpanda Console: http://localhost:8082 · MinIO console: http://localhost:9001 · Grafana: http://localhost:3001 (admin/admin)
 - Teardown: `make down` (keep data) or `make clean` (wipe all volumes).
 
 Seed the category taxonomy once (`make setup` does this): `make seed-taxonomy`.

@@ -1,0 +1,172 @@
+# emptio
+
+Marketplace platform (willhaben/Njuškalo-style classifieds), grown bottom-up: one
+working vertical slice at a time, no stubs. Backend: 7 Go microservices behind a
+thin REST gateway (Go 1.23, Postgres 16 with per-service DBs, Redpanda + Schema
+Registry, Redis, MinIO, Meilisearch, Prometheus/Grafana). `frontend/` is a pnpm
+monorepo (Next.js web + Expo mobile) consuming the gateway.
+
+**`infrastructure.md` is an aspirational target (Apollo GraphQL, Elasticsearch),
+NOT what is built** — the real stack is a REST gateway + Meilisearch. Trust code
+and README over that doc. Note: README references `docs/plans/…`, which does not
+exist in the repo.
+
+## Repo layout
+
+```
+services/              # 7 Go services, each its own go.mod + tests/
+├── api-gateway/       # :8080 single public entry: JWT auth, rate limit, reverse proxy
+├── auth-service/      # :8091 register/login/refresh/me, OAuth (Google/FB), users.created|updated
+├── listings/          # :8092 CRUD + active→sold→archived, taxonomy + attributes, listings.*
+├── search-service/    # :8093 consumes listings.* → Meilisearch; GET /api/v1/search (filters+geo)
+├── media-service/     # :8094 multipart upload → FFmpeg WebP thumb/web/hd (720p/30s mp4 video) → MinIO
+├── messaging-service/ # :8095 buyer↔seller chat: REST + WebSocket, Redis pub/sub fanout
+└── trust-service/     # :8097 fraud score + live category suggest (trust.flagged, trust.category_suggested)
+internal/go/           # shared module github.com/fv-fer/emptio/internal
+└── pkg/{avro,config,logging,health,middleware,httphelper,errors,dbutil,idgen,serverutil,auth,kafka,redis,storage,search,media}/
+schemas/               # canonical *.avsc + category_attributes.json (single source of truth)
+frontend/              # pnpm monorepo: apps/web (Next.js App Router, dev :3000), apps/mobile (Expo),
+                       # packages/api (@emptio/api typed GatewayClient), packages/tokens, packages/i18n
+docker/                # compose fragments: infrastructure.yml · services.yml · monitoring.yml
+                       # (root docker-compose.yml only includes them)
+monitoring/            # prometheus :9090 + grafana :3001 (admin/admin), dashboards provisioned as code
+```
+
+Payments deliberately deferred: `payments.*` topics exist in the Makefile but
+there is no payments service or Stripe keys.
+
+## Dev environment
+
+```bash
+make setup   # first boot: infra -> dbs/topics -> services -> seed-taxonomy (idempotent)
+make up      # rebuild + start everything (--wait), create dbs/topics
+make down | make ps | make logs | make clean   # clean also wipes volumes
+```
+
+- Ports: gateway :8080, auth :8091, listings :8092, search :8093, media :8094,
+  messaging :8095, trust :8097, postgres :5432, kafka :9092, schema registry :8081,
+  Console :8082, redis :6379, minio :9000/:9001, meili :7700, prometheus :9090, grafana :3001.
+- Host needs no Go toolchain for runtime — everything builds/runs in containers.
+- Env defaults in `internal/go/pkg/config/config.go` work against localhost;
+  `.env.example` documents all vars. `PG_PASSWORD` only applies on first volume init.
+- If postgres isn't running, service startup fails hard (`repository:` error in logs).
+- Metrics: every service exposes `/metrics` auto-registered by `serverutil.Run`.
+
+## Build & test
+
+```bash
+make test       # go test ./tests/... -count=1 in internal/go (./...) + every service — NO infra needed
+make test-repo  # repository tests only — requires make up (real PG); self-skip without TEST_DATABASE_URL
+make build      # docker compose build
+make tidy       # go mod tidy in internal/go + every service
+make gen-schemas  # cp schemas/*.avsc internal/go/pkg/avro/schemas/
+make seed-taxonomy  # load schemas/category_attributes.json into PG, publish taxonomy.changed
+```
+
+- Single module: `cd services/listings && go test ./tests/... -count=1`.
+- Full sanity: `go build ./... && go vet ./...` per module (`internal/go` + each service).
+- **CI (`.github/workflows/ci.yml`, runs on every push/PR): `make gen-schemas`,
+  then `gofmt -l internal/go services` must be empty**, plus build/vet/test matrix
+  over all 8 modules. Run `gofmt -w` before committing.
+- Frontend has its own lifecycle (`pnpm install && pnpm dev:web|dev:mobile` inside
+  `frontend/`) and is NOT covered by Make targets or Go CI. Android emulator uses
+  `http://10.0.2.2:8080`.
+
+## Gateway routing (services/api-gateway/internal/router/router.go)
+
+Full-path forwarding, no rewrite — upstreams register their own `/api/v1/...`.
+Everything is rate-limited (100 req, burst 10). Auth split:
+- Public: auth login/register, GET listings, GET search, categories/locations taxonomy.
+- JWT: listing writes, media, conversations REST, recommendations, me/viewed.
+- JWT + ADMIN: trust scores (`GET /api/v1/trust/listings/{id}`); trust suggest is any-authed.
+- WebSocket exception: `GET /api/v1/ws?token=` proxies WITHOUT gateway auth
+  (WS can't set headers); messaging-service validates the token itself.
+
+## Taxonomy & attributes
+
+- Listings reference `category_id` + `location_id`, never free text. `locations`:
+  unified table, type `city|neighbourhood`; neighbourhoods are children of cities
+  (small cities have none); lat/lon live on the location row, coords resolved by JOIN.
+- Category attribute schemas are DATA, not code: `schemas/category_attributes.json`
+  is the source of truth; the `seedtaxonomy` container (compose profile `seed`,
+  built from `services/listings/Dockerfile` target `seedtaxonomy`) upserts them and
+  publishes a full-snapshot `taxonomy.changed`. Listings Create/Update validate
+  attributes against the resolved inherited schema (required present, no unknown
+  keys, type-checked); `GET /api/v1/categories/{id}/attributes` exposes it.
+- Search: ONE Meilisearch index per top-level category; the consumer types
+  attributes and routes docs to their root-category index; global search fans out
+  via federated MultiSearch, sending attr filters only to indexes exposing that key.
+
+## Conventions
+
+- **Module split:** services import shared code as `github.com/fv-fer/emptio/internal/...`
+  via a `replace` directive; never copy shared code into a service. Deps go in the
+  correct module's `go.mod` (they are separate; `internal/go` carries avro/pgx/kafka/jwt/redis/minio/meili).
+- **Repository:** `postgres.go` (struct + ctor + Close + idempotent `initSchema` DDL)
+  + `crud.go`. No migration tool — evolve tables with
+  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` in the queries slice.
+- **Layer interfaces:** handler defines its own `Service`; service defines
+  `Repository`/`Publisher`/`Storage`/`Processor`; publisher abstracts `kafka.Writer`
+  as `MessageWriter`. Mocks live next to tests, not in prod packages.
+- **Errors:** service returns `*AppError{Code, Message, Status}`; handler maps via
+  `errors.As` → `HTTPStatus()`. `ErrInvalidInput` is a constructor — match with
+  `errors.As`, never `errors.Is`. Fixed-message errors (`ErrNotFound`, `ErrConflict`)
+  are sentinels.
+- **Events:** one Kafka topic per event type, 3 partitions, key = entity id with
+  hash balancer. Payload is **Avro in Confluent wire format**
+  `[0x00][4-byte schema ID][binary]` via `sharedavro`; publisher registers
+  `{topic}-value` / `{topic}-key` subjects at startup.
+- **HTTP:** JSON `{"code","message"}` errors, 400/404/405/409/500; no trailing-slash
+  handlers; Go 1.22 method-qualified mux patterns. Status flow: active→sold→archived
+  (archived terminal); GET returns archived, list/search exclude them.
+- **Logging:** `log/slog` JSON handler; publish failures logged, not fatal
+  (publish-after-commit; outbox deferred deliberately).
+
+## Pitfalls
+
+- **Meilisearch geo:** `_geoRadius` needs a `_geo` object (`{"lat":..,"lng":..}`) in
+  documents AND `_geo` in the index's filterable attributes — plain lat/lon fields don't match.
+- **Generated avsc copies:** `internal/go/pkg/avro/schemas/*.avsc` are gitignored —
+  edit `schemas/` and run `make gen-schemas` (Dockerfiles and CI regenerate them too).
+- **Topics are not auto-created** (Redpanda auto-create off). Add new/DLQ topics to
+  `TOPICS` in the Makefile and run `make up`/`make topics`. After a redpanda restart
+  you may see transient `topic partition has no leader` — restart the service container.
+- **Publisher startup fails** (main exits) if the schema registry is unreachable —
+  redpanda must be healthy before services start.
+- **Redpanda SR registration needs `/versions`:** POST `/subjects/{subject}` alone
+  404s; `EnsureSubject` uses `/subjects/{subject}/versions`.
+- **pgx nil slices insert as NULL** — normalize nil `[]string`/maps to empty before
+  persisting into NOT NULL columns.
+- **Taxonomy FK violations:** unknown category_id/location_id → Postgres 23503,
+  mapped to ErrInvalidInput "unknown category_id or location_id".
+- **MinIO presigned URLs** carry the configured endpoint host (`minio:9000` inside
+  compose) — valid on the docker network, not from the host browser.
+- **Consumers at FirstOffset** replay topic history on first start (including legacy
+  non-Avro messages) — they land in DLQ once, then the group commits past them.
+- **Multiple `go.mod` files** (one per service + `internal/go`) — `make tidy` touches all.
+
+## Agent tooling
+
+Shared, secret-free MCP config for every major agent tool — all reference the
+same servers (context7 docs lookup, playwright/chrome-devtools browser control,
+github):
+- `opencode.jsonc` — OpenCode (GitHub server uses `{env:GITHUB_PERSONAL_ACCESS_TOKEN}`)
+- `.mcp.json` — Claude Code project scope (`${GITHUB_PERSONAL_ACCESS_TOKEN}` expansion)
+- `.cursor/mcp.json` — Cursor (`${env:GITHUB_PERSONAL_ACCESS_TOKEN}` interpolation)
+- `CLAUDE.md` / `.cursor/rules/agents.mdc` — pointers so those tools discover AGENTS.md
+
+No token is committed: export `GITHUB_PERSONAL_ACCESS_TOKEN` in your shell
+(documented in `.env.example`; `.env` holds the real value and is gitignored).
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
