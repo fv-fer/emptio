@@ -55,8 +55,10 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.SearchServiceURL)))))
 	mux.Handle("POST /api/v1/media", rl.Middleware(authMw(
 		httputil.NewSingleHostReverseProxy(parseURL(cfg.MediaServiceURL)))))
-	mux.Handle("GET /api/v1/media/{id}", rl.Middleware(authMw(
-		httputil.NewSingleHostReverseProxy(parseURL(cfg.MediaServiceURL)))))
+	// Listing photos are public marketplace content: the media service serves
+	// bytes at {id} (default web variant) and {id}/{size}; metadata stays JWT.
+	mux.Handle("GET /api/v1/media/", rl.Middleware(
+		httputil.NewSingleHostReverseProxy(parseURL(cfg.MediaServiceURL))))
 
 	// Public taxonomy (categories tree + location hierarchy).
 	mux.Handle("GET /api/v1/categories", rl.Middleware(

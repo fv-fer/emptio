@@ -52,11 +52,22 @@ func (m *mockService) Get(_ context.Context, id string) (*model.Media, error) {
 	return m.media, nil
 }
 
+func (m *mockService) Content(_ context.Context, id, size string) ([]byte, string, error) {
+	if m.err != nil {
+		return nil, "", m.err
+	}
+	m.gotID = id
+	m.gotSize = int64(len(size))
+	return []byte("webp-bytes-" + id), "image/webp", nil
+}
+
 func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	protected := sharedauth.AuthMiddleware("test-secret")
 	mux.Handle("POST /api/v1/media", protected(http.HandlerFunc(h.Upload)))
-	mux.HandleFunc("GET /api/v1/media/{id}", h.Get)
+	mux.HandleFunc("GET /api/v1/media/{id}", h.Content)
+	mux.HandleFunc("GET /api/v1/media/{id}/{size}", h.Content)
+	mux.Handle("GET /api/v1/media/{id}/meta", protected(http.HandlerFunc(h.Get)))
 	return mux
 }
 
@@ -103,6 +114,15 @@ func doGet(t *testing.T, mux *http.ServeMux, id string) *httptest.ResponseRecord
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
+}
+
+func mustToken(t *testing.T) string {
+	t.Helper()
+	access, _, err := sharedauth.GenerateTokensBasic("test-secret", "user-1")
+	if err != nil {
+		t.Fatalf("generate tokens: %v", err)
+	}
+	return access
 }
 
 func decodeError(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
@@ -220,7 +240,11 @@ func TestUploadServiceError(t *testing.T) {
 func TestGetMedia(t *testing.T) {
 	svc := &mockService{media: &model.Media{ID: "med-1", ListingID: "lst-1", OrigKey: "orig/med-1", Status: model.StatusProcessed}}
 	h := handler.New(svc)
-	rec := doGet(t, newMux(h), "med-1")
+	mux := newMux(h)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/media/med-1/meta", nil)
+	req.Header.Set("Authorization", "Bearer "+mustToken(t))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -234,6 +258,70 @@ func TestGetMedia(t *testing.T) {
 	}
 	if out.ID != "med-1" || out.Status != model.StatusProcessed {
 		t.Fatalf("unexpected media: %+v", out)
+	}
+}
+
+func TestGetMediaMetaRequiresAuth(t *testing.T) {
+	svc := &mockService{media: &model.Media{ID: "med-1", Status: model.StatusProcessed}}
+	h := handler.New(svc)
+	rec := doGet(t, newMux(h), "med-1/meta")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestContentServesDefaultVariant(t *testing.T) {
+	h := handler.New(&mockService{})
+	rec := doGet(t, newMux(h), "med-9")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/webp" {
+		t.Fatalf("content type = %q, want image/webp", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc == "" {
+		t.Fatal("missing Cache-Control header")
+	}
+	if body := rec.Body.String(); body != "webp-bytes-med-9" {
+		t.Fatalf("body = %q", body)
+	}
+}
+
+func TestContentNamedVariant(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/media/med-9/thumb", nil)
+	rec := httptest.NewRecorder()
+	newMux(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if svc.gotSize != int64(len("thumb")) {
+		t.Fatalf("size passthrough = %d, want %d", svc.gotSize, len("thumb"))
+	}
+}
+
+func TestContentInvalidSize(t *testing.T) {
+	h := handler.New(&mockService{err: sharederrors.ErrInvalidInput("bad size")})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/media/med-9/huge", nil)
+	rec := httptest.NewRecorder()
+	newMux(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if out := decodeError(t, rec); out["code"] != "invalid_input" {
+		t.Fatalf("code = %q, want invalid_input", out["code"])
+	}
+}
+
+func TestContentNotFound(t *testing.T) {
+	h := handler.New(&mockService{err: sharederrors.ErrNotFound})
+	rec := doGet(t, newMux(h), "nope")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if out := decodeError(t, rec); out["code"] != "not_found" {
+		t.Fatalf("code = %q, want not_found", out["code"])
 	}
 }
 
