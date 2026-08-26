@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "../../../packages/tokens/css/tokens.css";
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-bdr: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-sun: var(--sun);
+  --color-sun-deep: var(--sun-deep);
+  --font-display: "Bricolage Grotesque", Inter, system-ui, sans-serif;
+  --font-body: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+}
+
+.hl {
+  background: linear-gradient(180deg, transparent 56%, var(--sun) 44%);
+  padding-inline: 3px;
+  border-radius: 3px;
+}

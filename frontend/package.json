@@ -1,0 +1,22 @@
+{
+  "name": "emptio-phase-b",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev:web": "pnpm --filter @emptio/web dev",
+    "dev:mobile": "pnpm --filter @emptio/mobile start",
+    "build:web": "pnpm --filter @emptio/web build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "pnpm": {
+    "packageExtensions": {
+      "next@15": {
+        "peerDependencies": {
+          "@types/react": "^19",
+          "@types/react-dom": "^19"
+        }
+      }
+    }
+  }
+}
