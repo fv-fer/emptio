@@ -71,5 +71,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)
 
 	mux.Handle("POST /api/v1/media", protected(http.HandlerFunc(h.Upload)))
-	mux.HandleFunc("GET /api/v1/media/{id}", h.Get)
+	mux.HandleFunc("GET /api/v1/media/{id}", h.Content)
+	mux.HandleFunc("GET /api/v1/media/{id}/{size}", h.Content)
+	mux.Handle("GET /api/v1/media/{id}/meta", protected(http.HandlerFunc(h.Get)))
 }
