@@ -24,7 +24,7 @@ services/              # 7 Go services, each its own go.mod + tests/
 └── trust-service/     # :8097 fraud score + live category suggest (trust.flagged, trust.category_suggested)
 internal/go/           # shared module github.com/fv-fer/emptio/internal
 └── pkg/{avro,config,logging,health,middleware,httphelper,errors,dbutil,idgen,serverutil,auth,kafka,redis,storage,search,media}/
-schemas/               # canonical *.avsc + category_attributes.json (single source of truth)
+schemas/               # canonical *.avsc + category_attributes.json + locations.json (single source of truth)
 frontend/              # pnpm monorepo: apps/web (Next.js App Router, dev :3000), apps/mobile (Expo),
                        # packages/api (@emptio/api typed GatewayClient), packages/tokens, packages/i18n
 docker/                # compose fragments: infrastructure.yml · services.yml · monitoring.yml
@@ -76,8 +76,9 @@ make seed-taxonomy  # load schemas/category_attributes.json into PG, publish tax
 
 Full-path forwarding, no rewrite — upstreams register their own `/api/v1/...`.
 Everything is rate-limited (100 req, burst 10). Auth split:
-- Public: auth login/register, GET listings, GET search, categories/locations taxonomy.
-- JWT: listing writes, media, conversations REST, recommendations, me/viewed.
+- Public: auth login/register, GET listings, GET search, categories/locations taxonomy,
+  media reads (`GET /api/v1/media/{id}[/{size}]` serves image/video bytes; `/meta` stays JWT).
+- JWT: listing writes, media upload, conversations REST, recommendations, me/viewed.
 - JWT + ADMIN: trust scores (`GET /api/v1/trust/listings/{id}`); trust suggest is any-authed.
 - WebSocket exception: `GET /api/v1/ws?token=` proxies WITHOUT gateway auth
   (WS can't set headers); messaging-service validates the token itself.
@@ -85,8 +86,10 @@ Everything is rate-limited (100 req, burst 10). Auth split:
 ## Taxonomy & attributes
 
 - Listings reference `category_id` + `location_id`, never free text. `locations`:
-  unified table, type `city|neighbourhood`; neighbourhoods are children of cities
-  (small cities have none); lat/lon live on the location row, coords resolved by JOIN.
+  unified table, type `country|county|city|neighbourhood` (country → 21
+  Croatian counties → 128 cities → neighbourhoods); neighbourhoods are children
+  of cities (small cities have none); lat/lon live on the location row, coords
+  resolved by JOIN.
 - Category attribute schemas are DATA, not code: `schemas/category_attributes.json`
   is the source of truth; the `seedtaxonomy` container (compose profile `seed`,
   built from `services/listings/Dockerfile` target `seedtaxonomy`) upserts them and

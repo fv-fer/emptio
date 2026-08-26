@@ -311,6 +311,7 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 			"location_id": sharedavro.GetString(data, "location_id"),
 			"status":      sharedavro.GetString(data, "status"),
 			"created_at":  sharedavro.GetInt64(data, "created_at"),
+			"image_urls":  sharedavro.GetStringSlice(data, "image_urls"),
 		}
 		// Meilisearch geo filters (_geoRadius) match on the reserved _geo
 		// object, not on arbitrary lat/lon fields — only attach it when the

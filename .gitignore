@@ -11,3 +11,6 @@ bin/
 # logs
 *.log
 graphify-out/
+
+# playwright MCP browser-tool artifacts (console logs, page snapshots)
+.playwright-mcp/

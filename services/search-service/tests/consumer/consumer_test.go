@@ -115,6 +115,7 @@ func listingEvent(evtType, status string) map[string]interface{} {
 		"location_id": "loc-vienna", "lat": nil, "lon": nil,
 		"attributes": "{}", "status": status, "created_at": int64(1700000000),
 		"updated_at": int64(1700000000),
+		"image_urls": []interface{}{"http://localhost:8080/api/v1/media/med-1"},
 	}
 }
 
@@ -179,6 +180,10 @@ func TestRunCreatedUpsertsDocument(t *testing.T) {
 	}
 	if doc["condition"] != "used" {
 		t.Fatalf("condition = %v, want used", doc["condition"])
+	}
+	imgs, ok := doc["image_urls"].([]string)
+	if !ok || len(imgs) != 1 || imgs[0] != "http://localhost:8080/api/v1/media/med-1" {
+		t.Fatalf("image_urls = %v, want one media URL", doc["image_urls"])
 	}
 	// lat/lon were nil in the event: no plain lat/lon fields and no _geo
 	// object (Meilisearch geo filters match on _geo only).

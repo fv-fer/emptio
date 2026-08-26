@@ -35,8 +35,8 @@ db: ## create per-service databases (idempotent)
 			|| docker compose exec -T postgres psql -U emptio -d postgres -c "CREATE DATABASE $$db"; \
 	done
 
-seed-taxonomy: ## load canonical category + attribute schemas, publish taxonomy.changed (requires make up)
-	$(COMPOSE) run --rm seedtaxonomy -schemas /schemas/category_attributes.json
+seed-taxonomy: ## load canonical categories + locations into PG, publish taxonomy.changed (requires make up)
+	$(COMPOSE) run --rm seedtaxonomy -schemas /schemas/category_attributes.json -locations /schemas/locations.json
 
 test: ## unit + black-box tests (no infra needed)
 	@cd internal/go && go test ./... -count=1
