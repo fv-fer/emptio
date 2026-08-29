@@ -32,7 +32,7 @@ func New(svc Service) *Handler {
 
 // Search handles GET /api/v1/search?q=&city_id=&category_id=&price_min=
 // &price_max=&lat=&lon=&radius_km=&page=&per_page= and returns
-// {"total","hits"}.
+// {"total","hits"}. price_min/price_max are in EUR.
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := sharedsearch.Filters{
@@ -50,6 +50,14 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	if err := parseOptionalInt64(q.Get("price_max"), &f.PriceMax); err != nil {
 		h.writeError(w, sharederrors.ErrInvalidInput("invalid price_max"))
 		return
+	}
+	// price_min/price_max are in EUR (the UI contract); listings store
+	// price_cents, so scale by 100 before filtering.
+	if f.PriceMin != nil {
+		*f.PriceMin *= 100
+	}
+	if f.PriceMax != nil {
+		*f.PriceMax *= 100
 	}
 	if err := parseOptionalFloat64(q.Get("lat"), &f.Lat); err != nil {
 		h.writeError(w, sharederrors.ErrInvalidInput("invalid lat"))
