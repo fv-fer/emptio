@@ -514,6 +514,74 @@ func TestGetCategoryAttributesChildOverridesAncestor(t *testing.T) {
 	}
 }
 
+func TestGetCategoryAttributesSearchTemplate(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	repo := newTestRepo(t)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("template pool: %v", err)
+	}
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	curated := "tpl-curated-" + suffix
+	plain := "tpl-plain-" + suffix
+	defer func() {
+		for _, id := range []string{curated, plain} {
+			_, _ = pool.Exec(ctx, `DELETE FROM category_attributes WHERE category_id = $1`, id)
+			_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE id = $1`, id)
+		}
+		pool.Close()
+	}()
+
+	// A curated category with a search_template and a plain one without.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO categories (id, name, search_template) VALUES ($1, 'Curated', $2::text[])`,
+		curated, []string{"keep", "also_keep"}); err != nil {
+		t.Fatalf("insert curated category: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO categories (id, name) VALUES ($1, 'Plain')`, plain); err != nil {
+		t.Fatalf("insert plain category: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO category_attributes (category_id, key, label, type, required, searchable) VALUES
+			($1, 'keep', 'Keep', 'string', false, true),
+			($1, 'drop', 'Drop', 'string', false, true),
+			($1, 'hidden', 'Hidden', 'boolean', false, false),
+			($2, 'keep', 'Keep', 'string', false, true),
+			($2, 'drop', 'Drop', 'string', false, true)`,
+		curated, plain); err != nil {
+		t.Fatalf("insert attributes: %v", err)
+	}
+
+	byKey := func(cat string) map[string]model.AttributeDef {
+		defs, err := repo.GetCategoryAttributes(ctx, cat)
+		if err != nil {
+			t.Fatalf("category attributes %s: %v", cat, err)
+		}
+		m := map[string]model.AttributeDef{}
+		for _, d := range defs {
+			m[d.Key] = d
+		}
+		return m
+	}
+
+	// Curated: only the listed keys are exposed in search, and non-searchable
+	// attrs outside the template stay hidden.
+	cur := byKey(curated)
+	if !cur["keep"].InSearch || !cur["also_keep"].InSearch || cur["drop"].InSearch || cur["hidden"].InSearch {
+		t.Fatalf("curated in_search flags wrong: %+v", cur)
+	}
+
+	// Plain category without a template: every searchable attribute is exposed.
+	pl := byKey(plain)
+	if !pl["keep"].InSearch || !pl["drop"].InSearch {
+		t.Fatalf("plain in_search flags wrong: %+v", pl)
+	}
+}
+
 func TestCreateReportAndCount(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()

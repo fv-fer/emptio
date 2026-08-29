@@ -22,12 +22,15 @@ import (
 
 // CategoryDef is one category in the canonical file. Attributes are the
 // category's own definitions; children inherit ancestors' attributes (the
-// repository resolves inheritance at query time).
+// repository resolves inheritance at query time). SearchTemplate, when
+// non-empty, is the curated "show for search" attribute list for this
+// category (search UIs only expose the listed keys).
 type CategoryDef struct {
-	ID         string               `json:"id"`
-	Name       string               `json:"name"`
-	ParentID   *string              `json:"parent_id"`
-	Attributes []model.AttributeDef `json:"attributes"`
+	ID             string               `json:"id"`
+	Name           string               `json:"name"`
+	ParentID       *string              `json:"parent_id"`
+	SearchTemplate []string             `json:"search_template"`
+	Attributes     []model.AttributeDef `json:"attributes"`
 }
 
 // LocationDef is one row of the canonical locations file: country → county →
@@ -82,9 +85,11 @@ func LoadLocations(path string) ([]LocationDef, error) {
 func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 	for _, c := range cats {
 		if _, err := pool.Exec(ctx,
-			`INSERT INTO categories (id, name, parent_id) VALUES ($1, $2, $3)
-			 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, parent_id = EXCLUDED.parent_id`,
-			c.ID, c.Name, c.ParentID); err != nil {
+			`INSERT INTO categories (id, name, parent_id, search_template) VALUES ($1, $2, $3, $4)
+			 ON CONFLICT (id) DO UPDATE SET
+			   name = EXCLUDED.name, parent_id = EXCLUDED.parent_id,
+			   search_template = EXCLUDED.search_template`,
+			c.ID, c.Name, c.ParentID, c.SearchTemplate); err != nil {
 			return fmt.Errorf("upsert category %s: %w", c.ID, err)
 		}
 		for _, a := range c.Attributes {

@@ -28,9 +28,9 @@
       "id": "cars",
       "name": "Automobili",
       "parent_id": "motor-vehicles",
+      "search_template": ["brand", "model", "year", "mileage_km", "fuel", "gearbox", "power_hp", "drive_type", "body_type", "color", "owner_count", "accident_free"],
       "attributes": [
         {"key": "body_type", "label": "Karoserija", "type": "string", "required": true, "searchable": true, "values": ["Limuzina", "Hatchback", "Karavan", "SUV", "Coupé", "Cabriolet", "Kombi (MPV)", "Pick-up", "VAN"]},
-        {"key": "vehicle_state", "label": "Status vozila", "type": "string", "required": false, "searchable": true, "values": ["Rabljeno vozilo", "Novo vozilo", "Dnevna registracija", "Demonstracijski model", "Oldtimer"]},
         {"key": "doors_count", "label": "Broj vrata", "type": "number", "required": false, "searchable": true},
         {"key": "seats_count", "label": "Broj sjedala", "type": "number", "required": false, "searchable": true},
         {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
@@ -255,6 +255,7 @@
       "id": "apartments",
       "name": "Stanovi",
       "parent_id": "realestate",
+      "search_template": ["transaction_type", "area_m2", "rooms", "floor", "heating", "bathrooms_count", "year_built", "orientation", "has_elevator", "has_balcony", "parking_included", "furnished"],
       "attributes": [
         {"key": "rooms", "label": "Broj soba", "type": "number", "required": true, "searchable": true},
         {"key": "floor", "label": "Kat", "type": "number", "required": false, "searchable": true},
@@ -277,6 +278,7 @@
       "id": "houses",
       "name": "Kuće",
       "parent_id": "realestate",
+      "search_template": ["transaction_type", "area_m2", "rooms", "house_type", "year_built", "heating", "bathrooms_count", "orientation", "has_pool", "garage", "is_new_build", "pets_allowed"],
       "attributes": [
         {"key": "rooms", "label": "Broj soba", "type": "number", "required": true, "searchable": true},
         {"key": "yard_area_m2", "label": "Površina okućnice (m²)", "type": "number", "required": false, "searchable": true},
@@ -299,6 +301,7 @@
       "id": "holiday-homes",
       "name": "Kuće za odmor i turizam",
       "parent_id": "realestate",
+      "search_template": ["transaction_type", "area_m2", "max_guests", "bedrooms_count", "sea_distance_m", "stars", "has_pool", "has_wifi", "has_air_con", "sea_view", "pets_allowed", "has_bbq"],
       "attributes": [
         {"key": "max_guests", "label": "Max. broj gostiju", "type": "number", "required": true, "searchable": true},
         {"key": "bedrooms_count", "label": "Broj spavaćih soba", "type": "number", "required": true, "searchable": true},

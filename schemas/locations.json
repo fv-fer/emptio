@@ -441,6 +441,38 @@
       "lon": 16.34261
     },
     {
+      "id": "hr-05-varazdin-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.307,
+      "lon": 16.338
+    },
+    {
+      "id": "hr-05-varazdin-banfica",
+      "type": "neighbourhood",
+      "name": "Banfica",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.305,
+      "lon": 16.325
+    },
+    {
+      "id": "hr-05-varazdin-hrascica",
+      "type": "neighbourhood",
+      "name": "Hrašćica",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.297,
+      "lon": 16.348
+    },
+    {
+      "id": "hr-05-varazdin-zbelava",
+      "type": "neighbourhood",
+      "name": "Zbelava",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.29,
+      "lon": 16.32
+    },
+    {
       "id": "hr-05-varazdinske-toplice",
       "type": "city",
       "name": "Varaždinske Toplice",
@@ -617,6 +649,46 @@
       "lon": 14.44221
     },
     {
+      "id": "hr-08-rijeka-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.327,
+      "lon": 14.442
+    },
+    {
+      "id": "hr-08-rijeka-pecine",
+      "type": "neighbourhood",
+      "name": "Pećine",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.335,
+      "lon": 14.438
+    },
+    {
+      "id": "hr-08-rijeka-kantrida",
+      "type": "neighbourhood",
+      "name": "Kantrida",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.343,
+      "lon": 14.419
+    },
+    {
+      "id": "hr-08-rijeka-vezica",
+      "type": "neighbourhood",
+      "name": "Vežica",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.338,
+      "lon": 14.432
+    },
+    {
+      "id": "hr-08-rijeka-krimeja",
+      "type": "neighbourhood",
+      "name": "Krimeja",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.348,
+      "lon": 14.446
+    },
+    {
       "id": "hr-08-vrbovsko",
       "type": "city",
       "name": "Vrbovsko",
@@ -785,6 +857,46 @@
       "lon": 15.23533
     },
     {
+      "id": "hr-13-zadar-grad",
+      "type": "neighbourhood",
+      "name": "Grad",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.114,
+      "lon": 15.227
+    },
+    {
+      "id": "hr-13-zadar-arbanasi",
+      "type": "neighbourhood",
+      "name": "Arbanasi",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.121,
+      "lon": 15.237
+    },
+    {
+      "id": "hr-13-zadar-vostarnica",
+      "type": "neighbourhood",
+      "name": "Voštarnica",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.114,
+      "lon": 15.245
+    },
+    {
+      "id": "hr-13-zadar-stanovi",
+      "type": "neighbourhood",
+      "name": "Stanovi",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.105,
+      "lon": 15.24
+    },
+    {
+      "id": "hr-13-zadar-poluotok",
+      "type": "neighbourhood",
+      "name": "Poluotok",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.116,
+      "lon": 15.225
+    },
+    {
       "id": "hr-14-beli-manastir",
       "type": "city",
       "name": "Beli Manastir",
@@ -831,6 +943,46 @@
       "parent_id": "hr-14",
       "lat": 45.55488,
       "lon": 18.69537
+    },
+    {
+      "id": "hr-14-osijek-gornji-grad",
+      "type": "neighbourhood",
+      "name": "Gornji grad",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.561,
+      "lon": 18.68
+    },
+    {
+      "id": "hr-14-osijek-donji-grad",
+      "type": "neighbourhood",
+      "name": "Donji grad",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.55,
+      "lon": 18.695
+    },
+    {
+      "id": "hr-14-osijek-retfala",
+      "type": "neighbourhood",
+      "name": "Retfala",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.553,
+      "lon": 18.66
+    },
+    {
+      "id": "hr-14-osijek-jug-ii",
+      "type": "neighbourhood",
+      "name": "Jug II",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.535,
+      "lon": 18.685
+    },
+    {
+      "id": "hr-14-osijek-tvrda",
+      "type": "neighbourhood",
+      "name": "Tvrđa",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.56,
+      "lon": 18.695
     },
     {
       "id": "hr-14-valpovo",
@@ -993,6 +1145,54 @@
       "lon": 16.43997
     },
     {
+      "id": "hr-17-split-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-17-split",
+      "lat": 43.508,
+      "lon": 16.439
+    },
+    {
+      "id": "hr-17-split-bacvice",
+      "type": "neighbourhood",
+      "name": "Bačvice",
+      "parent_id": "hr-17-split",
+      "lat": 43.505,
+      "lon": 16.447
+    },
+    {
+      "id": "hr-17-split-gripe",
+      "type": "neighbourhood",
+      "name": "Gripe",
+      "parent_id": "hr-17-split",
+      "lat": 43.512,
+      "lon": 16.452
+    },
+    {
+      "id": "hr-17-split-mejasi",
+      "type": "neighbourhood",
+      "name": "Mejaši",
+      "parent_id": "hr-17-split",
+      "lat": 43.523,
+      "lon": 16.47
+    },
+    {
+      "id": "hr-17-split-znjan",
+      "type": "neighbourhood",
+      "name": "Žnjan",
+      "parent_id": "hr-17-split",
+      "lat": 43.512,
+      "lon": 16.478
+    },
+    {
+      "id": "hr-17-split-varos",
+      "type": "neighbourhood",
+      "name": "Varoš",
+      "parent_id": "hr-17-split",
+      "lat": 43.513,
+      "lon": 16.43
+    },
+    {
       "id": "hr-17-stari-grad",
       "type": "city",
       "name": "Stari Grad",
@@ -1105,6 +1305,46 @@
       "lon": 13.84553
     },
     {
+      "id": "hr-18-pula-grad",
+      "type": "neighbourhood",
+      "name": "Grad",
+      "parent_id": "hr-18-pula",
+      "lat": 44.869,
+      "lon": 13.848
+    },
+    {
+      "id": "hr-18-pula-stoja",
+      "type": "neighbourhood",
+      "name": "Stoja",
+      "parent_id": "hr-18-pula",
+      "lat": 44.863,
+      "lon": 13.832
+    },
+    {
+      "id": "hr-18-pula-veruda",
+      "type": "neighbourhood",
+      "name": "Veruda",
+      "parent_id": "hr-18-pula",
+      "lat": 44.862,
+      "lon": 13.86
+    },
+    {
+      "id": "hr-18-pula-stinjan",
+      "type": "neighbourhood",
+      "name": "Štinjan",
+      "parent_id": "hr-18-pula",
+      "lat": 44.852,
+      "lon": 13.825
+    },
+    {
+      "id": "hr-18-pula-monte-serpo",
+      "type": "neighbourhood",
+      "name": "Monte Serpo",
+      "parent_id": "hr-18-pula",
+      "lat": 44.875,
+      "lon": 13.855
+    },
+    {
       "id": "hr-18-rovinj",
       "type": "city",
       "name": "Rovinj",
@@ -1199,6 +1439,86 @@
       "parent_id": "hr-21",
       "lat": 45.84264,
       "lon": 15.96223
+    },
+    {
+      "id": "hr-21-zagreb-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.811,
+      "lon": 15.976
+    },
+    {
+      "id": "hr-21-zagreb-crnomerec",
+      "type": "neighbourhood",
+      "name": "Črnomerec",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.829,
+      "lon": 15.942
+    },
+    {
+      "id": "hr-21-zagreb-maksimir",
+      "type": "neighbourhood",
+      "name": "Maksimir",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.829,
+      "lon": 16.02
+    },
+    {
+      "id": "hr-21-zagreb-tresnjevka---jug",
+      "type": "neighbourhood",
+      "name": "Trešnjevka – jug",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.79,
+      "lon": 15.965
+    },
+    {
+      "id": "hr-21-zagreb-tresnjevka---sjever",
+      "type": "neighbourhood",
+      "name": "Trešnjevka – sjever",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.801,
+      "lon": 15.955
+    },
+    {
+      "id": "hr-21-zagreb-novi-zagreb---istok",
+      "type": "neighbourhood",
+      "name": "Novi Zagreb – istok",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.775,
+      "lon": 16.01
+    },
+    {
+      "id": "hr-21-zagreb-novi-zagreb---zapad",
+      "type": "neighbourhood",
+      "name": "Novi Zagreb – zapad",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.77,
+      "lon": 15.965
+    },
+    {
+      "id": "hr-21-zagreb-gornja-dubrava",
+      "type": "neighbourhood",
+      "name": "Gornja Dubrava",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.837,
+      "lon": 16.06
+    },
+    {
+      "id": "hr-21-zagreb-sesvete",
+      "type": "neighbourhood",
+      "name": "Sesvete",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.831,
+      "lon": 16.111
+    },
+    {
+      "id": "hr-21-zagreb-stenjevec",
+      "type": "neighbourhood",
+      "name": "Stenjevec",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.81,
+      "lon": 15.915
     }
   ]
 }
