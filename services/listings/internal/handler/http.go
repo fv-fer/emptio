@@ -25,6 +25,7 @@ type Service interface {
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
 	ListCities(ctx context.Context) ([]model.Location, error)
+	ListCounties(ctx context.Context) ([]model.Location, error)
 	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
 }
 
@@ -189,6 +190,20 @@ func (h *Handler) CategoryAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSON(w, map[string][]model.AttributeDef{"attributes": defs})
+}
+
+// ListCounties is a public taxonomy endpoint (first level of the location
+// drill: county → city → neighbourhood).
+func (h *Handler) ListCounties(w http.ResponseWriter, r *http.Request) {
+	counties, err := h.svc.ListCounties(r.Context())
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if counties == nil {
+		counties = []model.Location{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.Location{"counties": counties})
 }
 
 // ListCities is a public taxonomy endpoint (top-level locations).

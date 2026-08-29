@@ -1,0 +1,103 @@
+- generic [ref=f11e1]:
+  - banner [ref=f11e2]:
+    - generic [ref=f11e3]:
+      - link [ref=f11e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f11e5]: .
+      - search [ref=f11e142]:
+        - searchbox "Pretraži oglase" [ref=f11e146]
+      - navigation [ref=f11e6]:
+        - link "Poruke" [ref=f11e147] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f11e7] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f11e8] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f11e30]:
+    - generic [ref=f11e31]:
+      - generic [ref=f11e33]:
+        - paragraph [ref=f11e34]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=f11e35]
+        - paragraph [ref=f11e36]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - search "Pretraživanje" [ref=f11e38]:
+          - button "Sve kategorije" [ref=f11e40] [cursor=pointer]
+          - searchbox "Upit za pretragu" [ref=f11e49]
+          - generic [ref=f11e50]:
+            - button "Sve lokacije" [expanded] [active] [ref=f11e54] [cursor=pointer]
+            - listbox "Lokacija" [ref=f11e148]:
+              - textbox "Pretraži lokacije…" [ref=f11e153]
+              - button "Bjelovarsko-bilogorska županija" [ref=f11e155] [cursor=pointer]
+              - button "Brodsko-posavska županija" [ref=f11e165] [cursor=pointer]
+              - button "Dubrovačko-neretvanska županija" [ref=f11e175] [cursor=pointer]
+              - button "Grad Zagreb" [ref=f11e185] [cursor=pointer]
+              - button "Istarska županija" [ref=f11e195] [cursor=pointer]
+              - button "Karlovačka županija" [ref=f11e205] [cursor=pointer]
+              - button "Koprivničko-križevačka županija" [ref=f11e215] [cursor=pointer]
+              - button "Krapinsko-zagorska županija" [ref=f11e225] [cursor=pointer]
+              - button "Ličko-senjska županija" [ref=f11e235] [cursor=pointer]
+              - button "Međimurska županija" [ref=f11e245] [cursor=pointer]
+              - button "Osječko-baranjska županija" [ref=f11e255] [cursor=pointer]
+              - button "Požeško-slavonska županija" [ref=f11e265] [cursor=pointer]
+              - button "Primorsko-goranska županija" [ref=f11e275] [cursor=pointer]
+              - button "Sisačko-moslavačka županija" [ref=f11e285] [cursor=pointer]
+              - button "Splitsko-dalmatinska županija" [ref=f11e295] [cursor=pointer]
+              - button "Varaždinska županija" [ref=f11e305] [cursor=pointer]
+              - button "Virovitičko-podravska županija" [ref=f11e315] [cursor=pointer]
+              - button "Vukovarsko-srijemska županija" [ref=f11e325] [cursor=pointer]
+              - button "Zadarska županija" [ref=f11e335] [cursor=pointer]
+              - button "Zagrebačka županija" [ref=f11e345] [cursor=pointer]
+              - button "Šibensko-kninska županija" [ref=f11e355] [cursor=pointer]
+          - button "Radijus" [ref=f11e60] [cursor=pointer]
+          - button "Traži" [ref=f11e65] [cursor=pointer]
+        - generic [ref=f11e66]:
+          - generic [ref=f11e67]: "Popularno:"
+          - link "bicikl" [ref=f11e68] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=f11e69] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=f11e70] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=f11e71] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=f11e72] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=f11e73]:
+        - generic [ref=f11e74]:
+          - heading "Kategorije" [level=2] [ref=f11e75]
+          - link "Sve kategorije →" [ref=f11e76] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=f11e77]:
+          - link "Auto Moto" [ref=f11e78] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=f11e86] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=f11e93] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=f11e100] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=f11e105] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=f11e113] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=f11e118] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=f11e124] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=f11e129]:
+        - generic [ref=f11e130]:
+          - generic [ref=f11e131]:
+            - heading "Preporučeno" [level=2] [ref=f11e132]
+            - paragraph [ref=f11e133]: skup · empty
+          - link "Sve kategorije →" [ref=f11e134] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=f11e135]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=f11e136]:
+    - generic [ref=f11e137]:
+      - generic [ref=f11e138]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f11e139] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f11e140]: emptio · REST + Meilisearch
+  - alert [ref=f11e141]

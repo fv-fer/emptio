@@ -1,0 +1,39 @@
+- generic [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link "emptio." [ref=e4] [cursor=pointer]:
+        - /url: /
+      - search [ref=e5]:
+        - textbox "Pretraži oglase" [ref=e9]:
+          - /placeholder: Pretraži oglase…
+      - navigation [ref=e10]:
+        - link "Poruke" [ref=e11] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=e12] [cursor=pointer]:
+          - /url: /sell
+        - link "Prijava" [ref=e13] [cursor=pointer]:
+          - /url: /auth
+  - main [ref=e14]:
+    - generic [ref=e15]:
+      - heading "Pridružite se tržnici." [level=1] [ref=e28]
+      - generic [ref=e17]:
+        - generic [ref=e18]:
+          - button "Prijava" [ref=e19]
+          - button "Registracija" [active] [ref=e20]
+        - textbox "Ime za prikaz" [ref=e29]
+        - textbox "you@example.com" [ref=e21]
+        - textbox "Najmanje 8 znakova" [ref=e30]
+        - group [ref=e31]:
+          - generic [ref=e32] [cursor=pointer]:
+            - radio "Osobno" [checked] [ref=e33]
+            - text: Osobno
+          - generic [ref=e34] [cursor=pointer]:
+            - radio "Poslovno" [ref=e35]
+            - text: Poslovno
+        - button "Izradi račun" [ref=e36]
+        - paragraph [ref=e24]: "POST /api/v1/auth/register · 201 {user, tokens}"
+  - contentinfo [ref=e25]:
+    - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+    - link "prijavite se" [ref=e26] [cursor=pointer]:
+      - /url: /auth
+  - alert [ref=e27]

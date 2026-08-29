@@ -35,6 +35,7 @@ type mockService struct {
 	categories     []model.Category
 	attrDefs       []model.AttributeDef
 	cities         []model.Location
+	counties       []model.Location
 	neighbourhoods []model.Location
 	err            error
 	gotUserID      string
@@ -147,6 +148,13 @@ func (m *mockService) ListCities(_ context.Context) ([]model.Location, error) {
 	return m.cities, nil
 }
 
+func (m *mockService) ListCounties(_ context.Context) ([]model.Location, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.counties, nil
+}
+
 func (m *mockService) ListNeighbourhoods(_ context.Context, parentID string) ([]model.Location, error) {
 	if m.err != nil {
 		return nil, m.err
@@ -168,6 +176,7 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
 	mux.Handle("GET /api/v1/categories/{id}/attributes", http.HandlerFunc(h.CategoryAttributes))
 	mux.Handle("GET /api/v1/locations", http.HandlerFunc(h.ListCities))
+	mux.Handle("GET /api/v1/locations/counties", http.HandlerFunc(h.ListCounties))
 	mux.Handle("GET /api/v1/locations/{id}/children", http.HandlerFunc(h.ListNeighbourhoods))
 	return mux
 }
@@ -452,6 +461,27 @@ func TestListCities(t *testing.T) {
 	}
 	if len(out.Cities) != 1 || out.Cities[0].ID != "osijek" || out.Cities[0].Type != model.LocationTypeCity || out.Cities[0].Lat == nil || *out.Cities[0].Lat != 45.5549 {
 		t.Fatalf("unexpected cities: %+v", out.Cities)
+	}
+}
+
+func TestListCounties(t *testing.T) {
+	lat, lon := 45.70176, 16.23471
+	parent := "hr"
+	svc := &mockService{counties: []model.Location{{ID: "hr-01", Type: model.LocationTypeCounty, Name: "Zagrebačka županija", ParentID: &parent, Lat: &lat, Lon: &lon}}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/locations/counties", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Counties []model.Location `json:"counties"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(out.Counties) != 1 || out.Counties[0].ID != "hr-01" || out.Counties[0].Type != model.LocationTypeCounty || out.Counties[0].Lat == nil || *out.Counties[0].Lat != 45.70176 {
+		t.Fatalf("unexpected counties: %+v", out.Counties)
 	}
 }
 

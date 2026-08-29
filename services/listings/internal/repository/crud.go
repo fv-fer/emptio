@@ -212,6 +212,27 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 	return out, nil
 }
 
+// ListCounties returns the county rows (first level of the location drill).
+func (r *PostgresRepository) ListCounties(ctx context.Context) ([]model.Location, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, type, name, parent_id, lat, lon FROM locations
+		 WHERE type = 'county' ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list counties: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Location
+	for rows.Next() {
+		var l model.Location
+		if err := rows.Scan(&l.ID, &l.Type, &l.Name, &l.ParentID, &l.Lat, &l.Lon); err != nil {
+			return nil, fmt.Errorf("scan county: %w", err)
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 // ListCities returns the top-level location rows (cities).
 func (r *PostgresRepository) ListCities(ctx context.Context) ([]model.Location, error) {
 	rows, err := r.pool.Query(ctx,

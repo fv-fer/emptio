@@ -1,0 +1,79 @@
+- generic [active] [ref=f17e1]:
+  - banner [ref=f17e2]:
+    - generic [ref=f17e3]:
+      - link [ref=f17e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f17e5]: .
+      - search [ref=f17e6]:
+        - searchbox "Pretraži oglase" [ref=f17e10]
+      - navigation [ref=f17e11]:
+        - link "Poruke" [ref=f17e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f17e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f17e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f17e15]:
+    - generic [ref=f17e16]:
+      - generic [ref=f17e18]:
+        - paragraph [ref=f17e19]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=f17e20]
+        - paragraph [ref=f17e21]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - search "Pretraživanje" [ref=f17e23]:
+          - button "Sve kategorije" [ref=f17e25] [cursor=pointer]
+          - searchbox "Upit za pretragu" [ref=f17e34]
+          - button "Sve lokacije" [ref=f17e39] [cursor=pointer]
+          - button "Radijus" [ref=f17e45] [cursor=pointer]
+          - button "Traži" [ref=f17e50] [cursor=pointer]
+        - generic [ref=f17e51]:
+          - generic [ref=f17e52]: "Popularno:"
+          - link "bicikl" [ref=f17e53] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=f17e54] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=f17e55] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=f17e56] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=f17e57] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=f17e58]:
+        - generic [ref=f17e59]:
+          - heading "Kategorije" [level=2] [ref=f17e60]
+          - link "Sve kategorije →" [ref=f17e61] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=f17e62]:
+          - link "Auto Moto" [ref=f17e63] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=f17e71] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=f17e78] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=f17e85] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=f17e90] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=f17e98] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=f17e103] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=f17e109] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=f17e114]:
+        - generic [ref=f17e115]:
+          - generic [ref=f17e116]:
+            - heading "Preporučeno" [level=2] [ref=f17e117]
+            - paragraph [ref=f17e118]: skup · empty
+          - link "Sve kategorije →" [ref=f17e119] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=f17e120]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=f17e121]:
+    - generic [ref=f17e122]:
+      - generic [ref=f17e123]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f17e124] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f17e125]: emptio · REST + Meilisearch
+  - alert [ref=f17e126]

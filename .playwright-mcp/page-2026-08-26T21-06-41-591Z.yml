@@ -1,0 +1,31 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link [ref=e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=e5]: .
+      - search [ref=e6]:
+        - searchbox "Pretraži oglase" [ref=e10]
+      - navigation [ref=e11]:
+        - link "Poruke" [ref=e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=e15]:
+    - generic [ref=e16]:
+      - heading "Prijavljeni ste kao Ivan Horvat" [level=1] [ref=e50]
+      - paragraph [ref=e51]: Osobno
+      - link "Nastavi pregledavati" [ref=e52] [cursor=pointer]:
+        - /url: /
+  - contentinfo [ref=e44]:
+    - generic [ref=e45]:
+      - generic [ref=e46]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=e47] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=e48]: emptio · REST + Meilisearch
+  - alert [ref=e49]

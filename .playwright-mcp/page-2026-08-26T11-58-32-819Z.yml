@@ -1,0 +1,32 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link "emptio." [ref=e4] [cursor=pointer]:
+        - /url: /
+      - search [ref=e5]:
+        - textbox "Pretraži oglase" [ref=e9]:
+          - /placeholder: Pretraži oglase…
+      - navigation [ref=e10]:
+        - link "Poruke" [ref=e11] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=e12] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=e13] [cursor=pointer]:
+          - /url: /account
+          - text: AK
+  - main [ref=e14]:
+    - generic [ref=e15]:
+      - heading "Dobro došli natrag." [level=1] [ref=e16]
+      - generic [ref=e17]:
+        - generic [ref=e18]:
+          - button "Prijava" [ref=e19]
+          - button "Registracija" [ref=e20]
+        - textbox "you@example.com" [ref=e21]
+        - textbox "Lozinka" [ref=e22]
+        - button "Prijava" [ref=e23]
+        - paragraph [ref=e24]: POST /api/v1/auth/login
+  - contentinfo [ref=e25]:
+    - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+    - link "prijavite se" [ref=e26] [cursor=pointer]:
+      - /url: /auth
+  - alert [ref=e27]

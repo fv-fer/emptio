@@ -1,0 +1,68 @@
+- generic [active] [ref=f2e1]:
+  - banner [ref=f2e2]:
+    - generic [ref=f2e3]:
+      - link [ref=f2e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f2e5]: .
+      - search [ref=f2e6]:
+        - searchbox "Pretraži oglase" [ref=f2e10]
+      - navigation [ref=f2e11]:
+        - link "Poruke" [ref=f2e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f2e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f2e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f2e15]:
+    - generic [ref=f2e16]:
+      - generic [ref=f2e17]:
+        - heading "Poruke" [level=1] [ref=f2e18]
+        - generic "ws uživo" [ref=f2e19]
+      - generic [ref=f2e22]:
+        - complementary "Razgovori" [ref=f2e23]:
+          - strong [ref=f2e25]: Svi razgovori
+          - generic [ref=f2e26]:
+            - link "94 9404c657 Razgovor o oglasu · d2591a" [ref=f2e27] [cursor=pointer]:
+              - /url: /messages?c=d2591a557c66111755c3233d9b8d36fd
+              - generic [ref=f2e28]: "94"
+              - generic [ref=f2e29]:
+                - generic [ref=f2e30]: 9404c657
+                - text: Razgovor o oglasu · d2591a
+            - link "F9 f9b87c4a Razgovor o oglasu · 04e9f6" [ref=f2e32] [cursor=pointer]:
+              - /url: /messages?c=04e9f66e581056aa5d1e4010757530dc
+              - generic [ref=f2e33]: F9
+              - generic [ref=f2e34]:
+                - generic [ref=f2e35]: f9b87c4a
+                - text: Razgovor o oglasu · 04e9f6
+        - region "Razgovor" [ref=f2e37]:
+          - generic [ref=f2e38]:
+            - generic [ref=f2e39]: F9
+            - generic [ref=f2e40]:
+              - heading "f9b87c4a" [level=3] [ref=f2e41]
+              - paragraph [ref=f2e42]: obično odgovara u roku od sat vremena
+            - link "Razgovor o oglasu" [ref=f2e43] [cursor=pointer]:
+              - /url: /listing/72c59cefaebb3db4b8b970fceeee6666
+          - generic [ref=f2e51]:
+            - generic [ref=f2e52]: Danas
+            - generic [ref=f2e55]:
+              - text: Bok, je li oglas još dostupan?
+              - generic [ref=f2e56]: 18:22
+            - generic [ref=f2e58]:
+              - text: test body field
+              - generic [ref=f2e59]: 18:23
+            - generic [ref=f2e61]:
+              - text: Live chat radi preko WebSocketa — provjera
+              - generic [ref=f2e62]: 23:07
+          - generic [ref=f2e63]:
+            - textbox "Napišite poruku…" [ref=f2e64]
+            - button "Pošalji poruku" [ref=f2e65] [cursor=pointer]
+  - contentinfo [ref=f2e69]:
+    - generic [ref=f2e70]:
+      - generic [ref=f2e71]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f2e72] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f2e73]: emptio · REST + Meilisearch
+  - alert [ref=f2e74]

@@ -1,0 +1,582 @@
+- generic [active] [ref=f3e1]:
+  - banner [ref=f3e2]:
+    - generic [ref=f3e3]:
+      - link "emptio." [ref=f3e4] [cursor=pointer]:
+        - /url: /
+      - search [ref=f3e5]:
+        - textbox "Pretraži oglase" [ref=f3e9]:
+          - /placeholder: Pretraži oglase…
+      - navigation [ref=f3e10]:
+        - link "Poruke" [ref=f3e11] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f3e12] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f3e13] [cursor=pointer]:
+          - /url: /account
+          - text: AK
+  - main [ref=f3e14]:
+    - generic [ref=f3e15]:
+      - complementary [ref=f3e16]:
+        - generic [ref=f3e17]:
+          - generic [ref=f3e18]:
+            - heading "Filtri" [level=2] [ref=f3e19]
+            - link "Očisti filtre" [ref=f3e20] [cursor=pointer]:
+              - /url: /search?category_id=cars
+          - generic [ref=f3e21]:
+            - text: Cijena (€)
+            - generic [ref=f3e22]:
+              - spinbutton "Cijena (€) –" [ref=f3e23]
+              - generic [ref=f3e24]: –
+              - spinbutton "do" [ref=f3e25]
+          - generic [ref=f3e26]:
+            - text: Karoserija
+            - combobox "Karoserija" [ref=f3e27]:
+              - option "Svi" [selected]
+              - option "Limuzina"
+              - option "Hatchback"
+              - option "Karavan"
+              - option "SUV"
+              - option "Coupé"
+              - option "Cabriolet"
+              - option "Kombi (MPV)"
+              - option "Pick-up"
+              - option "VAN"
+          - generic [ref=f3e28]:
+            - text: Klima uređaj
+            - combobox "Klima uređaj" [ref=f3e29]:
+              - option "Svi" [selected]
+              - option "Bez klime"
+              - option "Ručna klima"
+              - option "Automatska klima"
+              - option "Dvozonska klima"
+              - option "Trozonska klima"
+              - option "Četverozonska klima"
+          - generic [ref=f3e30]:
+            - text: Tempomat
+            - combobox "Tempomat" [ref=f3e31]:
+              - option "Svi" [selected]
+              - option "Bez"
+              - option "Klasični tempomat"
+              - option "Adaptivni tempomat (ACC)"
+          - generic [ref=f3e32]:
+            - text: Pogon
+            - combobox "Pogon" [ref=f3e33]:
+              - option "Svi" [selected]
+              - option "Prednji"
+              - option "Zadnji"
+              - option "4x4 / AWD"
+          - generic [ref=f3e34]:
+            - text: Emisijski razred
+            - combobox "Emisijski razred" [ref=f3e35]:
+              - option "Svi" [selected]
+              - option "Euro 2"
+              - option "Euro 3"
+              - option "Euro 4"
+              - option "Euro 5"
+              - option "Euro 6"
+              - option "Euro 6d"
+              - option "Euro 6e"
+              - option "Euro 7"
+          - generic [ref=f3e36]:
+            - text: Fuel
+            - combobox "Fuel" [ref=f3e37]:
+              - option "Svi" [selected]
+              - option "diesel"
+              - option "petrol"
+              - option "electric"
+              - option "hybrid"
+          - generic [ref=f3e38]:
+            - text: Mjenjač
+            - combobox "Mjenjač" [ref=f3e39]:
+              - option "Svi" [selected]
+              - option "Ručni"
+              - option "Automatski"
+              - option "Poluautomatski"
+          - generic [ref=f3e40]:
+            - text: Svjetla
+            - combobox "Svjetla" [ref=f3e41]:
+              - option "Svi" [selected]
+              - option "Halogenska"
+              - option "Xenon"
+              - option "LED"
+              - option "Matrix LED"
+              - option "Laserska"
+          - generic [ref=f3e42]:
+            - text: Parkirni senzori
+            - combobox "Parkirni senzori" [ref=f3e43]:
+              - option "Svi" [selected]
+              - option "Bez"
+              - option "Stražnji"
+              - option "Prednji"
+              - option "Prednji i stražnji"
+              - option "Kamera"
+              - option "Kamera + senzori"
+              - option "Samoparkirajući"
+          - generic [ref=f3e44]:
+            - text: Krov
+            - combobox "Krov" [ref=f3e45]:
+              - option "Svi" [selected]
+              - option "Bez"
+              - option "Klizni krov"
+              - option "Panoramski krov"
+              - option "Kabriolet meko"
+              - option "Kabriolet tvrdo"
+          - generic [ref=f3e46]:
+            - text: Uključeni komplet guma
+            - combobox "Uključeni komplet guma" [ref=f3e47]:
+              - option "Svi" [selected]
+              - option "Ljetne"
+              - option "Zimske"
+              - option "Cjelogodišnje"
+              - option "Oba seta"
+          - generic [ref=f3e48]:
+            - text: Tapacirunak
+            - combobox "Tapacirunak" [ref=f3e49]:
+              - option "Svi" [selected]
+              - option "Tkanina"
+              - option "Polukozna (Teilleder)"
+              - option "Kožna (Vollleder)"
+              - option "Alcantara"
+              - option "Imitacija kože"
+              - option "Drugo"
+          - generic [ref=f3e50]:
+            - text: Status vozila
+            - combobox "Status vozila" [ref=f3e51]:
+              - option "Svi" [selected]
+              - option "Rabljeno vozilo"
+              - option "Novo vozilo"
+              - option "Dnevna registracija"
+              - option "Demonstracijski model"
+              - option "Oldtimer"
+          - group "Broj zračnih jastuka" [ref=f3e52]:
+            - generic [ref=f3e54]:
+              - spinbutton "od" [ref=f3e55]
+              - generic [ref=f3e56]: –
+              - spinbutton "do" [ref=f3e57]
+          - group "CO₂ emisija (g/km)" [ref=f3e58]:
+            - generic [ref=f3e60]:
+              - spinbutton "od" [ref=f3e61]
+              - generic [ref=f3e62]: –
+              - spinbutton "do" [ref=f3e63]
+          - group "Potrošnja (l/100 km)" [ref=f3e64]:
+            - generic [ref=f3e66]:
+              - spinbutton "od" [ref=f3e67]
+              - generic [ref=f3e68]: –
+              - spinbutton "do" [ref=f3e69]
+          - group "Broj cilindara" [ref=f3e70]:
+            - generic [ref=f3e72]:
+              - spinbutton "od" [ref=f3e73]
+              - generic [ref=f3e74]: –
+              - spinbutton "do" [ref=f3e75]
+          - group "Broj vrata" [ref=f3e76]:
+            - generic [ref=f3e78]:
+              - spinbutton "od" [ref=f3e79]
+              - generic [ref=f3e80]: –
+              - spinbutton "do" [ref=f3e81]
+          - group "Radni obujam (cm³)" [ref=f3e82]:
+            - generic [ref=f3e84]:
+              - spinbutton "od" [ref=f3e85]
+              - generic [ref=f3e86]: –
+              - spinbutton "do" [ref=f3e87]
+          - group "Mileage (km)" [ref=f3e88]:
+            - generic [ref=f3e90]:
+              - spinbutton "od" [ref=f3e91]
+              - generic [ref=f3e92]: –
+              - spinbutton "do" [ref=f3e93]
+          - group "Broj vlasnika" [ref=f3e94]:
+            - generic [ref=f3e96]:
+              - spinbutton "od" [ref=f3e97]
+              - generic [ref=f3e98]: –
+              - spinbutton "do" [ref=f3e99]
+          - group "Snaga (KS)" [ref=f3e100]:
+            - generic [ref=f3e102]:
+              - spinbutton "od" [ref=f3e103]
+              - generic [ref=f3e104]: –
+              - spinbutton "do" [ref=f3e105]
+          - group "Broj sjedala" [ref=f3e106]:
+            - generic [ref=f3e108]:
+              - spinbutton "od" [ref=f3e109]
+              - generic [ref=f3e110]: –
+              - spinbutton "do" [ref=f3e111]
+          - group "Year" [ref=f3e112]:
+            - generic [ref=f3e114]:
+              - spinbutton "od" [ref=f3e115]
+              - generic [ref=f3e116]: –
+              - spinbutton "do" [ref=f3e117]
+          - generic [ref=f3e118]:
+            - text: Zamjena za drugo vozilo
+            - combobox "Zamjena za drugo vozilo" [ref=f3e119]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e120]:
+            - text: Bez havarije
+            - combobox "Bez havarije" [ref=f3e121]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e122]:
+            - text: Alu felge
+            - combobox "Alu felge" [ref=f3e123]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e124]:
+            - text: Senzor mrtvog kuta
+            - combobox "Senzor mrtvog kuta" [ref=f3e125]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e126]:
+            - text: Električno podešavanje sjedala
+            - combobox "Električno podešavanje sjedala" [ref=f3e127]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e128]:
+            - text: Električni prozori
+            - combobox "Električni prozori" [ref=f3e129]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e130]:
+            - text: Asistent za kočenje u nuždi
+            - combobox "Asistent za kočenje u nuždi" [ref=f3e131]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e132]:
+            - text: Upozorenje na umor vozača
+            - combobox "Upozorenje na umor vozača" [ref=f3e133]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e134]:
+            - text: Prvi vlasnik
+            - combobox "Prvi vlasnik" [ref=f3e135]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e136]:
+            - text: Maglenke
+            - combobox "Maglenke" [ref=f3e137]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e138]:
+            - text: Bluetooth / Handsfree
+            - combobox "Bluetooth / Handsfree" [ref=f3e139]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e140]:
+            - text: Android Auto / Apple CarPlay
+            - combobox "Android Auto / Apple CarPlay" [ref=f3e141]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e142]:
+            - text: Navigacija
+            - combobox "Navigacija" [ref=f3e143]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e144]:
+            - text: Jamstvo / garancija
+            - combobox "Jamstvo / garancija" [ref=f3e145]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e146]:
+            - text: Grijana sjedala
+            - combobox "Grijana sjedala" [ref=f3e147]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e148]:
+            - text: Metalik boja
+            - combobox "Metalik boja" [ref=f3e149]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e150]:
+            - text: Isofix nosači
+            - combobox "Isofix nosači" [ref=f3e151]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e152]:
+            - text: Keyless go / bez ključa
+            - combobox "Keyless go / bez ključa" [ref=f3e153]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e154]:
+            - text: Asistent za odsutnost u traci
+            - combobox "Asistent za odsutnost u traci" [ref=f3e155]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e156]:
+            - text: Multifunkcijski volan
+            - combobox "Multifunkcijski volan" [ref=f3e157]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e158]:
+            - text: Senzor kiše
+            - combobox "Senzor kiše" [ref=f3e159]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e160]:
+            - text: Nosači krova (roof rails)
+            - combobox "Nosači krova (roof rails)" [ref=f3e161]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e162]:
+            - text: Grijanja sjedala
+            - combobox "Grijanja sjedala" [ref=f3e163]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e164]:
+            - text: Servisna knjižica
+            - combobox "Servisna knjižica" [ref=f3e165]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e166]:
+            - text: ESP / Stabilnost
+            - combobox "ESP / Stabilnost" [ref=f3e167]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e168]:
+            - text: Neovisno grijanje (Webasto)
+            - combobox "Neovisno grijanje (Webasto)" [ref=f3e169]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e170]:
+            - text: Grijani volan
+            - combobox "Grijani volan" [ref=f3e171]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e172]:
+            - text: Zatamnjena stakla
+            - combobox "Zatamnjena stakla" [ref=f3e173]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e174]:
+            - text: Kuka za vuču
+            - combobox "Kuka za vuču" [ref=f3e175]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e176]:
+            - text: Korišten kao taksi / rent-a-car
+            - combobox "Korišten kao taksi / rent-a-car" [ref=f3e177]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f3e178]:
+            - text: Ventilirana sjedala
+            - combobox "Ventilirana sjedala" [ref=f3e179]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - button "Primijeni filtre" [ref=f3e180]
+        - navigation [ref=f3e181]:
+          - heading "Kategorije" [level=2] [ref=f3e182]
+          - list [ref=f3e183]:
+            - listitem [ref=f3e184]:
+              - link "Auto Moto" [ref=f3e185] [cursor=pointer]:
+                - /url: /search?category_id=motors
+            - listitem [ref=f3e186]:
+              - link "Dječja oprema i igračke" [ref=f3e187] [cursor=pointer]:
+                - /url: /search?category_id=kids-baby
+            - listitem [ref=f3e188]:
+              - link "Dom, vrt i alati" [ref=f3e189] [cursor=pointer]:
+                - /url: /search?category_id=house-garden-tools
+            - listitem [ref=f3e190]:
+              - link "Elektronika" [ref=f3e191] [cursor=pointer]:
+                - /url: /search?category_id=electronics
+            - listitem [ref=f3e192]:
+              - link "Kućni ljubimci" [ref=f3e193] [cursor=pointer]:
+                - /url: /search?category_id=pets
+            - listitem [ref=f3e194]:
+              - link "Moda i ljepota" [ref=f3e195] [cursor=pointer]:
+                - /url: /search?category_id=fashion-beauty
+            - listitem [ref=f3e196]:
+              - link "Nekretnine" [ref=f3e197] [cursor=pointer]:
+                - /url: /search?category_id=realestate
+            - listitem [ref=f3e198]:
+              - link "Poklanjam (Donacije)" [ref=f3e199] [cursor=pointer]:
+                - /url: /search?category_id=donations
+            - listitem [ref=f3e200]:
+              - link "Posao i industrija" [ref=f3e201] [cursor=pointer]:
+                - /url: /search?category_id=business-industrial
+            - listitem [ref=f3e202]:
+              - link "Posao i usluge" [ref=f3e203] [cursor=pointer]:
+                - /url: /search?category_id=jobs-services
+            - listitem [ref=f3e204]:
+              - link "Sport, hobi i slobodno vrijeme" [ref=f3e205] [cursor=pointer]:
+                - /url: /search?category_id=sports-hobby
+            - listitem [ref=f3e206]:
+              - link "Vehicles" [ref=f3e207] [cursor=pointer]:
+                - /url: /search?category_id=vehicles
+      - generic [ref=f3e208]:
+        - heading "Rezultati Automobili20 pronađeno" [level=1] [ref=f3e209]:
+          - text: Rezultati
+          - generic [ref=f3e210]: Automobili
+          - generic [ref=f3e211]: 20 pronađeno
+        - generic [ref=f3e212]:
+          - link "još nema fotografije €27,485 Peugeot 3008, 2011. used" [ref=f3e213] [cursor=pointer]:
+            - /url: /listing/5fd786a7541cdb1b87267f425dd693c9
+            - generic [ref=f3e214]: još nema fotografije
+            - generic [ref=f3e216]:
+              - generic [ref=f3e217]: €27,485
+              - generic [ref=f3e218]: Peugeot 3008, 2011.
+              - generic [ref=f3e219]: used
+          - link "još nema fotografije €26,370 Škoda Superb, 2018. used" [ref=f3e221] [cursor=pointer]:
+            - /url: /listing/5c8c6843a48d615c3c05ccc4f125283c
+            - generic [ref=f3e222]: još nema fotografije
+            - generic [ref=f3e224]:
+              - generic [ref=f3e225]: €26,370
+              - generic [ref=f3e226]: Škoda Superb, 2018.
+              - generic [ref=f3e227]: used
+          - link "još nema fotografije €40,355 Renault Megane, 2003. used" [ref=f3e229] [cursor=pointer]:
+            - /url: /listing/74c164e3f2a979d16dce9dba1aed9102
+            - generic [ref=f3e230]: još nema fotografije
+            - generic [ref=f3e232]:
+              - generic [ref=f3e233]: €40,355
+              - generic [ref=f3e234]: Renault Megane, 2003.
+              - generic [ref=f3e235]: used
+          - link "još nema fotografije €25,430 BMW X3, 2015. used" [ref=f3e237] [cursor=pointer]:
+            - /url: /listing/d4458f75fec703244401f261778bf7e5
+            - generic [ref=f3e238]: još nema fotografije
+            - generic [ref=f3e240]:
+              - generic [ref=f3e241]: €25,430
+              - generic [ref=f3e242]: BMW X3, 2015.
+              - generic [ref=f3e243]: used
+          - link "još nema fotografije €26,445 Mercedes-Benz E 200, 2021. new" [ref=f3e245] [cursor=pointer]:
+            - /url: /listing/a38a336db95d6b6214d84b35b21c900b
+            - generic [ref=f3e246]: još nema fotografije
+            - generic [ref=f3e248]:
+              - generic [ref=f3e249]: €26,445
+              - generic [ref=f3e250]: Mercedes-Benz E 200, 2021.
+              - generic [ref=f3e251]: new
+          - link "još nema fotografije €18,940 BMW X3, 2010. used" [ref=f3e253] [cursor=pointer]:
+            - /url: /listing/e0fef39b4bb314f34ff15c9e904ce97d
+            - generic [ref=f3e254]: još nema fotografije
+            - generic [ref=f3e256]:
+              - generic [ref=f3e257]: €18,940
+              - generic [ref=f3e258]: BMW X3, 2010.
+              - generic [ref=f3e259]: used
+          - link "još nema fotografije €25,900 BMW X3, 2015. used" [ref=f3e261] [cursor=pointer]:
+            - /url: /listing/f334d9add482540b3a0a4bb5e3a4c511
+            - generic [ref=f3e262]: još nema fotografije
+            - generic [ref=f3e264]:
+              - generic [ref=f3e265]: €25,900
+              - generic [ref=f3e266]: BMW X3, 2015.
+              - generic [ref=f3e267]: used
+          - link "još nema fotografije €25,005 Toyota Yaris, 2015. used" [ref=f3e269] [cursor=pointer]:
+            - /url: /listing/4d676a8d1b25400d4e10d0eac08f00bd
+            - generic [ref=f3e270]: još nema fotografije
+            - generic [ref=f3e272]:
+              - generic [ref=f3e273]: €25,005
+              - generic [ref=f3e274]: Toyota Yaris, 2015.
+              - generic [ref=f3e275]: used
+          - link "još nema fotografije €33,610 Ford Kuga, 2010. used" [ref=f3e277] [cursor=pointer]:
+            - /url: /listing/44dad405d8037642cc642c4872b42dec
+            - generic [ref=f3e278]: još nema fotografije
+            - generic [ref=f3e280]:
+              - generic [ref=f3e281]: €33,610
+              - generic [ref=f3e282]: Ford Kuga, 2010.
+              - generic [ref=f3e283]: used
+          - link "još nema fotografije €24,835 Toyota RAV4, 2001. used" [ref=f3e285] [cursor=pointer]:
+            - /url: /listing/c54317e420ceda2279c97ef3c42e065e
+            - generic [ref=f3e286]: još nema fotografije
+            - generic [ref=f3e288]:
+              - generic [ref=f3e289]: €24,835
+              - generic [ref=f3e290]: Toyota RAV4, 2001.
+              - generic [ref=f3e291]: used
+          - link "još nema fotografije €16,745 Toyota Yaris, 1998. used" [ref=f3e293] [cursor=pointer]:
+            - /url: /listing/458dc40c2910ba1c570d84203f41ec57
+            - generic [ref=f3e294]: još nema fotografije
+            - generic [ref=f3e296]:
+              - generic [ref=f3e297]: €16,745
+              - generic [ref=f3e298]: Toyota Yaris, 1998.
+              - generic [ref=f3e299]: used
+          - link "još nema fotografije €10,705 Volkswagen Tiguan, 2011. used" [ref=f3e301] [cursor=pointer]:
+            - /url: /listing/3ec87592368d2e64b4a37682e7b5f1be
+            - generic [ref=f3e302]: još nema fotografije
+            - generic [ref=f3e304]:
+              - generic [ref=f3e305]: €10,705
+              - generic [ref=f3e306]: Volkswagen Tiguan, 2011.
+              - generic [ref=f3e307]: used
+          - link "još nema fotografije €15,995 Mercedes-Benz C 220d, 2015. used" [ref=f3e309] [cursor=pointer]:
+            - /url: /listing/9d6bfb3ec4ec8d6a8aa7a4e74f203d84
+            - generic [ref=f3e310]: još nema fotografije
+            - generic [ref=f3e312]:
+              - generic [ref=f3e313]: €15,995
+              - generic [ref=f3e314]: Mercedes-Benz C 220d, 2015.
+              - generic [ref=f3e315]: used
+          - link "još nema fotografije €12,105 Opel Astra, 2002. used" [ref=f3e317] [cursor=pointer]:
+            - /url: /listing/3a66741683c887975a8ba334ca5fa2a3
+            - generic [ref=f3e318]: još nema fotografije
+            - generic [ref=f3e320]:
+              - generic [ref=f3e321]: €12,105
+              - generic [ref=f3e322]: Opel Astra, 2002.
+              - generic [ref=f3e323]: used
+          - link "još nema fotografije €38,045 Ford Kuga, 2015. used" [ref=f3e325] [cursor=pointer]:
+            - /url: /listing/6a0f50dbbed4faf598827b354d6a7a96
+            - generic [ref=f3e326]: još nema fotografije
+            - generic [ref=f3e328]:
+              - generic [ref=f3e329]: €38,045
+              - generic [ref=f3e330]: Ford Kuga, 2015.
+              - generic [ref=f3e331]: used
+          - link "još nema fotografije €29,610 Audi Q5, 2015. used" [ref=f3e333] [cursor=pointer]:
+            - /url: /listing/926cf85025ea177cdd388a9f9991928b
+            - generic [ref=f3e334]: još nema fotografije
+            - generic [ref=f3e336]:
+              - generic [ref=f3e337]: €29,610
+              - generic [ref=f3e338]: Audi Q5, 2015.
+              - generic [ref=f3e339]: used
+          - link "još nema fotografije €11,310 BMW 320d, 2015. used" [ref=f3e341] [cursor=pointer]:
+            - /url: /listing/88398fa3326af0d6b49683377ace1d18
+            - generic [ref=f3e342]: još nema fotografije
+            - generic [ref=f3e344]:
+              - generic [ref=f3e345]: €11,310
+              - generic [ref=f3e346]: BMW 320d, 2015.
+              - generic [ref=f3e347]: used
+          - link "još nema fotografije €30,960 Renault Captur, 2006. new" [ref=f3e349] [cursor=pointer]:
+            - /url: /listing/36d3977ffa493526c135f9f98b336121
+            - generic [ref=f3e350]: još nema fotografije
+            - generic [ref=f3e352]:
+              - generic [ref=f3e353]: €30,960
+              - generic [ref=f3e354]: Renault Captur, 2006.
+              - generic [ref=f3e355]: new
+          - link "još nema fotografije €35,675 Mercedes-Benz GLC, 2002. used" [ref=f3e357] [cursor=pointer]:
+            - /url: /listing/5a4e58e8e06f04a6d3ed4a15138cbace
+            - generic [ref=f3e358]: još nema fotografije
+            - generic [ref=f3e360]:
+              - generic [ref=f3e361]: €35,675
+              - generic [ref=f3e362]: Mercedes-Benz GLC, 2002.
+              - generic [ref=f3e363]: used
+          - link "još nema fotografije €14,885 Toyota Corolla, 2009. used" [ref=f3e365] [cursor=pointer]:
+            - /url: /listing/c2f6860de1c48e29c15a7d7ad1340638
+            - generic [ref=f3e366]: još nema fotografije
+            - generic [ref=f3e368]:
+              - generic [ref=f3e369]: €14,885
+              - generic [ref=f3e370]: Toyota Corolla, 2009.
+              - generic [ref=f3e371]: used
+  - contentinfo [ref=f3e373]:
+    - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+    - link "prijavite se" [ref=f3e374] [cursor=pointer]:
+      - /url: /auth
+  - alert [ref=f3e375]
