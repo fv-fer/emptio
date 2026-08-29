@@ -111,11 +111,12 @@ func TestSearchParsesAllParams(t *testing.T) {
 	if f.Condition != "new" {
 		t.Fatalf("condition = %q, want new", f.Condition)
 	}
-	if f.PriceMin == nil || *f.PriceMin != 100 {
-		t.Fatalf("price_min = %v, want 100", f.PriceMin)
+	// price_min/price_max are EUR at the HTTP boundary and scale to cents.
+	if f.PriceMin == nil || *f.PriceMin != 10000 {
+		t.Fatalf("price_min = %v, want 10000 (100 EUR)", f.PriceMin)
 	}
-	if f.PriceMax == nil || *f.PriceMax != 1000 {
-		t.Fatalf("price_max = %v, want 1000", f.PriceMax)
+	if f.PriceMax == nil || *f.PriceMax != 100000 {
+		t.Fatalf("price_max = %v, want 100000 (1000 EUR)", f.PriceMax)
 	}
 	if f.Lat == nil || *f.Lat != 48.2 {
 		t.Fatalf("lat = %v, want 48.2", f.Lat)
