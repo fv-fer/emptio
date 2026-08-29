@@ -1,0 +1,129 @@
+- generic [ref=f2e1]:
+  - banner [ref=f2e2]:
+    - generic [ref=f2e3]:
+      - link [ref=f2e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f2e5]: .
+      - search [ref=f2e6]:
+        - searchbox "Pretraži oglase" [ref=f2e10]
+      - navigation [ref=f2e11]:
+        - link "Poruke" [ref=f2e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f2e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f2e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f2e15]:
+    - generic [ref=f2e16]:
+      - generic [ref=f2e18]:
+        - paragraph [ref=f2e19]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=f2e20]
+        - paragraph [ref=f2e21]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - form "Pretraživanje" [ref=f2e22]:
+          - searchbox "Upit za pretragu" [ref=f2e27]
+          - generic [ref=f2e28]:
+            - generic [ref=f2e29]:
+              - button "Kategorija" [expanded] [active] [ref=f2e30] [cursor=pointer]
+              - listbox "Kategorija" [ref=f2e277]:
+                - generic [ref=f2e278]:
+                  - button "Auto Moto" [ref=f2e279] [cursor=pointer]
+                  - button "Potkategorije Auto Moto" [ref=f2e287] [cursor=pointer]
+                - generic [ref=f2e290]:
+                  - button "Dječja oprema i igračke" [ref=f2e291] [cursor=pointer]
+                  - button "Potkategorije Dječja oprema i igračke" [ref=f2e298] [cursor=pointer]
+                - generic [ref=f2e301]:
+                  - button "Dom, vrt i alati" [ref=f2e302] [cursor=pointer]
+                  - button "Potkategorije Dom, vrt i alati" [ref=f2e309] [cursor=pointer]
+                - generic [ref=f2e312]:
+                  - button "Elektronika" [ref=f2e313] [cursor=pointer]
+                  - button "Potkategorije Elektronika" [ref=f2e318] [cursor=pointer]
+                - generic [ref=f2e321]:
+                  - button "Kućni ljubimci" [ref=f2e322] [cursor=pointer]
+                  - button "Potkategorije Kućni ljubimci" [ref=f2e330] [cursor=pointer]
+                - generic [ref=f2e333]:
+                  - button "Moda i ljepota" [ref=f2e334] [cursor=pointer]
+                  - button "Potkategorije Moda i ljepota" [ref=f2e339] [cursor=pointer]
+                - generic [ref=f2e342]:
+                  - button "Nekretnine" [ref=f2e343] [cursor=pointer]
+                  - button "Potkategorije Nekretnine" [ref=f2e349] [cursor=pointer]
+                - button "Poklanjam (Donacije)" [ref=f2e353] [cursor=pointer]
+                - generic [ref=f2e358]:
+                  - button "Posao i industrija" [ref=f2e359] [cursor=pointer]
+                  - button "Potkategorije Posao i industrija" [ref=f2e365] [cursor=pointer]
+                - generic [ref=f2e368]:
+                  - button "Posao i usluge" [ref=f2e369] [cursor=pointer]
+                  - button "Potkategorije Posao i usluge" [ref=f2e375] [cursor=pointer]
+                - generic [ref=f2e378]:
+                  - button "Sport, hobi i slobodno vrijeme" [ref=f2e379] [cursor=pointer]
+                  - button "Potkategorije Sport, hobi i slobodno vrijeme" [ref=f2e385] [cursor=pointer]
+            - button "Lokacija" [ref=f2e39] [cursor=pointer]
+          - generic [ref=f2e48]:
+            - paragraph [ref=f2e49]: Zadani parametri
+            - generic [ref=f2e50]:
+              - generic [ref=f2e51]:
+                - generic [ref=f2e52]: Cijena (€)
+                - generic [ref=f2e53]:
+                  - spinbutton "Cijena od" [ref=f2e54]
+                  - generic [ref=f2e55]: –
+                  - spinbutton "Cijena do" [ref=f2e56]
+              - generic [ref=f2e57]:
+                - generic [ref=f2e58]: Stanje
+                - group "Stanje" [ref=f2e59]:
+                  - button "Novo" [ref=f2e60] [cursor=pointer]
+                  - button "Korišteno" [ref=f2e61] [cursor=pointer]
+          - strong [ref=f2e65]: Odaberite kategoriju da biste vidjeli njezine parametre
+          - generic [ref=f2e66]:
+            - generic [ref=f2e67]: mapira na GET /api/v1/search
+            - button "Pretraži" [ref=f2e68] [cursor=pointer]
+        - generic [ref=f2e69]:
+          - generic [ref=f2e70]: "Popularno:"
+          - link "bicikl" [ref=f2e71] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=f2e72] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=f2e73] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=f2e74] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=f2e75] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=f2e76]:
+        - generic [ref=f2e77]:
+          - heading "Kategorije" [level=2] [ref=f2e78]
+          - link "Sve kategorije →" [ref=f2e79] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=f2e80]:
+          - link "Auto Moto" [ref=f2e81] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=f2e89] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=f2e96] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=f2e103] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=f2e108] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=f2e116] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=f2e121] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=f2e127] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=f2e132]:
+        - generic [ref=f2e133]:
+          - generic [ref=f2e134]:
+            - heading "Preporučeno" [level=2] [ref=f2e135]
+            - paragraph [ref=f2e136]: skup · empty
+          - link "Sve kategorije →" [ref=f2e137] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=f2e138]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=f2e139]:
+    - generic [ref=f2e140]:
+      - generic [ref=f2e141]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f2e142] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f2e143]: emptio · REST + Meilisearch
+  - alert [ref=f2e144]

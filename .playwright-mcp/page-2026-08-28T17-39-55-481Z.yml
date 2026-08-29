@@ -1,0 +1,254 @@
+- generic [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link [ref=e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=e5]: .
+      - search [ref=e6]:
+        - searchbox "Pretraži oglase" [ref=e10]
+      - navigation [ref=e11]:
+        - link "Poruke" [ref=e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=e15]:
+    - generic [ref=e16]:
+      - generic [ref=e18]:
+        - paragraph [ref=e19]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=e20]
+        - paragraph [ref=e21]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - form "Pretraživanje" [ref=e22]:
+          - searchbox "Upit za pretragu" [ref=e27]
+          - generic [ref=e28]:
+            - button "Pametni satovi i nosiva elektronika" [ref=e447] [cursor=pointer]
+            - generic [ref=e38]:
+              - button "Lokacija" [expanded] [active] [ref=e39] [cursor=pointer]
+              - listbox "Lokacija" [ref=e462]:
+                - textbox "Pretraži lokacije…" [ref=e467]
+                - button "Bakar" [ref=e469] [cursor=pointer]
+                - button "Beli Manastir" [ref=e479] [cursor=pointer]
+                - button "Belišće" [ref=e489] [cursor=pointer]
+                - button "Benkovac" [ref=e499] [cursor=pointer]
+                - button "Biograd na Moru" [ref=e509] [cursor=pointer]
+                - button "Bjelovar" [ref=e519] [cursor=pointer]
+                - button "Buje" [ref=e529] [cursor=pointer]
+                - button "Buzet" [ref=e539] [cursor=pointer]
+                - button "Cres" [ref=e549] [cursor=pointer]
+                - button "Crikvenica" [ref=e559] [cursor=pointer]
+                - button "Daruvar" [ref=e569] [cursor=pointer]
+                - button "Delnice" [ref=e579] [cursor=pointer]
+                - button "Donja Stubica" [ref=e589] [cursor=pointer]
+                - button "Donji Miholjac" [ref=e599] [cursor=pointer]
+                - button "Drniš" [ref=e609] [cursor=pointer]
+                - button "Dubrovnik" [ref=e619] [cursor=pointer]
+                - button "Duga Resa" [ref=e629] [cursor=pointer]
+                - button "Dugo Selo" [ref=e639] [cursor=pointer]
+                - button "Garešnica" [ref=e649] [cursor=pointer]
+                - button "Glina" [ref=e659] [cursor=pointer]
+                - button "Gospić" [ref=e669] [cursor=pointer]
+                - button "Grubišno Polje" [ref=e679] [cursor=pointer]
+                - button "Hrvatska Kostajnica" [ref=e689] [cursor=pointer]
+                - button "Hvar" [ref=e699] [cursor=pointer]
+                - button "Ilok" [ref=e709] [cursor=pointer]
+                - button "Imotski" [ref=e719] [cursor=pointer]
+                - button "Ivanec" [ref=e729] [cursor=pointer]
+                - button "Ivanić-Grad" [ref=e739] [cursor=pointer]
+                - button "Jastrebarsko" [ref=e749] [cursor=pointer]
+                - button "Karlovac" [ref=e759] [cursor=pointer]
+                - button "Kastav" [ref=e769] [cursor=pointer]
+                - button "Kaštela" [ref=e779] [cursor=pointer]
+                - button "Klanjec" [ref=e789] [cursor=pointer]
+                - button "Knin" [ref=e799] [cursor=pointer]
+                - button "Komiža" [ref=e809] [cursor=pointer]
+                - button "Koprivnica" [ref=e819] [cursor=pointer]
+                - button "Korčula" [ref=e829] [cursor=pointer]
+                - button "Kraljevica" [ref=e839] [cursor=pointer]
+                - button "Krapina" [ref=e849] [cursor=pointer]
+                - button "Križevci" [ref=e859] [cursor=pointer]
+                - button "Krk" [ref=e869] [cursor=pointer]
+                - button "Kutina" [ref=e879] [cursor=pointer]
+                - button "Kutjevo" [ref=e889] [cursor=pointer]
+                - button "Labin" [ref=e899] [cursor=pointer]
+                - button "Lepoglava" [ref=e909] [cursor=pointer]
+                - button "Lipik" [ref=e919] [cursor=pointer]
+                - button "Ludbreg" [ref=e929] [cursor=pointer]
+                - button "Makarska" [ref=e939] [cursor=pointer]
+                - button "Mali Lošinj" [ref=e949] [cursor=pointer]
+                - button "Metković" [ref=e959] [cursor=pointer]
+                - button "Mursko Središće" [ref=e969] [cursor=pointer]
+                - button "Našice" [ref=e979] [cursor=pointer]
+                - button "Nin" [ref=e989] [cursor=pointer]
+                - button "Nova Gradiška" [ref=e999] [cursor=pointer]
+                - button "Novalja" [ref=e1009] [cursor=pointer]
+                - button "Novi Marof" [ref=e1019] [cursor=pointer]
+                - button "Novi Vinodolski" [ref=e1029] [cursor=pointer]
+                - button "Novigrad" [ref=e1039] [cursor=pointer]
+                - button "Novska" [ref=e1049] [cursor=pointer]
+                - button "Obrovac" [ref=e1059] [cursor=pointer]
+                - button "Ogulin" [ref=e1069] [cursor=pointer]
+                - button "Omiš" [ref=e1079] [cursor=pointer]
+                - button "Opatija" [ref=e1089] [cursor=pointer]
+                - button "Opuzen" [ref=e1099] [cursor=pointer]
+                - button "Orahovica" [ref=e1109] [cursor=pointer]
+                - button "Oroslavje" [ref=e1119] [cursor=pointer]
+                - button "Osijek" [ref=e1129] [cursor=pointer]
+                - button "Otok" [ref=e1139] [cursor=pointer]
+                - button "Otočac" [ref=e1149] [cursor=pointer]
+                - button "Ozalj" [ref=e1159] [cursor=pointer]
+                - button "Pag" [ref=e1169] [cursor=pointer]
+                - button "Pakrac" [ref=e1179] [cursor=pointer]
+                - button "Pazin" [ref=e1189] [cursor=pointer]
+                - button "Petrinja" [ref=e1199] [cursor=pointer]
+                - button "Pleternica" [ref=e1209] [cursor=pointer]
+                - button "Ploče" [ref=e1219] [cursor=pointer]
+                - button "Popovača" [ref=e1229] [cursor=pointer]
+                - button "Poreč" [ref=e1239] [cursor=pointer]
+                - button "Požega" [ref=e1249] [cursor=pointer]
+                - button "Pregrada" [ref=e1259] [cursor=pointer]
+                - button "Prelog" [ref=e1269] [cursor=pointer]
+                - button "Pula" [ref=e1279] [cursor=pointer]
+                - button "Rab" [ref=e1289] [cursor=pointer]
+                - button "Rijeka" [ref=e1299] [cursor=pointer]
+                - button "Rovinj" [ref=e1309] [cursor=pointer]
+                - button "Samobor" [ref=e1319] [cursor=pointer]
+                - button "Senj" [ref=e1329] [cursor=pointer]
+                - button "Sinj" [ref=e1339] [cursor=pointer]
+                - button "Sisak" [ref=e1349] [cursor=pointer]
+                - button "Skradin" [ref=e1359] [cursor=pointer]
+                - button "Slatina" [ref=e1369] [cursor=pointer]
+                - button "Slavonski Brod" [ref=e1379] [cursor=pointer]
+                - button "Slunj" [ref=e1389] [cursor=pointer]
+                - button "Solin" [ref=e1399] [cursor=pointer]
+                - button "Split" [ref=e1409] [cursor=pointer]
+                - button "Stari Grad" [ref=e1419] [cursor=pointer]
+                - button "Supetar" [ref=e1429] [cursor=pointer]
+                - button "Sveta Nedelja" [ref=e1439] [cursor=pointer]
+                - button "Sveti Ivan Zelina" [ref=e1449] [cursor=pointer]
+                - button "Trilj" [ref=e1459] [cursor=pointer]
+                - button "Trogir" [ref=e1469] [cursor=pointer]
+                - button "Umag" [ref=e1479] [cursor=pointer]
+                - button "Valpovo" [ref=e1489] [cursor=pointer]
+                - button "Varaždin" [ref=e1499] [cursor=pointer]
+                - button "Varaždinske Toplice" [ref=e1509] [cursor=pointer]
+                - button "Velika Gorica" [ref=e1519] [cursor=pointer]
+                - button "Vinkovci" [ref=e1529] [cursor=pointer]
+                - button "Virovitica" [ref=e1539] [cursor=pointer]
+                - button "Vis" [ref=e1549] [cursor=pointer]
+                - button "Vodice" [ref=e1559] [cursor=pointer]
+                - button "Vodnjan" [ref=e1569] [cursor=pointer]
+                - button "Vrbovec" [ref=e1579] [cursor=pointer]
+                - button "Vrbovsko" [ref=e1589] [cursor=pointer]
+                - button "Vrgorac" [ref=e1599] [cursor=pointer]
+                - button "Vrlika" [ref=e1609] [cursor=pointer]
+                - button "Vukovar" [ref=e1619] [cursor=pointer]
+                - button "Zabok" [ref=e1629] [cursor=pointer]
+                - button "Zadar" [ref=e1639] [cursor=pointer]
+                - button "Zagreb" [ref=e1649] [cursor=pointer]
+                - button "Zaprešić" [ref=e1659] [cursor=pointer]
+                - button "Zlatar" [ref=e1669] [cursor=pointer]
+                - button "Čabar" [ref=e1679] [cursor=pointer]
+                - button "Čakovec" [ref=e1689] [cursor=pointer]
+                - button "Čazma" [ref=e1699] [cursor=pointer]
+                - button "Đakovo" [ref=e1709] [cursor=pointer]
+                - button "Đurđevac" [ref=e1719] [cursor=pointer]
+                - button "Šibenik" [ref=e1729] [cursor=pointer]
+                - button "Županja" [ref=e1739] [cursor=pointer]
+          - generic [ref=e48]:
+            - paragraph [ref=e49]: Zadani parametri
+            - generic [ref=e50]:
+              - generic [ref=e51]:
+                - generic [ref=e52]: Cijena (€)
+                - generic [ref=e53]:
+                  - spinbutton "Cijena od" [ref=e54]
+                  - generic [ref=e55]: –
+                  - spinbutton "Cijena do" [ref=e56]
+              - generic [ref=e57]:
+                - generic [ref=e58]: Stanje
+                - group "Stanje" [ref=e59]:
+                  - button "Novo" [ref=e60] [cursor=pointer]
+                  - button "Korišteno" [ref=e61] [cursor=pointer]
+          - generic [ref=e62]:
+            - generic [ref=e63]:
+              - strong [ref=e65]: Parametri kategorije · Pametni satovi i nosiva elektronika
+              - button "Promijeni" [ref=e450] [cursor=pointer]
+            - generic [ref=e451]:
+              - generic [ref=e452]:
+                - generic [ref=e453]: Povezivanje
+                - combobox "Povezivanje" [ref=e454]:
+                  - option "Svi"
+                  - option "Bluetooth" [selected]
+                  - option "Wi-Fi"
+                  - option "GPS"
+                  - option "LTE / eSIM"
+              - generic [ref=e455]:
+                - generic [ref=e456]: Vrsta
+                - combobox "Vrsta" [ref=e457]:
+                  - option "Svi" [selected]
+                  - option "Pametni sat"
+                  - option "Fitness narukvica"
+                  - option "Pametne naočale"
+                  - option "Ostalo"
+              - generic [ref=e458]:
+                - generic [ref=e459]: Ima jamstvo
+                - combobox "Ima jamstvo" [ref=e460]:
+                  - option "Svi" [selected]
+                  - option "Da"
+                  - option "Ne"
+            - paragraph [ref=e461]: 3 parametara
+          - generic [ref=e66]:
+            - generic [ref=e67]: mapira na GET /api/v1/search
+            - button "Pretraži" [ref=e68] [cursor=pointer]
+        - generic [ref=e69]:
+          - generic [ref=e70]: "Popularno:"
+          - link "bicikl" [ref=e71] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=e72] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=e73] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=e74] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=e75] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=e76]:
+        - generic [ref=e77]:
+          - heading "Kategorije" [level=2] [ref=e78]
+          - link "Sve kategorije →" [ref=e79] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=e80]:
+          - link "Auto Moto" [ref=e81] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=e89] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=e96] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=e103] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=e108] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=e116] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=e121] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=e127] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=e132]:
+        - generic [ref=e133]:
+          - generic [ref=e134]:
+            - heading "Preporučeno" [level=2] [ref=e135]
+            - paragraph [ref=e136]: skup · empty
+          - link "Sve kategorije →" [ref=e137] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=e138]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=e139]:
+    - generic [ref=e140]:
+      - generic [ref=e141]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=e142] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=e143]: emptio · REST + Meilisearch
+  - alert [ref=e144]

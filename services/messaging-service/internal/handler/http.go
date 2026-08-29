@@ -28,6 +28,7 @@ type Service interface {
 	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID string) (*model.Message, error)
 	UploadAttachment(ctx context.Context, userID, conversationID string, src io.Reader, contentType string) (*model.Attachment, error)
 	AttachmentURL(ctx context.Context, userID, conversationID, attID, size string) (string, error)
+	AttachmentBytes(ctx context.Context, userID, conversationID, attID, size string) ([]byte, string, error)
 }
 
 type Handler struct {
@@ -127,6 +128,22 @@ func (h *Handler) AttachmentURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSON(w, map[string]string{"url": url})
+}
+
+// AttachmentBytes handles GET /api/v1/conversations/{id}/attachments/{attID}/{size}/raw
+// and streams the object bytes (JWT-protected; browsers fetch images through
+// the gateway because presigned MinIO URLs are docker-network only).
+func (h *Handler) AttachmentBytes(w http.ResponseWriter, r *http.Request) {
+	convID, attID, size := r.PathValue("id"), r.PathValue("attID"), r.PathValue("size")
+	userID := sharedauth.UserIDFromContext(r.Context())
+	body, contentType, err := h.svc.AttachmentBytes(r.Context(), userID, convID, attID, size)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	_, _ = w.Write(body)
 }
 
 // ListMessages handles GET /api/v1/conversations/{id}/messages.

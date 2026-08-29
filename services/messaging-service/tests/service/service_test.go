@@ -165,6 +165,8 @@ type mockStorage struct {
 	putErr     error
 	presigned  map[string]string // key -> url
 	presignErr error
+	get        map[string][]byte // key -> bytes
+	getErr     error
 }
 
 func (m *mockStorage) EnsureBucket(_ context.Context, _ string) error { return nil }
@@ -175,6 +177,13 @@ func (m *mockStorage) Put(_ context.Context, _ string, key string, _ io.Reader, 
 	}
 	m.puts = append(m.puts, key)
 	return nil
+}
+
+func (m *mockStorage) Get(_ context.Context, _ string, key string) ([]byte, error) {
+	if m.getErr != nil {
+		return nil, m.getErr
+	}
+	return m.get[key], nil
 }
 
 func (m *mockStorage) PresignedURL(_ context.Context, _ string, key string, _ time.Duration) (string, error) {
@@ -524,6 +533,32 @@ func TestAttachmentURLUnknownSize(t *testing.T) {
 func TestAttachmentURLNonParticipant(t *testing.T) {
 	_, _, _, _, svc := newTestSvc() // isParticipant = false
 	_, err := svc.AttachmentURL(context.Background(), "user-1", "conv-1", "att-1", "thumb")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("want not_found, got %v", err)
+	}
+}
+
+func TestAttachmentBytesStreamsStoredObject(t *testing.T) {
+	repo, _, _, st, svc := newTestSvc()
+	repo.isParticipant = true
+	key := "chat/conv-1/att-1/thumb.webp"
+	att := &model.Attachment{ID: "att-1", Type: "image", Keys: map[string]string{"thumb": key}, ContentType: "image/webp"}
+	_ = repo.CreateAttachment(context.Background(), att, "conv-1")
+	st.get = map[string][]byte{key: []byte("WEBPBYTES")}
+
+	body, ct, err := svc.AttachmentBytes(context.Background(), "user-1", "conv-1", "att-1", "thumb")
+	if err != nil {
+		t.Fatalf("bytes: %v", err)
+	}
+	if string(body) != "WEBPBYTES" || ct != "image/webp" {
+		t.Fatalf("body=%q ct=%q", body, ct)
+	}
+}
+
+func TestAttachmentBytesNonParticipant(t *testing.T) {
+	_, _, _, _, svc := newTestSvc() // isParticipant = false
+	_, _, err := svc.AttachmentBytes(context.Background(), "user-1", "conv-1", "att-1", "thumb")
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("want not_found, got %v", err)

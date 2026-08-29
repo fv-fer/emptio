@@ -67,6 +67,8 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/locations/counties", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations/{id}/children", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 
@@ -84,6 +86,8 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	mux.Handle("POST /api/v1/conversations/{id}/attachments", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}/raw", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/ws", rl.Middleware(
 		newProxy(parseURL(cfg.MessagingServiceURL))))

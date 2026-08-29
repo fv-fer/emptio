@@ -1,0 +1,254 @@
+- generic [active] [ref=f7e1]:
+  - banner [ref=f7e2]:
+    - generic [ref=f7e3]:
+      - link [ref=f7e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f7e5]: .
+      - search [ref=f7e6]:
+        - searchbox "Pretraži oglase" [ref=f7e10]
+      - navigation [ref=f7e11]:
+        - link "Poruke" [ref=f7e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f7e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f7e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f7e15]:
+    - generic [ref=f7e1698]:
+      - complementary [ref=f7e1699]:
+        - form "Filtri" [ref=f7e1700]:
+          - generic [ref=f7e1701]:
+            - heading "Kategorija" [level=3] [ref=f7e1702]
+            - generic [ref=f7e1703] [cursor=pointer]:
+              - radio "Sve kategorije" [ref=f7e1704]
+              - text: Sve kategorije
+            - generic [ref=f7e1705] [cursor=pointer]:
+              - radio "Auto Moto" [ref=f7e1706]
+              - text: Auto Moto
+            - generic [ref=f7e1707] [cursor=pointer]:
+              - radio "Dječja oprema i igračke" [ref=f7e1708]
+              - text: Dječja oprema i igračke
+            - generic [ref=f7e1709] [cursor=pointer]:
+              - radio "Dom, vrt i alati" [ref=f7e1710]
+              - text: Dom, vrt i alati
+            - generic [ref=f7e1711] [cursor=pointer]:
+              - radio "Elektronika" [ref=f7e1712]
+              - text: Elektronika
+            - generic [ref=f7e1713] [cursor=pointer]:
+              - radio "Kućni ljubimci" [ref=f7e1714]
+              - text: Kućni ljubimci
+            - generic [ref=f7e1715] [cursor=pointer]:
+              - radio "Moda i ljepota" [ref=f7e1716]
+              - text: Moda i ljepota
+            - generic [ref=f7e1717] [cursor=pointer]:
+              - radio "Nekretnine" [ref=f7e1718]
+              - text: Nekretnine
+            - generic [ref=f7e1719] [cursor=pointer]:
+              - radio "Poklanjam (Donacije)" [ref=f7e1720]
+              - text: Poklanjam (Donacije)
+            - generic [ref=f7e1721] [cursor=pointer]:
+              - radio "Posao i industrija" [ref=f7e1722]
+              - text: Posao i industrija
+            - generic [ref=f7e1723] [cursor=pointer]:
+              - radio "Posao i usluge" [ref=f7e1724]
+              - text: Posao i usluge
+            - generic [ref=f7e1725] [cursor=pointer]:
+              - radio "Sport, hobi i slobodno vrijeme" [ref=f7e1726]
+              - text: Sport, hobi i slobodno vrijeme
+          - generic [ref=f7e1727]:
+            - heading "Cijena (€)" [level=3] [ref=f7e1728]
+            - generic [ref=f7e1729]:
+              - spinbutton "Cijena od" [ref=f7e1730]
+              - generic [ref=f7e1731]: "-"
+              - spinbutton "Cijena do" [ref=f7e1732]
+          - generic [ref=f7e1733]:
+            - heading "Stanje" [level=3] [ref=f7e1734]
+            - generic [ref=f7e1735] [cursor=pointer]:
+              - checkbox "Novo" [ref=f7e1736]
+              - text: Novo
+            - generic [ref=f7e1737] [cursor=pointer]:
+              - checkbox "Korišteno" [ref=f7e1738]
+              - text: Korišteno
+          - generic [ref=f7e1739]:
+            - heading "Povezivanje" [level=3] [ref=f7e1740]
+            - combobox [ref=f7e1741]:
+              - option "Svi" [selected]
+              - option "Bluetooth"
+              - option "Wi-Fi"
+              - option "GPS"
+              - option "LTE / eSIM"
+          - generic [ref=f7e1742]:
+            - heading "Vrsta" [level=3] [ref=f7e1743]
+            - combobox [ref=f7e1744]:
+              - option "Svi" [selected]
+              - option "Pametni sat"
+              - option "Fitness narukvica"
+              - option "Pametne naočale"
+              - option "Ostalo"
+          - generic [ref=f7e1745]:
+            - heading "Ima jamstvo" [level=3] [ref=f7e1746]
+            - combobox [ref=f7e1747]:
+              - option "Svi" [selected]
+              - option "Da"
+              - option "Ne"
+          - generic [ref=f7e1748]:
+            - heading "Lokacija · kvart" [level=3] [ref=f7e1749]
+            - combobox [ref=f7e1750]:
+              - option "Odaberite grad…" [selected]
+              - option "Bakar"
+              - option "Beli Manastir"
+              - option "Belišće"
+              - option "Benkovac"
+              - option "Biograd na Moru"
+              - option "Bjelovar"
+              - option "Buje"
+              - option "Buzet"
+              - option "Cres"
+              - option "Crikvenica"
+              - option "Daruvar"
+              - option "Delnice"
+              - option "Donja Stubica"
+              - option "Donji Miholjac"
+              - option "Drniš"
+              - option "Dubrovnik"
+              - option "Duga Resa"
+              - option "Dugo Selo"
+              - option "Garešnica"
+              - option "Glina"
+              - option "Gospić"
+              - option "Grubišno Polje"
+              - option "Hrvatska Kostajnica"
+              - option "Hvar"
+              - option "Ilok"
+              - option "Imotski"
+              - option "Ivanec"
+              - option "Ivanić-Grad"
+              - option "Jastrebarsko"
+              - option "Karlovac"
+              - option "Kastav"
+              - option "Kaštela"
+              - option "Klanjec"
+              - option "Knin"
+              - option "Komiža"
+              - option "Koprivnica"
+              - option "Korčula"
+              - option "Kraljevica"
+              - option "Krapina"
+              - option "Križevci"
+              - option "Krk"
+              - option "Kutina"
+              - option "Kutjevo"
+              - option "Labin"
+              - option "Lepoglava"
+              - option "Lipik"
+              - option "Ludbreg"
+              - option "Makarska"
+              - option "Mali Lošinj"
+              - option "Metković"
+              - option "Mursko Središće"
+              - option "Našice"
+              - option "Nin"
+              - option "Nova Gradiška"
+              - option "Novalja"
+              - option "Novi Marof"
+              - option "Novi Vinodolski"
+              - option "Novigrad"
+              - option "Novska"
+              - option "Obrovac"
+              - option "Ogulin"
+              - option "Omiš"
+              - option "Opatija"
+              - option "Opuzen"
+              - option "Orahovica"
+              - option "Oroslavje"
+              - option "Osijek"
+              - option "Otok"
+              - option "Otočac"
+              - option "Ozalj"
+              - option "Pag"
+              - option "Pakrac"
+              - option "Pazin"
+              - option "Petrinja"
+              - option "Pleternica"
+              - option "Ploče"
+              - option "Popovača"
+              - option "Poreč"
+              - option "Požega"
+              - option "Pregrada"
+              - option "Prelog"
+              - option "Pula"
+              - option "Rab"
+              - option "Rijeka"
+              - option "Rovinj"
+              - option "Samobor"
+              - option "Senj"
+              - option "Sinj"
+              - option "Sisak"
+              - option "Skradin"
+              - option "Slatina"
+              - option "Slavonski Brod"
+              - option "Slunj"
+              - option "Solin"
+              - option "Split"
+              - option "Stari Grad"
+              - option "Supetar"
+              - option "Sveta Nedelja"
+              - option "Sveti Ivan Zelina"
+              - option "Trilj"
+              - option "Trogir"
+              - option "Umag"
+              - option "Valpovo"
+              - option "Varaždin"
+              - option "Varaždinske Toplice"
+              - option "Velika Gorica"
+              - option "Vinkovci"
+              - option "Virovitica"
+              - option "Vis"
+              - option "Vodice"
+              - option "Vodnjan"
+              - option "Vrbovec"
+              - option "Vrbovsko"
+              - option "Vrgorac"
+              - option "Vrlika"
+              - option "Vukovar"
+              - option "Zabok"
+              - option "Zadar"
+              - option "Zagreb"
+              - option "Zaprešić"
+              - option "Zlatar"
+              - option "Čabar"
+              - option "Čakovec"
+              - option "Čazma"
+              - option "Đakovo"
+              - option "Đurđevac"
+              - option "Šibenik"
+              - option "Županja"
+          - generic [ref=f7e1751]:
+            - heading "Radijus · km od vas" [level=3] [ref=f7e1752]:
+              - text: Radijus ·
+              - status [ref=f7e1753]: "25"
+              - text: km od vas
+            - slider "Radijus u kilometrima" [ref=f7e1754]: "25"
+          - paragraph [ref=f7e1755]: mapira na GET /api/v1/searchq · category_id · price_min · price_maxcondition · location_id · radius_km
+          - button "Primijeni filtre" [ref=f7e1756] [cursor=pointer]
+          - link "Očisti filtre" [ref=f7e1757] [cursor=pointer]:
+            - /url: /search?category_id=wearables
+      - generic [ref=f7e1758]:
+        - heading "Rezultati Pametni satovi i nosiva elektronika" [level=1] [ref=f7e1759]:
+          - text: Rezultati
+          - generic [ref=f7e1760]: Pametni satovi i nosiva elektronika
+        - generic [ref=f7e1763]:
+          - text: Pametni satovi i nosiva elektronika
+          - 'link "Ukloni filtar: Pametni satovi i nosiva elektronika" [ref=f7e1764] [cursor=pointer]':
+            - /url: /search?location_id=hr-21-zagreb-maksimir&lat=45.829&lon=16.02&radius_km=25
+        - paragraph [ref=f7e1767]: Nema pogodaka — probajte s manje riječi.
+  - contentinfo [ref=f7e115]:
+    - generic [ref=f7e116]:
+      - generic [ref=f7e117]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f7e118] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f7e119]: emptio · REST + Meilisearch
+  - alert [ref=f7e120]

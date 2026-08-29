@@ -1,0 +1,175 @@
+- generic [ref=f15e1]:
+  - banner [ref=f15e2]:
+    - generic [ref=f15e3]:
+      - link [ref=f15e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f15e5]: .
+      - search [ref=f15e6]:
+        - searchbox "Pretraži oglase" [ref=f15e10]
+      - navigation [ref=f15e11]:
+        - link "Poruke" [ref=f15e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f15e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f15e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f15e15]:
+    - generic [ref=f15e16]:
+      - generic [ref=f15e17]:
+        - heading "Poruke" [level=1] [ref=f15e18]
+        - generic "ws uživo" [ref=f15e19]
+      - generic [ref=f15e22]:
+        - complementary "Razgovori" [ref=f15e23]:
+          - strong [ref=f15e25]: Svi razgovori
+          - generic [ref=f15e26]:
+            - link "94 9404c657 Razgovor o oglasu · d2591a" [ref=f15e36] [cursor=pointer]:
+              - /url: /messages?c=d2591a557c66111755c3233d9b8d36fd
+              - generic [ref=f15e37]: "94"
+              - generic [ref=f15e38]:
+                - generic [ref=f15e39]: 9404c657
+                - text: Razgovor o oglasu · d2591a
+            - link "F9 f9b87c4a Razgovor o oglasu · 04e9f6" [ref=f15e41] [cursor=pointer]:
+              - /url: /messages?c=04e9f66e581056aa5d1e4010757530dc
+              - generic [ref=f15e42]: F9
+              - generic [ref=f15e43]:
+                - generic [ref=f15e44]: f9b87c4a
+                - text: Razgovor o oglasu · 04e9f6
+        - region "Razgovor" [ref=f15e28]:
+          - generic [ref=f15e46]:
+            - generic [ref=f15e47]: F9
+            - generic [ref=f15e48]:
+              - heading "f9b87c4a" [level=3] [ref=f15e49]
+              - paragraph [ref=f15e50]: obično odgovara u roku od sat vremena
+            - link "Škoda Fabia, 2016." [ref=f15e51] [cursor=pointer]:
+              - /url: /listing/72c59cefaebb3db4b8b970fceeee6666
+          - generic [ref=f15e59]:
+            - generic [ref=f15e60]: 26. 08. 2026.
+            - generic [ref=f15e63]:
+              - text: Bok, je li oglas još dostupan?
+              - generic [ref=f15e64]: 18:22
+            - generic [ref=f15e66]:
+              - text: test body field
+              - generic [ref=f15e67]: 18:23
+            - generic [ref=f15e69]:
+              - text: Live chat radi preko WebSocketa — provjera
+              - generic [ref=f15e70]: 23:07
+            - generic [ref=f15e72]:
+              - text: Druga poruka — stiže li uživo?
+              - generic [ref=f15e73]: 23:08
+            - generic [ref=f15e75]:
+              - text: sta oces pederu
+              - generic [ref=f15e76]: 23:09
+            - generic [ref=f15e78]:
+              - text: cujes kurvo
+              - generic [ref=f15e79]: 23:09
+            - generic [ref=f15e81]:
+              - text: ubi se
+              - generic [ref=f15e82]: 23:09
+            - generic [ref=f15e84]:
+              - text: ima
+              - generic [ref=f15e85]: 23:09
+            - generic [ref=f15e87]:
+              - text: sveee
+              - generic [ref=f15e88]: 23:09
+            - generic [ref=f15e90]:
+              - text: da ti ubijem
+              - generic [ref=f15e91]: 23:09
+            - generic [ref=f15e93]:
+              - text: a
+              - generic [ref=f15e94]: 23:09
+            - generic [ref=f15e96]:
+              - text: aa
+              - generic [ref=f15e97]: 23:09
+            - generic [ref=f15e99]:
+              - text: aaa
+              - generic [ref=f15e100]: 23:09
+            - generic [ref=f15e102]:
+              - text: aaaa
+              - generic [ref=f15e103]: 23:09
+            - generic [ref=f15e105]:
+              - text: aaaaa
+              - generic [ref=f15e106]: 23:09
+            - generic [ref=f15e108]:
+              - text: aaaaaa
+              - generic [ref=f15e109]: 23:09
+            - generic [ref=f15e111]:
+              - text: aaaaaa
+              - generic [ref=f15e112]: 23:09
+            - generic [ref=f15e114]:
+              - text: a
+              - generic [ref=f15e115]: 23:09
+            - generic [ref=f15e117]:
+              - text: a
+              - generic [ref=f15e118]: 23:09
+            - generic [ref=f15e120]:
+              - text: aa
+              - generic [ref=f15e121]: 23:09
+            - generic [ref=f15e123]:
+              - text: a
+              - generic [ref=f15e124]: 23:09
+            - generic [ref=f15e126]:
+              - text: aa
+              - generic [ref=f15e127]: 23:09
+            - generic [ref=f15e129]:
+              - text: aaa
+              - generic [ref=f15e130]: 23:09
+            - generic [ref=f15e132]:
+              - text: a
+              - generic [ref=f15e133]: 23:09
+            - generic [ref=f15e135]:
+              - text: aa
+              - generic [ref=f15e136]: 23:09
+            - generic [ref=f15e138]:
+              - text: a
+              - generic [ref=f15e139]: 23:09
+            - generic [ref=f15e141]:
+              - text: a
+              - generic [ref=f15e142]: 23:09
+            - generic [ref=f15e144]:
+              - text: a
+              - generic [ref=f15e145]: 23:09
+            - generic [ref=f15e147]:
+              - text: aa
+              - generic [ref=f15e148]: 23:09
+            - generic [ref=f15e150]:
+              - text: a
+              - generic [ref=f15e151]: 23:09
+            - generic [ref=f15e153]:
+              - text: a
+              - generic [ref=f15e154]: 23:09
+            - generic [ref=f15e156]:
+              - text: a
+              - generic [ref=f15e157]: 23:09
+            - generic [ref=f15e159]:
+              - text: aa
+              - generic [ref=f15e160]: 23:09
+            - generic [ref=f15e162]:
+              - text: a
+              - generic [ref=f15e163]: 23:09
+            - generic [ref=f15e164]: Danas
+            - generic [ref=f15e167]:
+              - text: Optimistično slanje radi
+              - generic [ref=f15e168]: 21:02
+            - generic [ref=f15e170]:
+              - text: Neće proći — test neuspjeha
+              - generic [ref=f15e171]: 21:03
+            - generic [ref=f15e182]:
+              - text: Poruka nakon ponovnog spajanja
+              - generic [ref=f15e183]: 21:05
+            - generic [ref=f15e185]:
+              - text: 📷
+              - generic [ref=f15e186]: 21:05
+          - generic [ref=f15e172]:
+            - button "Dodaj fotografiju" [active] [ref=f15e173] [cursor=pointer]
+            - textbox "Napišite poruku…" [ref=f15e176]
+            - button "Pošalji poruku" [ref=f15e177] [cursor=pointer]
+  - contentinfo [ref=f15e30]:
+    - generic [ref=f15e31]:
+      - generic [ref=f15e32]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f15e33] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f15e34]: emptio · REST + Meilisearch
+  - alert [ref=f15e35]

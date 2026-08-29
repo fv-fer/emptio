@@ -1,0 +1,137 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link [ref=e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=e5]: .
+      - search [ref=e6]:
+        - searchbox "Pretraži oglase" [ref=e10]
+      - navigation [ref=e11]:
+        - link "Poruke" [ref=e12] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=e13] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=e14] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=e15]:
+    - generic [ref=e16]:
+      - generic [ref=e18]:
+        - paragraph [ref=e19]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=e20]
+        - paragraph [ref=e21]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - form "Pretraživanje" [ref=e22]:
+          - searchbox "Upit za pretragu" [ref=e27]
+          - generic [ref=e28]:
+            - button "Pametni satovi i nosiva elektronika" [ref=e447] [cursor=pointer]
+            - generic [ref=e38]:
+              - button "Lokacija" [expanded] [ref=e39] [cursor=pointer]
+              - listbox "Lokacija" [ref=e462]:
+                - button "Natrag" [ref=e1748] [cursor=pointer]
+                - button "Svi oglasi u Zagreb" [ref=e1752] [cursor=pointer]
+                - button "Centar" [ref=e1759] [cursor=pointer]
+                - button "Gornja Dubrava" [ref=e1769] [cursor=pointer]
+                - button "Maksimir" [ref=e1779] [cursor=pointer]
+                - button "Novi Zagreb – istok" [ref=e1789] [cursor=pointer]
+                - button "Novi Zagreb – zapad" [ref=e1799] [cursor=pointer]
+                - button "Sesvete" [ref=e1809] [cursor=pointer]
+                - button "Stenjevec" [ref=e1819] [cursor=pointer]
+                - button "Trešnjevka – jug" [ref=e1829] [cursor=pointer]
+                - button "Trešnjevka – sjever" [ref=e1839] [cursor=pointer]
+                - button "Črnomerec" [ref=e1849] [cursor=pointer]
+          - generic [ref=e48]:
+            - paragraph [ref=e49]: Zadani parametri
+            - generic [ref=e50]:
+              - generic [ref=e51]:
+                - generic [ref=e52]: Cijena (€)
+                - generic [ref=e53]:
+                  - spinbutton "Cijena od" [ref=e54]
+                  - generic [ref=e55]: –
+                  - spinbutton "Cijena do" [ref=e56]
+              - generic [ref=e57]:
+                - generic [ref=e58]: Stanje
+                - group "Stanje" [ref=e59]:
+                  - button "Novo" [ref=e60] [cursor=pointer]
+                  - button "Korišteno" [ref=e61] [cursor=pointer]
+          - generic [ref=e62]:
+            - generic [ref=e63]:
+              - strong [ref=e65]: Parametri kategorije · Pametni satovi i nosiva elektronika
+              - button "Promijeni" [ref=e450] [cursor=pointer]
+            - generic [ref=e451]:
+              - generic [ref=e452]:
+                - generic [ref=e453]: Povezivanje
+                - combobox "Povezivanje" [ref=e454]:
+                  - option "Svi"
+                  - option "Bluetooth" [selected]
+                  - option "Wi-Fi"
+                  - option "GPS"
+                  - option "LTE / eSIM"
+              - generic [ref=e455]:
+                - generic [ref=e456]: Vrsta
+                - combobox "Vrsta" [ref=e457]:
+                  - option "Svi" [selected]
+                  - option "Pametni sat"
+                  - option "Fitness narukvica"
+                  - option "Pametne naočale"
+                  - option "Ostalo"
+              - generic [ref=e458]:
+                - generic [ref=e459]: Ima jamstvo
+                - combobox "Ima jamstvo" [ref=e460]:
+                  - option "Svi" [selected]
+                  - option "Da"
+                  - option "Ne"
+            - paragraph [ref=e461]: 3 parametara
+          - generic [ref=e66]:
+            - generic [ref=e67]: mapira na GET /api/v1/search
+            - button "Pretraži" [ref=e68] [cursor=pointer]
+        - generic [ref=e69]:
+          - generic [ref=e70]: "Popularno:"
+          - link "bicikl" [ref=e71] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=e72] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=e73] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=e74] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=e75] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=e76]:
+        - generic [ref=e77]:
+          - heading "Kategorije" [level=2] [ref=e78]
+          - link "Sve kategorije →" [ref=e79] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=e80]:
+          - link "Auto Moto" [ref=e81] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=e89] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=e96] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=e103] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=e108] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=e116] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=e121] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=e127] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=e132]:
+        - generic [ref=e133]:
+          - generic [ref=e134]:
+            - heading "Preporučeno" [level=2] [ref=e135]
+            - paragraph [ref=e136]: skup · empty
+          - link "Sve kategorije →" [ref=e137] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=e138]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=e139]:
+    - generic [ref=e140]:
+      - generic [ref=e141]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=e142] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=e143]: emptio · REST + Meilisearch
+  - alert [ref=e144]

@@ -1,0 +1,95 @@
+- generic [active] [ref=f6e1]:
+  - banner [ref=f6e2]:
+    - generic [ref=f6e3]:
+      - link [ref=f6e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f6e5]: .
+      - search [ref=f6e136]:
+        - searchbox "Pretraži oglase" [ref=f6e140]
+      - navigation [ref=f6e6]:
+        - link "Poruke" [ref=f6e141] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f6e7] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f6e8] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f6e30]:
+    - generic [ref=f6e31]:
+      - generic [ref=f6e33]:
+        - paragraph [ref=f6e34]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=f6e35]
+        - paragraph [ref=f6e36]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - search "Pretraživanje" [ref=f6e38]:
+          - generic [ref=f6e39]:
+            - button "Sve kategorije" [expanded] [ref=f6e40] [cursor=pointer]
+            - listbox "Kategorija" [ref=f6e142]:
+              - button "Natrag" [ref=f6e253] [cursor=pointer]
+              - button "Svi oglasi u Elektronika" [ref=f6e257] [cursor=pointer]
+              - generic [ref=f6e262]:
+                - button "Mobiteli i tableti" [ref=f6e263] [cursor=pointer]
+                - button "Potkategorije Mobiteli i tableti" [ref=f6e268] [cursor=pointer]
+              - button "Pametni satovi i nosiva elektronika" [ref=f6e272] [cursor=pointer]
+              - generic [ref=f6e277]:
+                - button "Računala" [ref=f6e278] [cursor=pointer]
+                - button "Potkategorije Računala" [ref=f6e283] [cursor=pointer]
+              - generic [ref=f6e286]:
+                - button "TV, audio i foto" [ref=f6e287] [cursor=pointer]
+                - button "Potkategorije TV, audio i foto" [ref=f6e292] [cursor=pointer]
+              - generic [ref=f6e295]:
+                - button "Video igre i konzole" [ref=f6e296] [cursor=pointer]
+                - button "Potkategorije Video igre i konzole" [ref=f6e301] [cursor=pointer]
+          - searchbox "Upit za pretragu" [ref=f6e49]
+          - button "Sve lokacije" [ref=f6e54] [cursor=pointer]
+          - button "Traži" [ref=f6e59] [cursor=pointer]
+        - generic [ref=f6e60]:
+          - generic [ref=f6e61]: "Popularno:"
+          - link "bicikl" [ref=f6e62] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=f6e63] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=f6e64] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=f6e65] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=f6e66] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=f6e67]:
+        - generic [ref=f6e68]:
+          - heading "Kategorije" [level=2] [ref=f6e69]
+          - link "Sve kategorije →" [ref=f6e70] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=f6e71]:
+          - link "Auto Moto" [ref=f6e72] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=f6e80] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=f6e87] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=f6e94] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=f6e99] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=f6e107] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=f6e112] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=f6e118] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=f6e123]:
+        - generic [ref=f6e124]:
+          - generic [ref=f6e125]:
+            - heading "Preporučeno" [level=2] [ref=f6e126]
+            - paragraph [ref=f6e127]: skup · empty
+          - link "Sve kategorije →" [ref=f6e128] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=f6e129]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=f6e130]:
+    - generic [ref=f6e131]:
+      - generic [ref=f6e132]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f6e133] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f6e134]: emptio · REST + Meilisearch
+  - alert [ref=f6e135]

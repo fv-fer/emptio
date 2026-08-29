@@ -1,0 +1,97 @@
+- generic [active] [ref=f11e1]:
+  - banner [ref=f11e2]:
+    - generic [ref=f11e3]:
+      - link [ref=f11e4] [cursor=pointer]:
+        - /url: /
+        - text: emptio
+        - emphasis [ref=f11e5]: .
+      - search [ref=f11e142]:
+        - searchbox "Pretraži oglase" [ref=f11e146]
+      - navigation [ref=f11e6]:
+        - link "Poruke" [ref=f11e147] [cursor=pointer]:
+          - /url: /messages
+        - link "Prodaj" [ref=f11e7] [cursor=pointer]:
+          - /url: /sell
+        - link "Račun" [ref=f11e8] [cursor=pointer]:
+          - /url: /account
+          - text: IH
+  - main [ref=f11e30]:
+    - generic [ref=f11e31]:
+      - generic [ref=f11e33]:
+        - paragraph [ref=f11e34]: besplatno objavljivanje · bez naknada
+        - heading "Kupujte i prodajte u blizini." [level=1] [ref=f11e35]
+        - paragraph [ref=f11e36]: Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.
+        - search "Pretraživanje" [ref=f11e38]:
+          - button "Sve kategorije" [ref=f11e40] [cursor=pointer]
+          - searchbox "Upit za pretragu" [ref=f11e49]
+          - generic [ref=f11e50]:
+            - button "Sve lokacije" [expanded] [ref=f11e54] [cursor=pointer]
+            - listbox "Lokacija" [ref=f11e148]:
+              - button "Natrag" [ref=f11e364] [cursor=pointer]
+              - button "Svi oglasi u Primorsko-goranska županija" [ref=f11e368] [cursor=pointer]
+              - button "Bakar" [ref=f11e375] [cursor=pointer]
+              - button "Cres" [ref=f11e385] [cursor=pointer]
+              - button "Crikvenica" [ref=f11e395] [cursor=pointer]
+              - button "Delnice" [ref=f11e405] [cursor=pointer]
+              - button "Kastav" [ref=f11e415] [cursor=pointer]
+              - button "Kraljevica" [ref=f11e425] [cursor=pointer]
+              - button "Krk" [ref=f11e435] [cursor=pointer]
+              - button "Mali Lošinj" [ref=f11e445] [cursor=pointer]
+              - button "Novi Vinodolski" [ref=f11e455] [cursor=pointer]
+              - button "Opatija" [ref=f11e465] [cursor=pointer]
+              - button "Rab" [ref=f11e475] [cursor=pointer]
+              - button "Rijeka" [ref=f11e485] [cursor=pointer]
+              - button "Vrbovsko" [ref=f11e495] [cursor=pointer]
+              - button "Čabar" [ref=f11e505] [cursor=pointer]
+          - button "Radijus" [ref=f11e60] [cursor=pointer]
+          - button "Traži" [ref=f11e65] [cursor=pointer]
+        - generic [ref=f11e66]:
+          - generic [ref=f11e67]: "Popularno:"
+          - link "bicikl" [ref=f11e68] [cursor=pointer]:
+            - /url: /search?q=bicikl
+          - link "iphone" [ref=f11e69] [cursor=pointer]:
+            - /url: /search?q=iphone
+          - link "kauč" [ref=f11e70] [cursor=pointer]:
+            - /url: /search?q=kau%C4%8D
+          - link "televizor" [ref=f11e71] [cursor=pointer]:
+            - /url: /search?q=televizor
+          - link "auto" [ref=f11e72] [cursor=pointer]:
+            - /url: /search?q=auto
+      - generic [ref=f11e73]:
+        - generic [ref=f11e74]:
+          - heading "Kategorije" [level=2] [ref=f11e75]
+          - link "Sve kategorije →" [ref=f11e76] [cursor=pointer]:
+            - /url: /search
+        - generic [ref=f11e77]:
+          - link "Auto Moto" [ref=f11e78] [cursor=pointer]:
+            - /url: /search?category_id=motors
+          - link "Dječja oprema i igračke" [ref=f11e86] [cursor=pointer]:
+            - /url: /search?category_id=kids-baby
+          - link "Dom, vrt i alati" [ref=f11e93] [cursor=pointer]:
+            - /url: /search?category_id=house-garden-tools
+          - link "Elektronika" [ref=f11e100] [cursor=pointer]:
+            - /url: /search?category_id=electronics
+          - link "Kućni ljubimci" [ref=f11e105] [cursor=pointer]:
+            - /url: /search?category_id=pets
+          - link "Moda i ljepota" [ref=f11e113] [cursor=pointer]:
+            - /url: /search?category_id=fashion-beauty
+          - link "Nekretnine" [ref=f11e118] [cursor=pointer]:
+            - /url: /search?category_id=realestate
+          - link "Poklanjam (Donacije)" [ref=f11e124] [cursor=pointer]:
+            - /url: /search?category_id=donations
+      - generic [ref=f11e129]:
+        - generic [ref=f11e130]:
+          - generic [ref=f11e131]:
+            - heading "Preporučeno" [level=2] [ref=f11e132]
+            - paragraph [ref=f11e133]: skup · empty
+          - link "Sve kategorije →" [ref=f11e134] [cursor=pointer]:
+            - /url: /search
+        - paragraph [ref=f11e135]: Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?
+  - contentinfo [ref=f11e136]:
+    - generic [ref=f11e137]:
+      - generic [ref=f11e138]:
+        - text: © emptio · bez plaćanja u aplikaciji · sigurno se nađite ·
+        - link "prijavite se" [ref=f11e139] [cursor=pointer]:
+          - /url: /auth
+      - generic [ref=f11e140]: emptio · REST + Meilisearch
+  - alert [ref=f11e141]
