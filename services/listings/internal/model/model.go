@@ -103,7 +103,11 @@ type AttributeDef struct {
 	Type       AttributeType `json:"type"`
 	Required   bool          `json:"required"`
 	Searchable bool          `json:"searchable"`
-	Values     []string      `json:"values,omitempty"`
+	// InSearch marks attributes exposed in search UIs. For a category with a
+	// curated search_template only the listed keys are true; every other
+	// category exposes all its searchable attributes.
+	InSearch bool     `json:"in_search"`
+	Values   []string `json:"values,omitempty"`
 }
 
 // Location is a single row of the unified locations table. The hierarchy is

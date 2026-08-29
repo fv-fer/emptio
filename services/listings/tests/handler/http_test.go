@@ -389,8 +389,8 @@ func TestListCategories(t *testing.T) {
 
 func TestCategoryAttributes(t *testing.T) {
 	svc := &mockService{attrDefs: []model.AttributeDef{
-		{Key: "mileage_km", Label: "Mileage (km)", Type: model.AttrTypeNumber, Required: true, Searchable: true},
-		{Key: "fuel", Label: "Fuel", Type: model.AttrTypeString, Required: true, Searchable: true},
+		{Key: "mileage_km", Label: "Mileage (km)", Type: model.AttrTypeNumber, Required: true, Searchable: true, InSearch: true},
+		{Key: "ventilated_seats", Label: "Ventilated seats", Type: model.AttrTypeBoolean, Searchable: false, InSearch: false},
 	}}
 	h := handler.New(svc)
 	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/categories/cars/attributes", "", "")
@@ -409,6 +409,9 @@ func TestCategoryAttributes(t *testing.T) {
 	}
 	if out.Attributes[0].Type != model.AttrTypeNumber || !out.Attributes[0].Required {
 		t.Fatalf("unexpected attributes: %+v", out.Attributes)
+	}
+	if !out.Attributes[0].InSearch || out.Attributes[1].InSearch {
+		t.Fatalf("in_search flags = %v, want mileage_km true / ventilated_seats false", out.Attributes)
 	}
 	if svc.gotID != "cars" {
 		t.Fatalf("category id = %q, want cars", svc.gotID)

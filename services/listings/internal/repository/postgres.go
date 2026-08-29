@@ -36,6 +36,10 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			name TEXT NOT NULL,
 			parent_id TEXT REFERENCES categories(id)
 		)`,
+		// Curated "show for search" templates: a non-null, non-empty list
+		// restricts which attribute keys search UIs expose for this category
+		// (in_search=true only for listed keys); NULL/empty = all searchable.
+		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS search_template TEXT[]`,
 		`CREATE TABLE IF NOT EXISTS locations (
 			id TEXT PRIMARY KEY,
 			type TEXT NOT NULL CHECK (type IN ('country', 'county', 'city', 'neighbourhood')),

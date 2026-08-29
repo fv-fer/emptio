@@ -209,6 +209,27 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 	if len(out) == 0 {
 		return nil, nil
 	}
+
+	// Curated search template: a category with a non-empty search_template
+	// only exposes the listed attribute keys to search UIs (in_search=true);
+	// every other category exposes all its searchable attributes.
+	var template []string
+	err = r.pool.QueryRow(ctx,
+		`SELECT search_template FROM categories WHERE id = $1`, categoryID).Scan(&template)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("category search template: %w", err)
+	}
+	inTemplate := make(map[string]bool, len(template))
+	for _, k := range template {
+		inTemplate[k] = true
+	}
+	for i := range out {
+		if len(template) > 0 {
+			out[i].InSearch = inTemplate[out[i].Key]
+		} else {
+			out[i].InSearch = out[i].Searchable
+		}
+	}
 	return out, nil
 }
 
