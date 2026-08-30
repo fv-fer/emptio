@@ -40,6 +40,8 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		// restricts which attribute keys search UIs expose for this category
 		// (in_search=true only for listed keys); NULL/empty = all searchable.
 		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS search_template TEXT[]`,
+		// Curated "show on listing card" attribute keys (two per category).
+		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS card_attrs TEXT[] DEFAULT '{}'`,
 		`CREATE TABLE IF NOT EXISTS locations (
 			id TEXT PRIMARY KEY,
 			type TEXT NOT NULL CHECK (type IN ('country', 'county', 'city', 'neighbourhood')),
@@ -79,6 +81,7 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			PRIMARY KEY (category_id, key)
 		)`,
 		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS values TEXT[]`,
+		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT ''`,
 		`CREATE TABLE IF NOT EXISTS reports (
 			id TEXT PRIMARY KEY,
 			listing_id TEXT NOT NULL REFERENCES listings(id),

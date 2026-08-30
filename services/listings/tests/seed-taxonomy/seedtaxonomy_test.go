@@ -9,7 +9,7 @@ import (
 
 	"github.com/fv-fer/emptio/services/listings/internal/model"
 	"github.com/fv-fer/emptio/services/listings/internal/repository"
-	"github.com/fv-fer/emptio/services/listings/internal/seedtaxonomy"
+	"github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -151,7 +151,7 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 		carByKey[d.Key] = d
 	}
 	for _, k := range []string{"brand", "year", "mileage_km", "fuel", "gearbox", "accident_free",
-		"body_type", "vehicle_state", "emission_class", "upholstery", "owner_count",
+		"body_type", "power_hp", "drive_type", "emission_class", "upholstery", "owner_count",
 		"parking_sensors", "towing_hitch",
 		"headlights", "roof_type", "cruise_control", "has_navigation", "isofix",
 		"seat_heating", "stability_control", "stand_heating",

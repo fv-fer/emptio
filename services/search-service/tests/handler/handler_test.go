@@ -279,10 +279,22 @@ func TestRecommendationsInvalidLimit(t *testing.T) {
 	}
 }
 
-func TestRecommendationsUnauthorized(t *testing.T) {
-	rec := doSearch(t, handler.New(&mockService{}), http.MethodGet, "/api/v1/recommendations")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
+func TestRecommendationsAnonymous(t *testing.T) {
+	svc := &mockService{recPage: service.RecommendationPage{
+		Items:      []map[string]any{{"id": "lst-9"}},
+		NextCursor: "",
+		Pool:       "trending",
+	}}
+	rec := doSearch(t, handler.New(svc), http.MethodGet, "/api/v1/recommendations")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (anonymous trending)", rec.Code)
+	}
+	var out service.RecommendationPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Items) != 1 || out.Pool != "trending" {
+		t.Fatalf("page = %+v", out)
 	}
 }
 

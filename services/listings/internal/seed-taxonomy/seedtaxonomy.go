@@ -24,12 +24,14 @@ import (
 // category's own definitions; children inherit ancestors' attributes (the
 // repository resolves inheritance at query time). SearchTemplate, when
 // non-empty, is the curated "show for search" attribute list for this
-// category (search UIs only expose the listed keys).
+// category (search UIs only expose the listed keys). CardAttrs, when
+// non-empty, is the curated pair of attribute keys shown on listing cards.
 type CategoryDef struct {
 	ID             string               `json:"id"`
 	Name           string               `json:"name"`
 	ParentID       *string              `json:"parent_id"`
 	SearchTemplate []string             `json:"search_template"`
+	CardAttrs      []string             `json:"card_attrs"`
 	Attributes     []model.AttributeDef `json:"attributes"`
 }
 
@@ -85,22 +87,23 @@ func LoadLocations(path string) ([]LocationDef, error) {
 func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 	for _, c := range cats {
 		if _, err := pool.Exec(ctx,
-			`INSERT INTO categories (id, name, parent_id, search_template) VALUES ($1, $2, $3, $4)
+			`INSERT INTO categories (id, name, parent_id, search_template, card_attrs) VALUES ($1, $2, $3, $4, $5)
 			 ON CONFLICT (id) DO UPDATE SET
 			   name = EXCLUDED.name, parent_id = EXCLUDED.parent_id,
-			   search_template = EXCLUDED.search_template`,
-			c.ID, c.Name, c.ParentID, c.SearchTemplate); err != nil {
+			   search_template = EXCLUDED.search_template,
+			   card_attrs = EXCLUDED.card_attrs`,
+			c.ID, c.Name, c.ParentID, c.SearchTemplate, c.CardAttrs); err != nil {
 			return fmt.Errorf("upsert category %s: %w", c.ID, err)
 		}
 		for _, a := range c.Attributes {
 			if _, err := pool.Exec(ctx,
-				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable, values)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7)
+				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable, values, unit)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				 ON CONFLICT (category_id, key) DO UPDATE SET
 				   label = EXCLUDED.label, type = EXCLUDED.type,
 				   required = EXCLUDED.required, searchable = EXCLUDED.searchable,
-				   values = EXCLUDED.values`,
-				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values); err != nil {
+				   values = EXCLUDED.values, unit = EXCLUDED.unit`,
+				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values, a.Unit); err != nil {
 				return fmt.Errorf("upsert attribute %s/%s: %w", c.ID, a.Key, err)
 			}
 		}
@@ -167,11 +170,12 @@ func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef) err
 			attrs = append(attrs, map[string]interface{}{
 				"key": a.Key, "label": a.Label, "type": string(a.Type),
 				"required": a.Required, "searchable": a.Searchable,
-				"values": vals,
+				"values": vals, "unit": a.Unit,
 			})
 		}
 		catMaps = append(catMaps, map[string]interface{}{
 			"id": c.ID, "name": c.Name, "parent_id": c.ParentID, "attributes": attrs,
+			"card_attrs": c.CardAttrs,
 		})
 	}
 	evt := map[string]interface{}{

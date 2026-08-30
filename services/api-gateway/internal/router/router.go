@@ -48,9 +48,11 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	// Search is public (browse without login); media uploads are JWT-protected.
 	mux.Handle("GET /api/v1/search", rl.Middleware(
 		newProxy(parseURL(cfg.SearchServiceURL))))
-	// Recommendations and viewed-history are personal → JWT.
-	mux.Handle("GET /api/v1/recommendations", rl.Middleware(authMw(
+	// Recommendations are personal when a token is present (optional auth):
+	// anonymous visitors fall back to the trending pool on the home page.
+	mux.Handle("GET /api/v1/recommendations", rl.Middleware(sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(
 		newProxy(parseURL(cfg.SearchServiceURL)))))
+	// Viewed-history is personal → JWT.
 	mux.Handle("GET /api/v1/me/viewed", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.SearchServiceURL)))))
 	mux.Handle("POST /api/v1/media", rl.Middleware(authMw(

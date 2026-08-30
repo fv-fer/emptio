@@ -135,7 +135,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	// Personal endpoints re-validate the JWT (the gateway only validates at
 	// the edge) so the handler can read the user id from context.
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)
-	mux.Handle("GET /api/v1/recommendations", protected(http.HandlerFunc(h.Recommendations)))
+	// Recommendations accept anonymous visitors too (optional auth): without a
+	// user the service falls back to the trending pool for the home page.
+	mux.Handle("GET /api/v1/recommendations", sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(http.HandlerFunc(h.Recommendations)))
 	mux.Handle("GET /api/v1/me/viewed", protected(http.HandlerFunc(h.Viewed)))
 }
 

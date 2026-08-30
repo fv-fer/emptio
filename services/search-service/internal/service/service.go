@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -35,6 +36,12 @@ type Searcher interface {
 	SearchIndexes(ctx context.Context, indexes []string, query string, f sharedsearch.Filters, allowedAttr map[string][]string) ([]map[string]any, int64, error)
 }
 
+// ViewsIndexer bumps a document's views counter. The search client implements
+// it; the views consumer path uses it to keep the "most views" sort fresh.
+type ViewsIndexer interface {
+	IncrementViews(ctx context.Context, index, id string) error
+}
+
 // SearchService answers search queries against the per-category indexes and
 // records view events into the durable profile + dedup cache.
 type SearchService struct {
@@ -42,6 +49,7 @@ type SearchService struct {
 	taxonomy *taxonomy.Store
 	repo     ProfileRepository
 	rdb      *goredis.Client
+	indexer  ViewsIndexer
 }
 
 // RecommendationPage is one page of an infinite-scroll stream.
@@ -61,13 +69,18 @@ const (
 const maxRecommendationLimit = 50
 
 func New(client Searcher, store *taxonomy.Store, repo ProfileRepository, rdb *goredis.Client) *SearchService {
-	return &SearchService{client: client, taxonomy: store, repo: repo, rdb: rdb}
+	s := &SearchService{client: client, taxonomy: store, repo: repo, rdb: rdb}
+	if idx, ok := client.(ViewsIndexer); ok {
+		s.indexer = idx
+	}
+	return s
 }
 
 // RecordView upserts the durable category/location counts and pushes the
 // listing id into the recent-views dedup cache. Best-effort per source: the
 // cache push failure is logged only by the consumer; the counts are the
-// signal.
+// signal. The Meilisearch views counter is bumped last and its failure is
+// logged only — the view profile must never be poisoned by a counter hiccup.
 func (s *SearchService) RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string, viewedAt time.Time) error {
 	if s.repo != nil {
 		if err := s.repo.IncrementCategoryView(ctx, userID, categoryID); err != nil {
@@ -85,6 +98,16 @@ func (s *SearchService) RecordView(ctx context.Context, userID, listingID, categ
 	if s.rdb != nil && listingID != "" {
 		if err := history.PushView(ctx, s.rdb, userID, listingID); err != nil {
 			return err
+		}
+	}
+	if s.indexer != nil && s.taxonomy != nil && listingID != "" {
+		root := s.taxonomy.RootOf(categoryID)
+		index := legacyIndex
+		if root != "" {
+			index = consumer.IndexPrefix + root
+		}
+		if err := s.indexer.IncrementViews(ctx, index, listingID); err != nil {
+			slog.Warn("increment listing views", "listing_id", listingID, "index", index, "error", err)
 		}
 	}
 	_ = viewedAt // reserved for future recency weighting
