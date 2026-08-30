@@ -108,6 +108,9 @@ type AttributeDef struct {
 	// category exposes all its searchable attributes.
 	InSearch bool     `json:"in_search"`
 	Values   []string `json:"values,omitempty"`
+	// Unit is the display unit appended to the value on cards, e.g. "km"
+	// for mileage_km or "GB" for storage_gb. Empty means no unit.
+	Unit string `json:"unit"`
 }
 
 // Location is a single row of the unified locations table. The hierarchy is

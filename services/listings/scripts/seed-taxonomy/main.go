@@ -1,4 +1,4 @@
-// Command seedtaxonomy loads the canonical category + attribute schema
+// Command seed-taxonomy loads the canonical category + attribute schema
 // definitions (schemas/category_attributes.json) and the canonical location
 // hierarchy (locations.json) into the listings database, and publishes a
 // taxonomy.changed event so downstream consumers (search) learn the
@@ -12,7 +12,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/fv-fer/emptio/services/listings/internal/seedtaxonomy"
+	"github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

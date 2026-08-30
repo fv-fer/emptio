@@ -30,8 +30,24 @@ func New(svc Service) *Handler {
 	return &Handler{svc: svc}
 }
 
+// sortRules maps the public ?sort= values to Meilisearch sort expressions.
+// Every value has a matching i18n label in the UI; unknown values are 400s.
+var sortRules = map[string][]string{
+	"views_desc": {"views:desc"},
+	"price_asc":  {"price_cents:asc"},
+	"price_desc": {"price_cents:desc"},
+	"date_asc":   {"created_at:asc"},
+	"date_desc":  {"created_at:desc"},
+}
+
+// defaultSort is applied when ?sort= is absent: the results page defaults to
+// most views. With a text query the engine's relevance rules still rank first
+// (the sort rule sits after words/typo/proximity/attribute), so this only
+// orders equally-relevant matches and query-less browsing.
+const defaultSort = "views_desc"
+
 // Search handles GET /api/v1/search?q=&city_id=&category_id=&price_min=
-// &price_max=&lat=&lon=&radius_km=&page=&per_page= and returns
+// &price_max=&lat=&lon=&radius_km=&sort=&page=&per_page= and returns
 // {"total","hits"}. price_min/price_max are in EUR.
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -41,6 +57,17 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		Condition:  q.Get("condition"),
 		Page:       1,
 		PerPage:    20,
+	}
+
+	if s := q.Get("sort"); s != "" {
+		rules, ok := sortRules[s]
+		if !ok {
+			h.writeError(w, sharederrors.ErrInvalidInput("invalid sort"))
+			return
+		}
+		f.Sort = rules
+	} else {
+		f.Sort = sortRules[defaultSort]
 	}
 
 	if err := parseOptionalInt64(q.Get("price_min"), &f.PriceMin); err != nil {
@@ -212,14 +239,12 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 	httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
 }
 
-// Recommendations handles GET /api/v1/recommendations?limit=&cursor= (JWT).
-// Returns {items, next_cursor, pool} for infinite scroll.
+// Recommendations handles GET /api/v1/recommendations?limit=&cursor= (optional
+// JWT). Returns {items, next_cursor, pool} for infinite scroll. Anonymous
+// requests get the trending pool (the home page is browsable without login);
+// a valid token personalizes the stream from the user's view profile.
 func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
-	if userID == "" {
-		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
-		return
-	}
 	q := r.URL.Query()
 	limit := 20
 	if s := q.Get("limit"); s != "" {

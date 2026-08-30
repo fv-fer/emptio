@@ -186,7 +186,7 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 			UNION ALL
 			SELECT c.id, c.parent_id, ch.depth + 1 FROM categories c JOIN chain ch ON c.id = ch.parent_id
 		)
-		SELECT DISTINCT ON (key) key, label, type, required, searchable, values
+		SELECT DISTINCT ON (key) key, label, type, required, searchable, values, unit
 		FROM category_attributes ca
 		JOIN chain ON chain.id = ca.category_id
 		ORDER BY key, depth ASC`, categoryID)
@@ -198,7 +198,7 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 	var out []model.AttributeDef
 	for rows.Next() {
 		var a model.AttributeDef
-		if err := rows.Scan(&a.Key, &a.Label, &a.Type, &a.Required, &a.Searchable, &a.Values); err != nil {
+		if err := rows.Scan(&a.Key, &a.Label, &a.Type, &a.Required, &a.Searchable, &a.Values, &a.Unit); err != nil {
 			return nil, fmt.Errorf("scan attribute: %w", err)
 		}
 		out = append(out, a)

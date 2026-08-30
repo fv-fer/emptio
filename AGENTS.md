@@ -91,8 +91,8 @@ Everything is rate-limited (100 req, burst 10). Auth split:
   of cities (small cities have none); lat/lon live on the location row, coords
   resolved by JOIN.
 - Category attribute schemas are DATA, not code: `schemas/category_attributes.json`
-  is the source of truth; the `seedtaxonomy` container (compose profile `seed`,
-  built from `services/listings/Dockerfile` target `seedtaxonomy`) upserts them and
+  is the source of truth; the `seed-taxonomy` container (compose profile `seed`,
+  built from `services/listings/Dockerfile` target `seed-taxonomy`) upserts them and
   publishes a full-snapshot `taxonomy.changed`. Listings Create/Update validate
   attributes against the resolved inherited schema (required present, no unknown
   keys, type-checked); `GET /api/v1/categories/{id}/attributes` exposes it.

@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Seed demo data into emptio through the api-gateway.
 
-Creates 10 users, then 50 listings with locally generated PNG photos:
-20 cars (category `cars`), 15 houses (`houses`), 15 mixed from other categories.
+Creates 10 users, then `--total` listings (default 50) with locally generated
+PNG photos: 30% cars (`cars`), 15% living space (`houses` + `apartments`),
+the rest spread over other leaf categories.
 Attribute values are generated from each category's resolved schema served by
 the API itself, so required fields always validate.
 
 Usage:
-    python3 services/listings/scripts/seed/seed_demo_data.py [--gateway URL] [--users N]
-        [--cars N] [--houses N] [--others N] [--fast] [--dry-run]
+    python3 services/listings/scripts/seed-data/seed-demo-data.py [--gateway URL] [--users N]
+        [--total N] [--cars-pct N] [--living-pct N] [--photos-max N] [--fast] [--dry-run]
 
-Defaults: gateway http://localhost:8080, 10 users, 20/15/15 listings.
-The gateway rate-limits at 100 req/min burst 10; by default the script paces
-itself (~90 req/min) and retries on 429. --fast disables pacing (expect 429s).
+Defaults: gateway http://localhost:8080, 10 users, 50 listings split 30% cars /
+15% houses+apartments / 55% other categories. The gateway rate-limits at 100
+req/min burst 10; by default the script paces itself (~90 req/min) and retries
+on 429. --fast disables pacing (expect 429s).
 """
 
 import argparse
@@ -68,6 +70,7 @@ GENERIC_ADJECTIVES = ["Premium", "Retro", "Compact", "Pro", "Classic", "Sport"]
 PRICE_RANGES_EUR = {
     "cars": (3500, 45000),
     "houses": (90000, 420000),
+    "apartments": (50000, 350000),
     "phones": (80, 950),
     "laptops": (250, 2400),
     "bicycles": (120, 2800),
@@ -218,6 +221,10 @@ def make_title_desc(category_id, attrs):
         title = f"Kuća {area} m², {random.choice(HOUSE_AREAS)}"
         desc = (f"Samostojeća kuća od {area} m², {attrs.get('rooms')} sobe,"
                 f" dvorište {attrs.get('yard_area_m2', '-')} m². {attrs.get('heating', '')}")
+    elif category_id == "apartments":
+        title = f"Stan {area} m², {random.choice(HOUSE_AREAS)}"
+        desc = (f"Stan od {area} m², {attrs.get('rooms')} sobe, kat {attrs.get('floor', '-')},"
+                f" {attrs.get('heating', '')}. Odlična lokacija.")
     else:
         name = brand or random.choice(GENERIC_ADJECTIVES)
         title = f"{name} {attrs.get('model', category_id.replace('-', ' '))}".strip()
@@ -229,9 +236,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gateway", default="http://localhost:8080")
     ap.add_argument("--users", type=int, default=10)
-    ap.add_argument("--cars", type=int, default=20)
-    ap.add_argument("--houses", type=int, default=15)
-    ap.add_argument("--others", type=int, default=15)
+    ap.add_argument("--total", type=int, default=50)
+    ap.add_argument("--cars-pct", type=int, default=30)
+    ap.add_argument("--living-pct", type=int, default=15)
     ap.add_argument("--photos-max", type=int, default=3)
     ap.add_argument("--fast", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -272,18 +279,24 @@ def main():
             print(f"  user {email} already existed, logged in")
         users.append({"email": email, "token": token})
 
+    # Split: --cars-pct% cars, --living-pct% houses + apartments (half/half),
+    # the rest across other leaf categories.
+    cars_n = round(args.total * args.cars_pct / 100)
+    living_n = round(args.total * args.living_pct / 100)
+    others_n = max(0, args.total - cars_n - living_n)
     plan = (
-        [("cars", args.cars)]
-        + [("houses", args.houses)]
-        + [(others_pool[i % len(others_pool)], 1) for i in range(args.others)]
+        [("cars", cars_n)]
+        + [("houses", (living_n + 1) // 2)]
+        + [("apartments", living_n // 2)]
+        + [(others_pool[i % len(others_pool)], 1) for i in range(others_n)]
     )
     random.shuffle(plan)
 
-    attr_cache, created = {}, {"cars": 0, "houses": 0, "other": 0}
+    attr_cache, created = {}, {"cars": 0, "houses": 0, "apartments": 0, "other": 0}
     total = sum(n for _, n in plan)
     done = 0
     for category_id, count in plan:
-        bucket = "other" if category_id not in ("cars", "houses") else category_id
+        bucket = category_id if category_id in ("cars", "houses", "apartments") else "other"
         for _ in range(count):
             done += 1
             user = random.choice(users)
@@ -337,7 +350,8 @@ def main():
             print(f"({done}/{total}) [{user['email']}] {listing['id']}  {title}  "
                   f"€{price_cents / 100:.0f}  {len(image_urls)} photo(s)", flush=True)
 
-    print(f"\ndone: {created['cars']} cars, {created['houses']} houses, {created['other']} other "
+    print(f"\ndone: {created['cars']} cars, {created['houses']} houses, "
+          f"{created['apartments']} apartments, {created['other']} other "
           f"— {args.users} users (password: {PASSWORD})")
 
 

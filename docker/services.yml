@@ -81,11 +81,11 @@ services:
 
   # One-shot seeder: make seed-taxonomy. Gated behind a profile so
   # `make up`/`docker compose up` never starts it as a daemon.
-  seedtaxonomy:
+  seed-taxonomy:
     build:
       context: ..
       dockerfile: services/listings/Dockerfile
-      target: seedtaxonomy
+      target: seed-taxonomy
     profiles: ["seed"]
     environment:
       DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
