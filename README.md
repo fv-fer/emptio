@@ -147,3 +147,11 @@ without `TEST_DATABASE_URL`).
 - Hosting: Cloudflare (DNS/CDN) → AWS S3 for MinIO → managed Postgres/Redis/Meilisearch
 - Payments: Stripe live keys + escrow service (Phase 5, deliberately skipped in dev)
 - Ops: K8s/Terraform, Sentry, per-env secrets, Prometheus alerting rules
+
+## License
+
+[PolyForm Noncommercial License 1.0.0](LICENSE) — source is public and
+contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)), but the
+project is **noncommercial**: no commercial use, no sublicensing. Noncommercial
+forks and personal/research/educational use are permitted under the license
+terms.
