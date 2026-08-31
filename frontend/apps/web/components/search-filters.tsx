@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import type { AttributeField, Category, LocationNode } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import { CategoryPicker, LocationPicker } from "@/components/drill-picker";
-import { PRICE_PRESETS, presetsFor } from "@/components/num-presets";
+import { AttrFields } from "@/components/attr-fields";
+import { PRICE_PRESETS } from "@/components/num-presets";
+import { childrenMap, subtreeIds } from "@/lib/taxonomy";
+import { applyLocation } from "@/lib/search-params";
 import {
   FILTERS_ANY_OPTION, FILTERS_CATEGORY_LABEL,
-  FILTERS_CLEAR, FILTERS_CONDITION_LABEL, FILTERS_FROM, FILTERS_HEADING,
-  FILTERS_KM_SUFFIX, FILTERS_LOCATION_LABEL, FILTERS_MAPS_TO, FILTERS_NO,
+  FILTERS_CLEAR, FILTERS_CLOSE_ARIA, FILTERS_CONDITION_LABEL, FILTERS_FROM, FILTERS_HEADING,
+  FILTERS_KM_SUFFIX, FILTERS_LOCATION_LABEL, FILTERS_MAPS_TO,
   FILTERS_PRICE_LABEL, FILTERS_RADIUS_LABEL, FILTERS_REMOVE_ARIA, FILTERS_TO,
   FILTERS_YES, HOME_ATTRS_ADD, HOME_ATTRS_HEADING,
   HOME_ATTRS_NONE, HOME_ATTRS_SUBCAT_HINT, CONDITION_LABELS,
@@ -46,6 +49,28 @@ function locationFromUrl(current: Record<string, string>, cities: LocationNode[]
   return null;
 }
 
+// The searchable booleans the category template omits, currently applied as
+// attr_<key>_eq=true in the URL ("+" pool extras).
+function extraBoolsOf(defs: AttributeField[], current: Record<string, string>): string[] {
+  const inTpl = new Set(defs.filter((d) => d.in_search !== false).map((d) => d.key));
+  return defs
+    .filter((d) => d.type === "boolean" && d.searchable !== false && !inTpl.has(d.key))
+    .map((d) => d.key)
+    .filter((k) => current["attr_" + k + "_eq"] === "true");
+}
+
+/** The attr_* URL params as a values map (the scheme AttrFields uses). */
+function attrValsFrom(current: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(current).filter(([k]) => k.startsWith("attr_")));
+}
+
+// URL keys the filter form + location logic own (plus every attr_*). All
+// other params — sort, page, chip state — must survive a filter change.
+const FORM_OWNED = new Set([
+  "category_id", "category_ids", "price_min", "price_max", "condition",
+  "location_id", "location_ids", "city_id", "county_id", "lat", "lon",
+]);
+
 export function SearchFilters({ q, categoryId, categories, defs: initialDefs, current, cities, counties, open, onToggle }: Props) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -67,7 +92,9 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
       .map(([k, v]) => k + "=" + v).sort().join("&");
     const next = [...new URLSearchParams(url.split("?")[1] ?? "").entries()]
       .map(([k, v]) => k + "=" + v).sort().join("&");
-    if (cur !== next) router.push(url);
+    // replace, not push: live filter changes must not pile history entries
+    // (back would undo a single keystroke).
+    if (cur !== next) router.replace(url);
   }
 
   function scheduleApply(delay = 350) {
@@ -86,44 +113,38 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
   const [defsLoading, setDefsLoading] = useState(false);
   // "+" boolean extras travel in the URL as attr_<key>_eq=true — restore any
   // the user already applied (refresh/share safe).
-  const [extraBools, setExtraBools] = useState<string[]>(() => {
-    const inTpl = new Set(defs.filter((d) => d.in_search !== false).map((d) => d.key));
-    return defs
-      .filter((d) => d.type === "boolean" && d.searchable !== false && !inTpl.has(d.key))
-      .map((d) => d.key)
-      .filter((k) => current["attr_" + k + "_eq"] === "true");
-  });
+  const [extraBools, setExtraBools] = useState<string[]>(() => extraBoolsOf(initialDefs, current));
+  // Attribute filters are controlled (AttrFields), seeded from the URL.
+  const [attrVals, setAttrVals] = useState<Record<string, string>>(() => attrValsFrom(current));
   const [poolOpen, setPoolOpen] = useState(false);
   const [locNode, setLocNode] = useState<LocationNode | null>(() => locationFromUrl(current, cities, counties));
   // Neighbourhoods of the selected city (for city → city+hoods expansion).
   const [locHoods, setLocHoods] = useState<LocationNode[] | undefined>(undefined);
 
-  const byParent = useMemo(() => {
-    const m = new Map<string, Category[]>();
-    for (const c of categories) {
-      const k = c.parent_id ?? "";
-      m.set(k, [...(m.get(k) ?? []), c]);
-    }
-    return m;
-  }, [categories]);
+  // The sidebar stays mounted across router navigations (chips, sort, page,
+  // back/forward) — re-derive the selection from the URL whenever it changes,
+  // otherwise a removed chip would be re-injected by the hidden inputs below
+  // and the drill would keep showing a stale category/location.
+  useEffect(() => { setCatId(categoryId); }, [categoryId]);
+  useEffect(() => { setLocNode(locationFromUrl(current, cities, counties)); }, [current, cities, counties]);
+  useEffect(() => {
+    const v = Number(current["radius_km"]);
+    if (Number.isFinite(v) && v > 0) setRadius(String(Math.min(v, 250)));
+  }, [current]);
+  // Extras + attr values are re-derived once the URL category's schema has
+  // loaded (defs may briefly belong to the previous category while a pick is
+  // in flight).
+  useEffect(() => {
+    if (catId !== categoryId) return;
+    setExtraBools(extraBoolsOf(defs, current));
+    setAttrVals(attrValsFrom(current));
+  }, [current, catId, categoryId, defs]);
+
+  const byParent = useMemo(() => childrenMap(categories), [categories]);
 
   // The search backend matches category ids exactly — a parent category
   // filters its whole subtree via category_ids (the home widget contract).
-  const subtreeIds = (id: string): string[] => {
-    const out = [id];
-    let frontier = [id];
-    while (frontier.length) {
-      const next: string[] = [];
-      for (const f of frontier) {
-        for (const c of byParent.get(f) ?? []) {
-          out.push(c.id);
-          next.push(c.id);
-        }
-      }
-      frontier = next;
-    }
-    return out;
-  };
+  const subtree = (id: string) => subtreeIds(id, byParent);
 
   // Load the selected category's attribute schema on demand — picking a
   // category in the sidebar immediately shows its filterable fields.
@@ -140,6 +161,7 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
   function pickCategory(id: string) {
     setCatId(id);
     setExtraBools([]);
+    setAttrVals({});
     setPoolOpen(false);
     // Wait a beat so the old category's attribute fields unmount before the
     // form is serialized (their values must not leak into the new URL).
@@ -159,6 +181,13 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
 
   function buildUrl(): string {
     const params = new URLSearchParams();
+    // Carry over URL params the form does not own — sort, page and chip
+    // state must survive a filter change (previously they were dropped,
+    // silently resetting the sort to the default).
+    for (const [k, v] of Object.entries(current)) {
+      if (k === "q" || FORM_OWNED.has(k) || k.startsWith("attr_")) continue;
+      params.set(k, v);
+    }
     if (q) params.set("q", q);
     const form = formRef.current;
     if (form) {
@@ -170,22 +199,23 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
         if (el.name && value !== "") params.set(el.name, value);
       }
     }
+    // Attribute filters are controlled state (AttrFields), not form inputs.
+    for (const [k, v] of Object.entries(attrVals)) if (v !== "") params.set(k, v);
 
     // A chosen category with children filters its whole subtree; leaves use
     // the plain category_id param.
     const picked = params.get("category_id") ?? "";
     if (picked) {
-      const ids = subtreeIds(picked);
+      const ids = subtree(picked);
       if (ids.length > 1) {
         params.delete("category_id");
         params.set("category_ids", ids.join(","));
       }
     }
 
-    // Location: neighbourhood → city → county. A county selection expands to
-    // its cities via location_ids; a city expands to city + its
-    // neighbourhoods (listings attach to either). The selects' ids stay in
-    // the URL so the drill restores after a refresh.
+    // Location: neighbourhood → city → county. The selects' ids stay in
+    // the URL so the drill restores after a refresh; applyLocation adds the
+    // actual filter (exact id, city+hoods, county cities, or geo radius).
     if (locNode) {
       if (locNode.type === "city") {
         params.set("city_id", locNode.id);
@@ -193,24 +223,8 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
       } else if (locNode.type === "county") {
         params.set("county_id", locNode.id);
       }
-      if (locNode.lat != null && locNode.lon != null && Number(radius) > 0) {
-        // A radius defines the scope — the geo filter replaces the exact
-        // location (an exact city filter would exclude neighbourhood-level
-        // listings and fight the radius).
-        params.set("lat", String(locNode.lat));
-        params.set("lon", String(locNode.lon));
-        params.set("radius_km", radius);
-      } else if (locNode.type === "neighbourhood") {
-        params.set("location_id", locNode.id);
-      } else if (locNode.type === "city") {
-        const ids = [locNode.id, ...(locHoods ?? []).map((h) => h.id)];
-        if (ids.length > 1) params.set("location_ids", ids.join(","));
-        else params.set("location_id", locNode.id);
-      } else if (locNode.type === "county") {
-        const ids = cities.filter((c) => c.parent_id === locNode.id).map((c) => c.id);
-        if (ids.length > 0) params.set("location_ids", ids.join(","));
-      }
     }
+    applyLocation(params, locNode, radius, cities, locHoods);
     return "/search?" + params.toString();
   }
 
@@ -252,73 +266,8 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
               <p className="hint">{catHasChildren ? HOME_ATTRS_SUBCAT_HINT : HOME_ATTRS_NONE}</p>
             )}
 
-            {strings.map((d) => (
-              <div key={d.key} className="f-group">
-                <h3>{d.label}</h3>
-                <input className="input" type="text" name={"attr_" + d.key + "_eq"}
-                       defaultValue={current["attr_" + d.key + "_eq"] ?? ""} placeholder={FILTERS_ANY_OPTION}
-                       onChange={() => scheduleApply()} />
-              </div>
-            ))}
-
-            {valued.map((d) => (
-              <div key={d.key} className="f-group">
-                <h3>{d.label}</h3>
-                <select className="input" name={"attr_" + d.key + "_eq"} defaultValue={current["attr_" + d.key + "_eq"] ?? ""}
-                        onChange={() => scheduleApply(150)}>
-                  <option value="">{FILTERS_ANY_OPTION}</option>
-                  {d.values!.map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              </div>
-            ))}
-
-            {numeric.map((d) => {
-              const presets = presetsFor(d.key);
-              return (
-                <div key={d.key} className="f-group">
-                  <h3>{d.label}</h3>
-                  <div className="price-pair">
-                    <span className="num-combo">
-                      <input className="input num" type="text" inputMode="numeric" name={"attr_" + d.key + "_min"} placeholder={FILTERS_FROM} defaultValue={num(current["attr_" + d.key + "_min"])}
-                             list={presets ? "preset-" + d.key + "-min" : undefined} onChange={() => scheduleApply()} />
-                      {presets && (
-                        <svg className="combo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg>
-                      )}
-                    </span>
-                    <span style={{ color: "var(--muted)" }}>-</span>
-                    <span className="num-combo">
-                      <input className="input num" type="text" inputMode="numeric" name={"attr_" + d.key + "_max"} placeholder={FILTERS_TO} defaultValue={num(current["attr_" + d.key + "_max"])}
-                             list={presets ? "preset-" + d.key + "-max" : undefined} onChange={() => scheduleApply()} />
-                      {presets && (
-                        <svg className="combo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg>
-                      )}
-                    </span>
-                  </div>
-                  {presets && (
-                    <>
-                      <datalist id={"preset-" + d.key + "-min"}>
-                        {presets.map((v) => <option key={v} value={v} />)}
-                      </datalist>
-                      <datalist id={"preset-" + d.key + "-max"}>
-                        {presets.map((v) => <option key={v} value={v} />)}
-                      </datalist>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-
-            {booleans.map((d) => (
-              <div key={d.key} className="f-group">
-                <h3>{d.label}</h3>
-                <select className="input" name={"attr_" + d.key + "_eq"} defaultValue={current["attr_" + d.key + "_eq"] ?? ""}
-                        onChange={() => scheduleApply(150)}>
-                  <option value="">{FILTERS_ANY_OPTION}</option>
-                  <option value="true">{FILTERS_YES}</option>
-                  <option value="false">{FILTERS_NO}</option>
-                </select>
-              </div>
-            ))}
+            <AttrFields defs={templateDefs} values={attrVals} idPrefix="preset"
+                        onChange={(k, v) => { setAttrVals((prev) => ({ ...prev, [k]: v })); scheduleApply(); }} />
 
             {extraBools.map((k) => {
               const d = defOf(k);
@@ -344,7 +293,7 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
                   <span className="plus">+</span>{HOME_ATTRS_ADD}
                 </button>
                 {poolOpen && (
-                  <div className="attr-pool" role="listbox" aria-label={HOME_ATTRS_ADD}>
+                  <div className="attr-pool" role="group" aria-label={HOME_ATTRS_ADD}>
                     {extraPool.map((d) => {
                       const on = extraBools.includes(d.key);
                       return (
@@ -387,12 +336,14 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
 
         <div className="f-group">
           <h3>{FILTERS_CONDITION_LABEL}</h3>
-          {["new", "used"].map((c) => (
-            <label key={c} className="f-check">
-              <input type="checkbox" className="cond" name="condition" value={c}
-                     defaultChecked={current["condition"] === c}
-                     onChange={(e) => { if (e.target.checked) formRef.current?.querySelectorAll<HTMLInputElement>('input.cond:not([value="' + c + '"])').forEach((i) => { i.checked = false; }); scheduleApply(100); }} />
-              {CONDITION_LABELS[c]}
+          {/* Radios with an explicit "Svi" option — the checked one is
+              serialized by the form ("" = any → no condition param). */}
+          {["", "new", "used"].map((c) => (
+            <label key={c || "any"} className="f-check">
+              <input type="radio" name="condition" value={c} className="cond"
+                     defaultChecked={c ? current["condition"] === c : !current["condition"]}
+                     onChange={() => scheduleApply(100)} />
+              {c ? CONDITION_LABELS[c] : FILTERS_ANY_OPTION}
             </label>
           ))}
         </div>
@@ -418,7 +369,8 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
           <a href={filterClearHref(q, catId, current["category_ids"])} className="text-xs font-medium text-muted underline hover:text-fg">{FILTERS_CLEAR}</a>
         )}
       </form>
-      <div className={"sheet-backdrop" + (open ? " open" : "")} onClick={() => onToggle(false)} aria-hidden="true" />
+      <button type="button" className={"sheet-backdrop" + (open ? " open" : "")} aria-label={FILTERS_CLOSE_ARIA}
+              onClick={() => onToggle(false)} />
     </>
   );
 }

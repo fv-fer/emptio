@@ -13,8 +13,6 @@ export interface Tokens {
   refresh_token: string;
 }
 
-export type ListingStatus = "pending" | "active" | "sold" | "removed";
-
 export interface Category {
   id: string;
   name: string;
@@ -59,7 +57,7 @@ export interface Listing {
   location_id?: string;
   location_name?: string;
   seller_id?: string;
-  status?: ListingStatus;
+  status?: "active" | "sold" | "archived";
   attributes?: Record<string, string>;
   // Display-only key/label/value triples for listing cards, enriched by the
   // search consumer from the category's curated card_attrs schema. unit is
@@ -79,11 +77,6 @@ export interface RecommendationPage {
   items: Listing[];
   next_cursor: string;
   pool: string;
-}
-
-export interface SearchPage {
-  items: Listing[];
-  total: number;
 }
 
 export interface Conversation {
@@ -111,11 +104,6 @@ export interface Message {
   body?: string; // legacy alias, kept for older cached shapes
   attachment?: ChatAttachment;
   created_at: string;
-}
-
-export interface TrustSuggestion {
-  category_id?: string;
-  reason?: string;
 }
 
 /**

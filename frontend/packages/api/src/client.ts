@@ -1,7 +1,7 @@
 import type {
-  AttributeField, AuthUser, Category, ChatAttachment, Conversation, Listing, ListingStatus,
+  AttributeField, AuthUser, Category, ChatAttachment, Conversation, Listing,
   LocationNode, MediaAsset, Message, RecommendationPage, RecommendationQuery,
-  SearchQuery, Tokens, TrustSuggestion,
+  SearchQuery, Tokens,
 } from "./types";
 
 export interface GatewayOptions {
@@ -13,6 +13,14 @@ export interface GatewayOptions {
 }
 
 type Query = Record<string, string | number | boolean | undefined>;
+
+/** Non-OK gateway response; carries the HTTP status for status-based handling. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 
 export class GatewayClient {
   private readonly base: string;
@@ -40,7 +48,7 @@ export class GatewayClient {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new Error("gateway " + res.status + " on " + path + (body ? ": " + body.slice(0, 200) : ""));
+      throw new ApiError("gateway " + res.status + " on " + path + (body ? ": " + body.slice(0, 200) : ""), res.status);
     }
     if (res.status === 204) return undefined as T;
     const ct = res.headers.get("content-type") ?? "";
@@ -66,9 +74,6 @@ export class GatewayClient {
   login(email: string, password: string) {
     return this.request<{ user: AuthUser; tokens: Tokens }>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
   }
-  oauth(provider: string, access_token: string) {
-    return this.request<{ user: AuthUser; tokens: Tokens }>("/api/v1/auth/oauth", { method: "POST", body: JSON.stringify({ provider, access_token }) });
-  }
   refresh(refreshToken: string) {
     return this.request<Tokens>("/api/v1/auth/refresh", { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) });
   }
@@ -93,31 +98,16 @@ export class GatewayClient {
   }
 
   // ── listings ──
-  listings(q?: Query) {
-    return this.request<Listing[]>("/api/v1/listings" + GatewayClient.qs(q));
-  }
   listing(id: string) {
     return this.request<Listing>("/api/v1/listings/" + id);
   }
   createListing(body: Record<string, unknown>) {
     return this.request<Listing>("/api/v1/listings", { method: "POST", body: JSON.stringify(body) });
   }
-  updateListing(id: string, patch: Partial<Listing>) {
-    return this.request<Listing>("/api/v1/listings/" + id, { method: "PATCH", body: JSON.stringify(patch) });
-  }
-  updateListingStatus(id: string, status: ListingStatus) {
-    return this.request<Listing>("/api/v1/listings/" + id + "/status", { method: "PATCH", body: JSON.stringify({ status }) });
-  }
-  reportListing(id: string, reason: string) {
-    return this.request<void>("/api/v1/listings/" + id + "/reports", { method: "POST", body: JSON.stringify({ reason }) });
-  }
-  viewListing(id: string) {
-    return this.request<void>("/api/v1/listings/" + id + "/view", { method: "POST" });
-  }
 
   // ── discovery ── search-service (params verified against the Go handlers)
-  // The gateway responds {"total","hits"}; expose it as SearchPage{items,total}
-  // so both apps can render listings uniformly.
+  // The gateway responds {"total","hits"}; expose it as {items,total} so both
+  // apps can render listings uniformly.
   search(q?: SearchQuery) {
     return this.request<{ total: number; hits: Listing[] }>("/api/v1/search" + GatewayClient.qs(q))
       .then((r) => ({ items: r.hits, total: r.total }));
@@ -129,9 +119,6 @@ export class GatewayClient {
     // Backend returns {"views": [listing ids]} — no listing bodies.
     return this.request<{ views: string[] }>("/api/v1/me/viewed").then((r) => r.views);
   }
-  trustSuggest(title: string) {
-    return this.request<TrustSuggestion>("/api/v1/trust/suggest", { method: "POST", body: JSON.stringify({ title }) });
-  }
 
   // ── media ── media-service (multipart; returns asset with webp variants)
   async uploadMedia(file: File | Blob, name = "upload"): Promise<MediaAsset> {
@@ -141,11 +128,8 @@ export class GatewayClient {
     const headers = new Headers();
     if (token) headers.set("Authorization", "Bearer " + token);
     const res = await this.impl(this.base + "/api/v1/media", { method: "POST", body: fd, headers });
-    if (!res.ok) throw new Error("media upload failed: " + res.status);
+    if (!res.ok) throw new ApiError("media upload failed: " + res.status, res.status);
     return (await res.json()) as MediaAsset;
-  }
-  mediaUrl(id: string) {
-    return this.base + "/api/v1/media/" + id;
   }
 
   // ── messaging ── messaging-service (+ WS)
@@ -178,12 +162,8 @@ export class GatewayClient {
     const res = await this.impl(this.base + "/api/v1/conversations/" + conversationId + "/attachments", {
       method: "POST", body: fd, headers,
     });
-    if (!res.ok) throw new Error("attachment upload failed: " + res.status);
+    if (!res.ok) throw new ApiError("attachment upload failed: " + res.status, res.status);
     return (await res.json()) as ChatAttachment;
-  }
-  attachmentUrl(conversationId: string, attachmentId: string, size = "thumb"): Promise<string> {
-    return this.request<{ url: string }>("/api/v1/conversations/" + conversationId + "/attachments/" + attachmentId + "/" + size)
-      .then((r) => r.url);
   }
   // Raw bytes through the gateway: browsers cannot send JWT headers to the
   // presigned MinIO URL, so the chat UI fetches the object via /raw and uses
@@ -193,7 +173,7 @@ export class GatewayClient {
     const headers = new Headers();
     if (token) headers.set("Authorization", "Bearer " + token);
     const res = await this.impl(this.base + "/api/v1/conversations/" + conversationId + "/attachments/" + attachmentId + "/" + size + "/raw", { headers });
-    if (!res.ok) throw new Error("attachment bytes: " + res.status);
+    if (!res.ok) throw new ApiError("attachment bytes: " + res.status, res.status);
     return res.blob();
   }
 }

@@ -29,12 +29,7 @@ export function ListingCard({ listing, variant = "grid" }: { listing: Listing; v
   const images = listing.image_urls ?? [];
   const last = Math.min(images.length, 4) - 1;
 
-  const step = (d: number) => (e: React.MouseEvent) => {
-    // The whole card is a link — the arrows must not navigate.
-    e.preventDefault();
-    e.stopPropagation();
-    setPreview((p) => Math.min(last, Math.max(0, p + d)));
-  };
+  const step = (d: number) => () => setPreview((p) => Math.min(last, Math.max(0, p + d)));
 
   const metaRight = [
     typeof listing.views === "number" && listing.views > 0
@@ -50,12 +45,11 @@ export function ListingCard({ listing, variant = "grid" }: { listing: Listing; v
   const cardAttrs = (listing.card_attrs ?? []).slice(0, list ? undefined : 2);
 
   return (
-    <Link
-      href={"/listing/" + listing.id}
-      className={"lcard" + (list ? " lcard-list" : "") + (sold ? " is-sold" : "")}
-      aria-label={listing.title}
-      onMouseLeave={() => setPreview(0)}
-    >
+    <div className={"lcard" + (list ? " lcard-list" : "") + (sold ? " is-sold" : "")}
+         onMouseLeave={() => setPreview(0)}>
+      {/* Stretched-link overlay: the whole card navigates, while the gallery
+          arrows below stay real sibling buttons (no interactive-in-interactive). */}
+      <Link href={"/listing/" + listing.id} className="lcard-link" aria-label={listing.title} />
       <div className="lcard-media ph">
         {images[preview] ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -102,6 +96,6 @@ export function ListingCard({ listing, variant = "grid" }: { listing: Listing; v
           <span className="num">{metaRight}</span>
         </div>
       </div>
-    </Link>
+    </div>
   );
 }

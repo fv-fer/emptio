@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { gwClient } from "@/lib/gateway";
-import type { AuthUser } from "@emptio/api";
+import { ApiError, type AuthUser } from "@emptio/api";
+import { announceAuth, storeTokens } from "@/lib/auth";
 import {
   ACCOUNT_TYPE_LABELS, AUTH_BAD_CREDENTIALS, AUTH_DEBUG_ENDPOINT_PREFIX,
   AUTH_DEBUG_REGISTER_RESULT, AUTH_DISPLAY_NAME_LABEL, AUTH_EMAIL_ERROR,
@@ -34,15 +35,6 @@ export default function AuthPage() {
   const nameOk = mode === "register" ? name.trim().length > 0 : true;
   const formOk = emailOk && pwOk && nameOk;
 
-  function store(tokens: { access_token: string; refresh_token: string }) {
-    localStorage.setItem("emptio.access", tokens.access_token);
-    localStorage.setItem("emptio.refresh", tokens.refresh_token);
-  }
-
-  function announce() {
-    window.dispatchEvent(new Event("emptio:auth"));
-  }
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!formOk) return;
@@ -51,13 +43,13 @@ export default function AuthPage() {
       const res = mode === "login"
         ? await gwClient().login(email, password)
         : await gwClient().register({ email, password, name, account_type: accountType });
-      store(res.tokens);
-      localStorage.setItem("emptio.name", res.user.name || res.user.email || res.user.id);
-      announce();
+      storeTokens(res.tokens, res.user.name || res.user.email || res.user.id);
+      announceAuth();
       setUser(res.user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : SOMETHING_WENT_WRONG;
-      setError(msg.includes("401") ? AUTH_BAD_CREDENTIALS : msg);
+      // 401 = bad credentials; anything else is a server/network problem —
+      // show the generic message instead of leaking the raw gateway error.
+      setError(err instanceof ApiError && err.status === 401 ? AUTH_BAD_CREDENTIALS : SOMETHING_WENT_WRONG);
     }
   }
 

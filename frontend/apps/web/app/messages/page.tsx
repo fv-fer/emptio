@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ChatAttachment, Conversation, Listing, Message } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
+import { getTokens } from "@/lib/auth";
 import {
   CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_ATTACH_ARIA, MSG_BACK_ARIA,
   MSG_HEADING, MSG_RETRY, MSG_SEND_ARIA, MSG_SEND_FAILED, MSG_TODAY,
   MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
-  PICK_CONVERSATION_HINT, WRITE_MESSAGE_PLACEHOLDER,
+  PICK_CONVERSATION_HINT, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
 } from "@emptio/i18n";
 
 export default function MessagesPage() {
@@ -92,6 +92,8 @@ function MessagesInner() {
   const [meId, setMeId] = useState<string>();
   const [listing, setListing] = useState<Listing | null>(null);
   const [live, setLive] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const gw = useRef(gwClient());
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -112,7 +114,7 @@ function MessagesInner() {
     // Reconnect loop: the gateway/socket can drop (service restart, idle
     // timeout); keep retrying every 1.5s until the effect is torn down.
     const open = () => {
-      const token = localStorage.getItem("emptio.access");
+      const token = getTokens().access;
       if (!token || !alive) return;
       ws = new WebSocket(gw.current.wsUrl(token));
       ws.onopen = () => setLive(true);
@@ -151,13 +153,19 @@ function MessagesInner() {
     open();
 
     // History load (fresh) — the WS delivers live frames, REST the backlog.
-    gw.current.messages(activeId).then((m) => alive && setMsgs(m as LocalMsg[])).catch(() => {});
+    // The thread is cleared first so switching conversations never shows the
+    // previous thread's bubbles under the new header.
+    setMsgs([]);
+    setHistoryFailed(false);
+    gw.current.messages(activeId)
+      .then((m) => { if (alive) setMsgs(m as LocalMsg[]); })
+      .catch(() => { if (alive) setHistoryFailed(true); });
     return () => {
       alive = false;
       if (retryTimer) clearTimeout(retryTimer);
       ws?.close();
     };
-  }, [activeId]);
+  }, [activeId, reloadTick]);
 
   useEffect(() => {
     if (!activeConv?.listing_id) { setListing(null); return; }
@@ -187,8 +195,8 @@ function MessagesInner() {
     };
     setMsgs((m) => [...m, optimistic]);
     setDraft("");
+    let attId: string | undefined;
     try {
-      let attId: string | undefined;
       if (file) attId = (await gw.current.uploadAttachment(activeId, file)).id;
       const sent = await gw.current.sendMessage(activeId, optimistic.text, attId);
       setMsgs((m) => {
@@ -202,7 +210,9 @@ function MessagesInner() {
         return next;
       });
     } catch {
-      setMsgs((m) => m.map((x) => (x.localId === localId ? { ...x, status: "failed" } : x)));
+      // Keep the uploaded attachment id on the failed message so a retry
+      // reuses it instead of re-uploading (and orphaning) the photo.
+      setMsgs((m) => m.map((x) => (x.localId === localId ? { ...x, status: "failed", attId } : x)));
     }
   }
 
@@ -329,6 +339,13 @@ function MessagesInner() {
                 {rows}
                 <div ref={endRef} />
               </div>
+
+              {historyFailed && (
+                <div className="row" role="alert" style={{ gap: 10, padding: "8px 14px 0" }}>
+                  <span className="meta">{SOMETHING_WENT_WRONG}</span>
+                  <button type="button" className="retry-btn" onClick={() => setReloadTick((t) => t + 1)}>{MSG_RETRY}</button>
+                </div>
+              )}
 
               <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
                 <input ref={fileRef} type="file" accept="image/*" hidden

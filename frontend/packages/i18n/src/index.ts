@@ -39,10 +39,8 @@ export const HOME_HERO_LEAD = "Kupujte i prodajte";
 export const HOME_HERO_ACCENT = "u blizini";
 export const HOME_SUBTITLE =
   "Pošaljite poruku prodavatelju, nađite se i platite osobno. Bez blagajne, bez naknada.";
-export const HOME_SEARCH_PLACEHOLDER = "Što tražite?";
 export const HOME_SEARCH_BUTTON = "Traži";
 export const HOME_CATEGORIES_HEADING = "Kategorije";
-export const HOME_SHOW_ALL_CATEGORIES = "Prikaži sve kategorije";
 export const RECOMMENDED_HEADING = "Preporučeno";
 export const POOL_LABEL = "skup · ";
 /** Human-readable names for the backend recommendation pools. */
@@ -84,7 +82,6 @@ export const FILTERS_CLEAR = "Očisti filtre";
 export const FILTERS_YES = "Da";
 export const FILTERS_NO = "Ne";
 export const FILTERS_ANY_OPTION = "Svi";
-export const SIDEBAR_CATEGORIES_HEADING = "Kategorije";
 export const PREVIOUS_PAGE = "← Prethodna";
 export const NEXT_PAGE = "Sljedeća stranica →";
 
@@ -122,21 +119,13 @@ export const LISTING_CHAT = "Razgovor o oglasu";
 export const CONVERSATION = "Razgovor";
 export const PICK_CONVERSATION_HINT = "Odaberite razgovor za prikaz poruka.";
 export const WRITE_MESSAGE_PLACEHOLDER = "Napišite poruku…";
-export const SEND_BUTTON = "Pošalji";
 
 // ── sell flow (web wizard + mobile scaffold) ─────────────────────────────────
 export const SELL_STEPS = ["Osnovno", "Kategorija", "Detalji", "Lokacija", "Pregled"] as const;
 export const WHAT_ARE_YOU_SELLING_PLACEHOLDER = "Što prodajete?";
-export const DESCRIPTION_OPTIONAL_PLACEHOLDER = "Opis · neobavezno";
-export const ADD_PHOTOS_BUTTON = "+ Dodaj fotografije";
-export const UPLOADING_STATUS = "učitavanje…";
-export const PHOTO_READY_STATUS = "fotografija spremna";
 export const RETRY_UPLOAD_LINK = "ponovi učitavanje";
-export const PICK_CATEGORY_HINT = "Odaberite kategoriju do posljednje razine.";
-export const NO_ATTRIBUTE_FIELDS = "Ova kategorija nema dodatnih polja.";
 export const ATTR_OPTIONAL_SUFFIX = " · neobavezno";
 export const SELECT_PLACEHOLDER = "Odaberite…";
-export const DESCRIPTION_LABEL = "Opis";
 export const CITY_LABEL = "Grad";
 export const SELECT_CITY_PLACEHOLDER = "Odaberite grad…";
 export const NEIGHBOURHOOD_LABEL = "Kvart";
@@ -175,12 +164,14 @@ export const OPENING_STATUS = "Otvaranje…";
 export const MESSAGE_SIGN_IN_FIRST = "Niste prijavljeni · prijavite se za slanje poruka";
 export const GALLERY_PREV = "Prethodna fotografija";
 export const GALLERY_NEXT = "Sljedeća fotografija";
+export const GALLERY_THUMBS_ARIA = "Fotografije oglasa";
+export const GALLERY_IMAGE_N = (n: number) => "Fotografija " + n;
 export const SAFETY_NOTE = "Bez plaćanja unutar aplikacije · dogovorite siguran susret na javnom mjestu.";
 
 // ── mobile tabs ──────────────────────────────────────────────────────────────
 export const TAB_HOME = "Početna";
 export const TAB_SEARCH = "Traži";
-export const TAB_SELL = "Prodaj";
+export const TAB_SELL = NAV_SELL;
 export const TAB_CHATS = "Razgovori";
 export const TAB_ACCOUNT = "Račun";
 
@@ -200,7 +191,6 @@ export const HOME_POPULAR_TERMS = ["bicikl", "iphone", "kauč", "televizor", "au
 
 // ── home search widget ────────────────────────────────────────────────────────
 export const HOME_BACK = "Natrag";
-export const HOME_CHANGE = "Promijeni";
 export const HOME_SELECT_ALL_IN = (name: string) => "Svi oglasi u " + name;
 export const HOME_SUBCATS_OF = (name: string) => "Potkategorije " + name;
 export const HOME_KM = "km";
@@ -210,13 +200,11 @@ export const HOME_RADIUS_HINT = "odaberite lokaciju za radijus";
 export const HOME_SEARCH_FILTER_CITY = "Pretraži lokacije…";
 export const HOME_SEARCH_FILTER_NONE = "Nema rezultata";
 export const HOME_ATTRS_HEADING = "Parametri kategorije";
-export const HOME_ATTRS_PLACEHOLDER = "Odaberite kategoriju da biste vidjeli njezine parametre";
 export const HOME_ATTRS_NONE = "Ova kategorija nema dodatnih parametara";
 export const HOME_ATTRS_SUBCAT_HINT = "Odaberite potkategoriju za preciznije parametre";
 export const HOME_ATTRS_COUNT = (n: number) => (n === 1 ? "1 parametar" : n + " parametara");
 export const HOME_ATTRS_ADD = "Dodaj atribut";
 export const HOME_ATTRS_ADD_POOL = "Dodatni boolean atributi — dodaju se s vrijednošću Da";
-export const HOME_ATTRS_POOL_EMPTY = "Nema dodatnih atributa";
 export const HOME_DEFAULTS_HEADING = "Zadani parametri";
 export const HOME_SEARCH_SUBMIT = "Pretraži";
 export const HOME_SEARCH_MAPS_TO = "mapira na GET /api/v1/search";
@@ -225,18 +213,14 @@ export const HOME_SEARCH_MAPS_TO = "mapira na GET /api/v1/search";
 export const FILTERS_CATEGORY_LABEL = "Kategorija";
 export const FILTERS_CONDITION_LABEL = "Stanje";
 export const FILTERS_LOCATION_LABEL = "Lokacija";
-export const FILTERS_COUNTY_LABEL = "Županija";
-export const SELECT_COUNTY_PLACEHOLDER = "Odaberite županiju…";
-export const SELECT_COUNTY_FIRST = "Prvo odaberite županiju";
-export const FILTERS_CITY_LABEL = "Grad";
 /** Shown when a location filter is applied but its name cannot be resolved
  *  (e.g. a neighbourhood restored from a URL without its city). */
 export const LOCATION_SELECTED_FALLBACK = "Odabrana lokacija";
 export const FILTERS_RADIUS_LABEL = "Radijus ·";
 export const FILTERS_KM_SUFFIX = " km od vas";
 export const FILTERS_MAPS_TO = "mapira na";
-export const FILTERS_SHOW_RESULTS = "Prikaži rezultate";
 export const FILTERS_REMOVE_ARIA = "Ukloni filtar";
+export const FILTERS_CLOSE_ARIA = "Zatvori filtre";
 
 // ── listing detail ────────────────────────────────────────────────────────────
 export const BREADCRUMB_HOME = "Početna";
@@ -257,7 +241,7 @@ export const MSG_RETRY = "Pokušaj ponovno";
 export const MSG_SEND_FAILED = "Nije poslano";
 
 // ── sell wizard ───────────────────────────────────────────────────────────────
-export const SELL_TITLE_LABEL = "Što prodajete?";
+export const SELL_TITLE_LABEL = WHAT_ARE_YOU_SELLING_PLACEHOLDER;
 export const SELL_TITLE_PLACEHOLDER = "npr. Bicikl, okvir M";
 export const SELL_TITLE_HINT = "Jasan naslov prodaje brže.";
 export const SELL_TITLE_ERROR = "Najmanje 5 znakova: marka, model, veličina.";
@@ -277,7 +261,6 @@ export const SELL_DESC_LABEL = "Opis · neobavezno";
 export const SELL_DESC_PLACEHOLDER = "Stanje, starost, mane, što je uključeno…";
 export const SELL_LOCATION_TITLE = "Gdje se artikal nalazi?";
 export const SELL_LOCATION_HINT = "Grad i kvart se koriste za pretragu u blizini.";
-export const SELL_PRICE_NEGOTIABLE = "Cijena po dogovoru";
 export const SELL_REVIEW_TITLE = "Pregled";
 export const SELL_REVIEW_HINT = "Ovako će oglas izgledati nakon objave.";
 export const SELL_GATE_TITLE = "Napišite naslov od najmanje 5 znakova i dodajte barem jednu fotografiju.";
@@ -287,7 +270,6 @@ export const SELL_GATE_LOCATION = "Odaberite grad i unesite cijenu.";
 
 // ── account ───────────────────────────────────────────────────────────────────
 export const ACCOUNT_HEADING = "Račun";
-export const ACCOUNT_EMAIL_VERIFIED = "E-pošta potvrđena";
 export const ACCOUNT_TYPE_ROW = "Vrsta računa";
 export const ACCOUNT_SIGN_IN_ROW = "Prijava";
 export const ACCOUNT_SIGN_IN_EMAIL_ONLY = "E-pošta";
@@ -301,15 +283,14 @@ export const MY_ADS_BLOCKED_BODY =
 export const MY_ADS_BLOCKED_TODO = "praćeno kao TODO(open-gap1) u emptio-marketplace-plan.md";
 export const RECENTLY_VIEWED_HEADING = "Nedavno pregledano";
 export const VIEWED_SOURCE = "GET /me/viewed";
-export const CLEAR_HISTORY = "očisti povijest";
 export const VIEWED_EMPTY = "Još niste pregledali nijedan oglas.";
 
 // ── auth ──────────────────────────────────────────────────────────────────────
-export const AUTH_EYEBROW = "Račun";
+export const AUTH_EYEBROW = ACCOUNT_HEADING;
 export const AUTH_LOGIN_LEAD = "Prijavite se za slanje poruka prodavateljima i objavu vlastitih oglasa.";
 export const AUTH_REGISTER_LEAD = "Stvorite račun za slanje poruka prodavateljima i objavu oglasa.";
 export const AUTH_EMAIL_LABEL = "E-pošta";
-export const AUTH_PASSWORD_LABEL = "Lozinka";
+export const AUTH_PASSWORD_LABEL = PASSWORD_PLACEHOLDER;
 export const AUTH_DISPLAY_NAME_LABEL = "Ime za prikaz";
 export const AUTH_EMAIL_ERROR = "Unesite ispravnu adresu e-pošte.";
 export const AUTH_PASSWORD_ERROR = "Unesite lozinku.";
@@ -321,10 +302,9 @@ export const AUTH_SHOW_PASSWORD = "Prikaži lozinku";
 export const AUTH_BAD_CREDENTIALS = "Podaci se ne podudaraju s računom.";
 
 // ── messages ──────────────────────────────────────────────────────────────────
-export const MSG_HEADING = "Poruke";
+export const MSG_HEADING = NAV_MESSAGES;
 export const MSG_WS_LIVE = "ws uživo";
 export const MSG_ALL_CHATS = "Svi razgovori";
-export const MSG_UNREAD_SUFFIX = " nepročitano";
 export const MSG_TYPICALLY_REPLIES = "obično odgovara u roku od sat vremena";
 export const MSG_BACK_ARIA = "Natrag na razgovore";
 export const MSG_ATTACH_ARIA = "Dodaj fotografiju";

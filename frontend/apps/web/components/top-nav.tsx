@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { sessionValid } from "@/lib/session";
+import { AUTH_EVENT, NAME_KEY, sessionValid } from "@/lib/auth";
 import {
-  BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
+  NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
   SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER, SIGN_IN,
   TAB_ACCOUNT, TAB_CHATS, TAB_HOME, TAB_SEARCH, TAB_SELL,
 } from "@emptio/i18n";
@@ -38,13 +38,13 @@ export function TopNav() {
     const sync = () => {
       const valid = sessionValid();
       setSignedIn(valid);
-      setName(valid ? localStorage.getItem("emptio.name") ?? "" : null);
+      setName(valid ? localStorage.getItem(NAME_KEY) ?? "" : null);
     };
     sync();
-    window.addEventListener("emptio:auth", sync);
+    window.addEventListener(AUTH_EVENT, sync);
     const timer = window.setInterval(sync, 60_000);
     return () => {
-      window.removeEventListener("emptio:auth", sync);
+      window.removeEventListener(AUTH_EVENT, sync);
       window.clearInterval(timer);
     };
   }, []);
