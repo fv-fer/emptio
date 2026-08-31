@@ -3,16 +3,28 @@
 import { useEffect, useRef, useState } from "react";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import type { Conversation, Listing, Message } from "@emptio/api";
+import type { ChatAttachment, Conversation, Listing, Message } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import {
-  CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_BACK_ARIA, MSG_HEADING,
-  MSG_SEND_ARIA, MSG_TODAY, MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY,
-  NO_CONVERSATIONS_YET, PICK_CONVERSATION_HINT, WRITE_MESSAGE_PLACEHOLDER,
+  CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_ATTACH_ARIA, MSG_BACK_ARIA,
+  MSG_HEADING, MSG_RETRY, MSG_SEND_ARIA, MSG_SEND_FAILED, MSG_TODAY,
+  MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
+  PICK_CONVERSATION_HINT, WRITE_MESSAGE_PLACEHOLDER,
 } from "@emptio/i18n";
 
 export default function MessagesPage() {
   return <Suspense><MessagesInner /></Suspense>;
+}
+
+// Local thread state: a message is appended instantly (optimistic), then the
+// REST response (or the WS echo) replaces the placeholder; a failure flips it
+// to "failed" with a retry button.
+interface LocalMsg extends Message {
+  localId?: string;
+  status?: "sending" | "sent" | "failed";
+  file?: File;      // kept for retry re-upload
+  preview?: string; // object URL while the photo is pending
+  attId?: string;   // uploaded attachment id (survives a failed send)
 }
 
 function peerName(c: Conversation, meId?: string): string {
@@ -38,18 +50,51 @@ function dayLabel(iso: string): string {
   return d.toLocaleDateString("hr-HR");
 }
 
+// Blob URLs fetched through the gateway (presigned MinIO hosts are not
+// reachable from the browser); cache per attachment size for the session.
+const urlCache = new Map<string, string>();
+function attachmentSrc(conversationId: string, attachmentId: string, size: string): string | undefined {
+  return urlCache.get(conversationId + "/" + attachmentId + "/" + size);
+}
+
+function ChatAttachment({ conversationId, attachment }: { conversationId: string; attachment: ChatAttachment }) {
+  const [url, setUrl] = useState<string | undefined>(attachmentSrc(conversationId, attachment.id, "thumb"));
+  const [webUrl, setWebUrl] = useState<string | undefined>(attachmentSrc(conversationId, attachment.id, "web"));
+
+  useEffect(() => {
+    let alive = true;
+    for (const size of ["thumb", "web"] as const) {
+      const key = conversationId + "/" + attachment.id + "/" + size;
+      if (!urlCache.has(key)) {
+        gwClient().attachmentBytes(conversationId, attachment.id, size)
+          .then((blob) => {
+            const objectUrl = URL.createObjectURL(blob);
+            urlCache.set(key, objectUrl);
+            if (alive) (size === "thumb" ? setUrl : setWebUrl)(objectUrl);
+          })
+          .catch(() => { /* attachment may be gone — show nothing */ });
+      }
+    }
+    return () => { alive = false; };
+  }, [conversationId, attachment.id]);
+
+  if (!url) return <span className="chat-img-loading" aria-hidden="true" />;
+  const img = <img src={url} alt="" className="chat-img" loading="lazy" />;
+  return webUrl ? <a href={webUrl} target="_blank" rel="noreferrer" className="chat-img-link">{img}</a> : img;
+}
+
 function MessagesInner() {
   const sp = useSearchParams();
   const activeId = sp.get("c");
   const [convs, setConvs] = useState<Conversation[]>([]);
-  const [msgs, setMsgs] = useState<Message[]>([]);
+  const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [meId, setMeId] = useState<string>();
   const [listing, setListing] = useState<Listing | null>(null);
   const [live, setLive] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
   const gw = useRef(gwClient());
   const endRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     gw.current.conversations().then(setConvs).catch(() => setConvs([]));
@@ -61,12 +106,20 @@ function MessagesInner() {
   useEffect(() => {
     if (!activeId) return;
     let alive = true;
-    gw.current.messages(activeId).then((m) => alive && setMsgs(m)).catch(() => {});
-    const token = localStorage.getItem("emptio.access");
-    if (token) {
-      const ws = new WebSocket(gw.current.wsUrl(token));
+    let ws: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // Reconnect loop: the gateway/socket can drop (service restart, idle
+    // timeout); keep retrying every 1.5s until the effect is torn down.
+    const open = () => {
+      const token = localStorage.getItem("emptio.access");
+      if (!token || !alive) return;
+      ws = new WebSocket(gw.current.wsUrl(token));
       ws.onopen = () => setLive(true);
-      ws.onclose = () => setLive(false);
+      ws.onclose = () => {
+        setLive(false);
+        if (alive) retryTimer = setTimeout(open, 1500);
+      };
       ws.onmessage = (ev) => {
         try {
           // Live frames are {type, id, conversation_id, sender_id, text,
@@ -74,22 +127,36 @@ function MessagesInner() {
           // conversation_id but must not render as bubbles.
           const data = JSON.parse(ev.data as string) as Message & { type?: string };
           if (data.type !== "message" || data.conversation_id !== activeId) return;
-          const msg: Message = {
+          const msg: LocalMsg = {
             ...data,
             // REST uses ISO strings; the live fanout sends unix seconds.
             created_at: typeof data.created_at === "number"
               ? new Date((data.created_at as number) * 1000).toISOString()
               : data.created_at,
+            status: "sent",
           };
-          // The sender already appended their own message locally; the
-          // fanout echoes it back on their socket too.
-          setMsgs((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          setMsgs((prev) => {
+            // The sender's own echo: it may beat the REST response, so fold
+            // it into the still-pending optimistic bubble instead of duplicating.
+            const pending = prev.find((x) => x.status === "sending" && x.sender_id === msg.sender_id
+              && (msg.attachment ? !!x.file : x.text === msg.text));
+            if (pending?.localId) {
+              return prev.map((x) => (x.localId === pending.localId ? msg : x));
+            }
+            return prev.some((x) => x.id === msg.id) ? prev : [...prev, msg];
+          });
         } catch { /* non-message frame */ }
       };
-      wsRef.current = ws;
-      return () => { alive = false; ws.close(); };
-    }
-    return () => { alive = false; };
+    };
+    open();
+
+    // History load (fresh) — the WS delivers live frames, REST the backlog.
+    gw.current.messages(activeId).then((m) => alive && setMsgs(m as LocalMsg[])).catch(() => {});
+    return () => {
+      alive = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      ws?.close();
+    };
   }, [activeId]);
 
   useEffect(() => {
@@ -103,13 +170,67 @@ function MessagesInner() {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [msgs.length]);
 
-  async function send() {
-    if (!activeId || !draft.trim()) return;
-    const sent = await gw.current.sendMessage(activeId, draft.trim());
-    // The WS echo may have delivered this already (it can beat the REST
-    // response) — never render it twice.
-    setMsgs((m) => (m.some((x) => x.id === sent.id) ? m : [...m, sent]));
+  // Upload (when a photo is attached), then persist; reconcile the optimistic
+  // bubble with the server message or flip it to failed.
+  async function doSend(text: string, file?: File, preview?: string) {
+    if (!activeId || !text.trim()) return;
+    const localId = "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+    const optimistic: LocalMsg = {
+      localId,
+      id: localId,
+      conversation_id: activeId,
+      sender_id: meId ?? "",
+      text: text.trim(),
+      created_at: new Date().toISOString(),
+      status: "sending",
+      ...(file ? { file, preview } : {}),
+    };
+    setMsgs((m) => [...m, optimistic]);
     setDraft("");
+    try {
+      let attId: string | undefined;
+      if (file) attId = (await gw.current.uploadAttachment(activeId, file)).id;
+      const sent = await gw.current.sendMessage(activeId, optimistic.text, attId);
+      setMsgs((m) => {
+        const idx = m.findIndex((x) => x.localId === localId);
+        if (idx === -1) {
+          // Already reconciled via the WS echo — never add a duplicate.
+          return m.some((x) => x.id === sent.id) ? m : [...m, { ...sent, status: "sent" }];
+        }
+        const next = [...m];
+        next[idx] = { ...sent, status: "sent" };
+        return next;
+      });
+    } catch {
+      setMsgs((m) => m.map((x) => (x.localId === localId ? { ...x, status: "failed" } : x)));
+    }
+  }
+
+  function send() {
+    if (!activeId || !draft.trim()) return;
+    void doSend(draft.trim());
+  }
+
+  // Retry a failed message in place: re-upload the photo if needed, then send.
+  async function retryMsg(m: LocalMsg) {
+    if (!activeId) return;
+    setMsgs((ms) => ms.map((x) => (x.localId === m.localId ? { ...x, status: "sending" } : x)));
+    try {
+      let attId = m.attId;
+      if (m.file && !attId) attId = (await gw.current.uploadAttachment(activeId, m.file)).id;
+      const sent = await gw.current.sendMessage(activeId, m.text, attId);
+      setMsgs((ms) => ms.map((x) => (x.localId === m.localId ? { ...sent, attId, status: "sent" } : x)));
+    } catch {
+      setMsgs((ms) => ms.map((x) => (x.localId === m.localId ? { ...x, status: "failed" } : x)));
+    }
+  }
+
+  function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    e.target.value = ""; // allow re-picking the same file
+    if (!f || !activeId) return;
+    // The service requires a caption; a bare photo gets the 📷 marker.
+    void doSend(draft.trim() || "📷", f, URL.createObjectURL(f));
   }
 
   let lastDay = "";
@@ -121,11 +242,23 @@ function MessagesInner() {
       rows.push(<div key={"sep-" + day} className="day-sep"><span className="meta">{day}</span></div>);
     }
     const mine = m.sender_id === meId;
+    const failed = m.status === "failed";
     rows.push(
-      <div key={m.id} className={"bubble-row" + (mine ? " mine" : "")}>
-        <div className={"bubble " + (mine ? "mine" : "theirs")}>
-          {m.text ?? m.body}
+      <div key={m.localId ?? m.id} className={"bubble-row" + (mine ? " mine" : "")}>
+        <div className={"bubble " + (mine ? "mine" : "theirs") + (failed ? " failed" : "")}>
+          {m.attachment ? (
+            <ChatAttachment conversationId={activeId ?? ""} attachment={m.attachment} />
+          ) : m.preview ? (
+            <img src={m.preview} alt="" className="chat-img" />
+          ) : null}
+          {(m.text ?? m.body) && <span>{m.text ?? m.body}</span>}
           <span className="t">{fmtTime(m.created_at)}</span>
+          {failed && (
+            <span className="fail-line">
+              <span className="fail-label">{MSG_SEND_FAILED}</span>
+              <button type="button" className="retry-btn" onClick={() => void retryMsg(m)}>{MSG_RETRY}</button>
+            </span>
+          )}
         </div>
       </div>,
     );
@@ -197,9 +330,15 @@ function MessagesInner() {
                 <div ref={endRef} />
               </div>
 
-              <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+              <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+                <input ref={fileRef} type="file" accept="image/*" hidden
+                       onChange={onPickFile} aria-label={MSG_ATTACH_ARIA} />
+                <button type="button" className="attach-btn" aria-label={MSG_ATTACH_ARIA}
+                        title={MSG_ATTACH_ARIA} onClick={() => fileRef.current?.click()}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m21.4 11.05-8.6 8.6a5.5 5.5 0 0 1-7.78-7.78l8.6-8.6a3.6 3.6 0 1 1 5.1 5.1l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8.28-8.29" /></svg>
+                </button>
                 <textarea rows={1} value={draft} onChange={(e) => setDraft(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
+                          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
                           placeholder={WRITE_MESSAGE_PLACEHOLDER} aria-label={WRITE_MESSAGE_PLACEHOLDER} />
                 <button type="submit" className="send-btn" aria-label={MSG_SEND_ARIA}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M20.5 3.5 3 10.6l6.2 2.4L11.6 19z" /><path d="M20.5 3.5 9.2 13" /></svg>

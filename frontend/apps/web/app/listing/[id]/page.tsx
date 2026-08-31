@@ -4,10 +4,11 @@ import { gw } from "@/lib/gateway";
 import { price } from "@emptio/api";
 import { Gallery } from "@/components/gallery";
 import { MessageSeller } from "@/components/message-seller";
+import { AttrIcon } from "@/components/attr-icon";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
-  LISTING_POSTED_META, PICKUP_LOCATION_HEADING, SAFETY_NOTE, SELLER_LABEL,
-  CONDITION_LABELS,
+  FILTERS_NO, FILTERS_YES, LISTING_POSTED_META, PICKUP_LOCATION_HEADING,
+  SAFETY_NOTE, SELLER_LABEL, CONDITION_LABELS,
 } from "@emptio/i18n";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,12 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const l = await gw().listing(id).catch(() => null);
   if (!l) notFound();
 
+  // Attribute labels + icons come from the resolved category schema.
+  const defs = await gw().categoryAttributes(l.category_id).catch(() => []);
+  const defByKey = new Map(defs.map((d) => [d.key, d]));
+
   const attrs = l.attributes ?? {};
+  const fmtVal = (v: string) => (v === "true" ? FILTERS_YES : v === "false" ? FILTERS_NO : v);
   const condLabel = CONDITION_LABELS[l.condition ?? ""] ?? l.condition ?? "";
   const posted = l.created_at ? new Date(l.created_at).toLocaleDateString("hr-HR") : "";
 
@@ -52,8 +58,8 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
                 <tbody>
                   {Object.entries(attrs).map(([k, v]) => (
                     <tr key={k}>
-                      <th scope="row">{k.replace(/_/g, " ")}</th>
-                      <td>{v}</td>
+                      <th scope="row"><AttrIcon k={k} />{defByKey.get(k)?.label ?? k.replace(/_/g, " ")}</th>
+                      <td>{fmtVal(v)}</td>
                     </tr>
                   ))}
                 </tbody>

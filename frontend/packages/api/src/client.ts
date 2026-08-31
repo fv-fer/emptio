@@ -1,5 +1,5 @@
 import type {
-  AttributeField, AuthUser, Category, Conversation, Listing, ListingStatus,
+  AttributeField, AuthUser, Category, ChatAttachment, Conversation, Listing, ListingStatus,
   LocationNode, MediaAsset, Message, RecommendationPage, RecommendationQuery,
   SearchQuery, Tokens, TrustSuggestion,
 } from "./types";
@@ -88,6 +88,9 @@ export class GatewayClient {
       ? this.request<{ neighbourhoods: LocationNode[] }>("/api/v1/locations/" + parentId + "/children").then((r) => r.neighbourhoods)
       : this.request<{ cities: LocationNode[] }>("/api/v1/locations").then((r) => r.cities);
   }
+  counties() {
+    return this.request<{ counties: LocationNode[] }>("/api/v1/locations/counties").then((r) => r.counties);
+  }
 
   // ── listings ──
   listings(q?: Query) {
@@ -157,13 +160,46 @@ export class GatewayClient {
     return this.request<Message[] | null>("/api/v1/conversations/" + conversationId + "/messages" + GatewayClient.qs(q))
       .then((m) => m ?? []);
   }
-  sendMessage(conversationId: string, body: string) {
+  sendMessage(conversationId: string, text: string, attachmentId?: string) {
     // The service reads `text` (inboundFrame/HTTP contract), not `body`.
-    return this.request<Message>("/api/v1/conversations/" + conversationId + "/messages", { method: "POST", body: JSON.stringify({ text: body }) });
+    return this.request<Message>("/api/v1/conversations/" + conversationId + "/messages", {
+      method: "POST",
+      body: JSON.stringify(attachmentId ? { text, attachment_id: attachmentId } : { text }),
+    });
+  }
+
+  // ── chat attachments ── multipart upload + on-demand presigned URLs
+  async uploadAttachment(conversationId: string, file: File | Blob, name = "photo"): Promise<ChatAttachment> {
+    const fd = new FormData();
+    fd.append("file", file, name);
+    const token = await this.opts.accessToken?.();
+    const headers = new Headers();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    const res = await this.impl(this.base + "/api/v1/conversations/" + conversationId + "/attachments", {
+      method: "POST", body: fd, headers,
+    });
+    if (!res.ok) throw new Error("attachment upload failed: " + res.status);
+    return (await res.json()) as ChatAttachment;
+  }
+  attachmentUrl(conversationId: string, attachmentId: string, size = "thumb"): Promise<string> {
+    return this.request<{ url: string }>("/api/v1/conversations/" + conversationId + "/attachments/" + attachmentId + "/" + size)
+      .then((r) => r.url);
+  }
+  // Raw bytes through the gateway: browsers cannot send JWT headers to the
+  // presigned MinIO URL, so the chat UI fetches the object via /raw and uses
+  // a blob URL in <img>.
+  async attachmentBytes(conversationId: string, attachmentId: string, size = "thumb"): Promise<Blob> {
+    const token = await this.opts.accessToken?.();
+    const headers = new Headers();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    const res = await this.impl(this.base + "/api/v1/conversations/" + conversationId + "/attachments/" + attachmentId + "/" + size + "/raw", { headers });
+    if (!res.ok) throw new Error("attachment bytes: " + res.status);
+    return res.blob();
   }
 }
 
-export function price(cents?: number, currency = "$"): string {
+export function price(cents?: number, currency = "$", postfix = false): string {
   if (cents == null) return "na upit";
-  return currency + (cents / 100).toLocaleString("en-US");
+  const v = (cents / 100).toLocaleString("en-US");
+  return postfix ? v + " " + currency : currency + v;
 }

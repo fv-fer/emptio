@@ -45,6 +45,13 @@ export const HOME_CATEGORIES_HEADING = "Kategorije";
 export const HOME_SHOW_ALL_CATEGORIES = "Prikaži sve kategorije";
 export const RECOMMENDED_HEADING = "Preporučeno";
 export const POOL_LABEL = "skup · ";
+/** Human-readable names for the backend recommendation pools. */
+export const POOL_LABELS: Record<string, string> = {
+  personalized: "personalizirano",
+  attrs: "po atributima",
+  trending: "u trendu",
+  empty: "prazno",
+};
 export const RECOMMENDATIONS_EMPTY =
   "Ovdje još nema ničega — poslužuje li gateway preporuke na :8080?";
 
@@ -54,13 +61,25 @@ export const RESULTS_FOR_PREFIX = " za „";
 export const RESULTS_QUOTE_END = "”";
 export const RESULTS_FOUND_SUFFIX = " pronađeno";
 export const NO_MATCHES = "Nema pogodaka — probajte s manje riječi.";
+export const VIEW_TOGGLE_GRID = "Prikaz mreže";
+export const VIEW_TOGGLE_LIST = "Prikaz liste";
+export const SORT_LABEL = "Sortiraj";
+/** ?sort= values — keep in sync with services/search-service handler. */
+export const SORT_OPTIONS = [
+  { value: "views_desc", label: "Najviše pregleda" },
+  { value: "price_asc", label: "Cijena: niža prvo" },
+  { value: "price_desc", label: "Cijena: viša prvo" },
+  { value: "date_desc", label: "Datum objave: noviji prvo" },
+  { value: "date_asc", label: "Datum objave: stariji prvo" },
+] as const;
+export const VIEWS_COUNT = "pregleda";
+export const VIEWS_COUNT_ONE = "pregled";
 
 // ── search filters sidebar ───────────────────────────────────────────────────
 export const FILTERS_HEADING = "Filtri";
 export const FILTERS_PRICE_LABEL = "Cijena (€)";
 export const FILTERS_FROM = "od";
 export const FILTERS_TO = "do";
-export const FILTERS_APPLY = "Primijeni filtre";
 export const FILTERS_CLEAR = "Očisti filtre";
 export const FILTERS_YES = "Da";
 export const FILTERS_NO = "Ne";
@@ -153,6 +172,9 @@ export const MEDIA_PIPELINE_NOTE =
 // ── listing detail ───────────────────────────────────────────────────────────
 export const MESSAGE_SELLER_BUTTON = "Pošalji poruku prodavatelju";
 export const OPENING_STATUS = "Otvaranje…";
+export const MESSAGE_SIGN_IN_FIRST = "Niste prijavljeni · prijavite se za slanje poruka";
+export const GALLERY_PREV = "Prethodna fotografija";
+export const GALLERY_NEXT = "Sljedeća fotografija";
 export const SAFETY_NOTE = "Bez plaćanja unutar aplikacije · dogovorite siguran susret na javnom mjestu.";
 
 // ── mobile tabs ──────────────────────────────────────────────────────────────
@@ -176,11 +198,40 @@ export const HOME_ALL_LOCATIONS = "Sve lokacije";
 export const HOME_POPULAR_LABEL = "Popularno:";
 export const HOME_POPULAR_TERMS = ["bicikl", "iphone", "kauč", "televizor", "auto"] as const;
 
+// ── home search widget ────────────────────────────────────────────────────────
+export const HOME_BACK = "Natrag";
+export const HOME_CHANGE = "Promijeni";
+export const HOME_SELECT_ALL_IN = (name: string) => "Svi oglasi u " + name;
+export const HOME_SUBCATS_OF = (name: string) => "Potkategorije " + name;
+export const HOME_KM = "km";
+export const HOME_RADIUS_LABEL = "Radijus oko lokacije";
+export const HOME_RADIUS_SHORT = "Radijus";
+export const HOME_RADIUS_HINT = "odaberite lokaciju za radijus";
+export const HOME_SEARCH_FILTER_CITY = "Pretraži lokacije…";
+export const HOME_SEARCH_FILTER_NONE = "Nema rezultata";
+export const HOME_ATTRS_HEADING = "Parametri kategorije";
+export const HOME_ATTRS_PLACEHOLDER = "Odaberite kategoriju da biste vidjeli njezine parametre";
+export const HOME_ATTRS_NONE = "Ova kategorija nema dodatnih parametara";
+export const HOME_ATTRS_SUBCAT_HINT = "Odaberite potkategoriju za preciznije parametre";
+export const HOME_ATTRS_COUNT = (n: number) => (n === 1 ? "1 parametar" : n + " parametara");
+export const HOME_ATTRS_ADD = "Dodaj atribut";
+export const HOME_ATTRS_ADD_POOL = "Dodatni boolean atributi — dodaju se s vrijednošću Da";
+export const HOME_ATTRS_POOL_EMPTY = "Nema dodatnih atributa";
+export const HOME_DEFAULTS_HEADING = "Zadani parametri";
+export const HOME_SEARCH_SUBMIT = "Pretraži";
+export const HOME_SEARCH_MAPS_TO = "mapira na GET /api/v1/search";
+
 // ── search page ───────────────────────────────────────────────────────────────
 export const FILTERS_CATEGORY_LABEL = "Kategorija";
 export const FILTERS_CONDITION_LABEL = "Stanje";
-export const FILTERS_LOCATION_LABEL = "Lokacija · kvart";
+export const FILTERS_LOCATION_LABEL = "Lokacija";
+export const FILTERS_COUNTY_LABEL = "Županija";
+export const SELECT_COUNTY_PLACEHOLDER = "Odaberite županiju…";
+export const SELECT_COUNTY_FIRST = "Prvo odaberite županiju";
 export const FILTERS_CITY_LABEL = "Grad";
+/** Shown when a location filter is applied but its name cannot be resolved
+ *  (e.g. a neighbourhood restored from a URL without its city). */
+export const LOCATION_SELECTED_FALLBACK = "Odabrana lokacija";
 export const FILTERS_RADIUS_LABEL = "Radijus ·";
 export const FILTERS_KM_SUFFIX = " km od vas";
 export const FILTERS_MAPS_TO = "mapira na";
@@ -202,6 +253,8 @@ export const MESSAGE_SELLER_OPTIONS = [
 ] as const;
 export const MESSAGE_CUSTOM_PLACEHOLDER = "Napišite poruku…";
 export const MESSAGE_OPEN_CONVERSATION = "Otvori razgovor";
+export const MSG_RETRY = "Pokušaj ponovno";
+export const MSG_SEND_FAILED = "Nije poslano";
 
 // ── sell wizard ───────────────────────────────────────────────────────────────
 export const SELL_TITLE_LABEL = "Što prodajete?";

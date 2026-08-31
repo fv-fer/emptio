@@ -28,12 +28,16 @@ export interface AttributeField {
   required: boolean;
   values?: string[];
   searchable?: boolean;
+  /** Curated "show for search" flag — only attributes with in_search=true
+   *  appear in the search widget / results sidebar for this category. */
+  in_search?: boolean;
 }
 
 export interface LocationNode {
   id: string;
   name: string;
   parent_id: string | null;
+  type?: string; // "county" | "city" | "neighbourhood"
   lat?: number;
   lon?: number;
 }
@@ -57,6 +61,13 @@ export interface Listing {
   seller_id?: string;
   status?: ListingStatus;
   attributes?: Record<string, string>;
+  // Display-only key/label/value triples for listing cards, enriched by the
+  // search consumer from the category's curated card_attrs schema. unit is
+  // the display unit (e.g. "km", "GB"); empty when the attribute has none.
+  card_attrs?: { key: string; label: string; value: string; unit?: string }[];
+  /** View counter maintained by the search consumer (user.viewed events);
+   *  the results page defaults to sorting by it, descending. */
+  views?: number;
   image_urls?: string[];
   lat?: number;
   lon?: number;
@@ -84,6 +95,13 @@ export interface Conversation {
   last_message_at?: string;
 }
 
+export interface ChatAttachment {
+  id: string;
+  type?: string; // image | video
+  keys?: Record<string, string>; // MinIO object keys, presigned on demand
+  content_type?: string;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -91,6 +109,7 @@ export interface Message {
   /** The service names the payload field `text` (HTTP + WS frames). */
   text: string;
   body?: string; // legacy alias, kept for older cached shapes
+  attachment?: ChatAttachment;
   created_at: string;
 }
 
@@ -119,6 +138,9 @@ export interface SearchQuery {
   limit?: number;
   page?: number;
   per_page?: number;
+  /** Any other key passes through to GET /api/v1/search — the backend reads
+   *  attr_<key>_eq|min|max (category attribute filters) and ignores unknowns. */
+  [key: string]: string | number | undefined;
 }
 
 export interface RecommendationQuery {
