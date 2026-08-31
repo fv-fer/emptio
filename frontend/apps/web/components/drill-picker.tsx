@@ -4,32 +4,18 @@
 // home hero and the search-page sidebar, so both keep the same UX: a trigger
 // showing the current selection, a popup that drills level by level with
 // back + "select all in <parent>" rows, and outside-click / Escape to close.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Category, LocationNode } from "@emptio/api";
 import type { GatewayClient } from "@emptio/api";
 import { BACK_GLYPH, CHEVRON_GLYPH, PIN_GLYPH, categoryGlyph } from "@/components/category-glyph";
+import { childrenMap } from "@/lib/taxonomy";
+import { useDismiss } from "@/lib/use-dismiss";
 import {
   HOME_ALL_CATEGORIES, HOME_ALL_LOCATIONS, HOME_BACK, HOME_SEARCH_FILTER_CITY,
   HOME_SEARCH_FILTER_NONE, HOME_SELECT_ALL_IN, HOME_SUBCATS_OF, LOCATION_SELECTED_FALLBACK,
 } from "@emptio/i18n";
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-
-function useDismiss(open: boolean, close: () => void, rootRef: React.RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, close, rootRef]);
-}
 
 /** "hero" = big-search segment (home), "field" = sidebar input-like trigger. */
 export type DrillVariant = "hero" | "field";
@@ -50,14 +36,7 @@ export function CategoryPicker({ categories, value, onSelect, variant = "hero" }
   const [level, setLevel] = useState<Category[]>([]);
   const [path, setPath] = useState<Category[]>([]);
 
-  const childrenOf = useMemo(() => {
-    const m = new Map<string, Category[]>();
-    for (const c of categories) {
-      const k = c.parent_id ?? "";
-      m.set(k, [...(m.get(k) ?? []), c]);
-    }
-    return m;
-  }, [categories]);
+  const childrenOf = useMemo(() => childrenMap(categories), [categories]);
   const roots = childrenOf.get("") ?? [];
   const selected = categories.find((c) => c.id === value);
 
@@ -77,11 +56,9 @@ export function CategoryPicker({ categories, value, onSelect, variant = "hero" }
   }
 
   function back() {
-    setPath((p) => {
-      const rest = p.slice(0, -1);
-      setLevel(rest.length ? childrenOf.get(rest[rest.length - 1].id) ?? [] : roots);
-      return rest;
-    });
+    const rest = path.slice(0, -1);
+    setLevel(rest.length ? childrenOf.get(rest[rest.length - 1].id) ?? [] : roots);
+    setPath(rest);
   }
 
   function pick(c: Category) {
@@ -99,7 +76,7 @@ export function CategoryPicker({ categories, value, onSelect, variant = "hero" }
         <span className="hs-chev">{CHEVRON_GLYPH}</span>
       </button>
       {open && (
-        <div className="picker-pop" role="listbox" aria-label={HOME_ALL_CATEGORIES}>
+        <div className="picker-pop" role="group" aria-label={HOME_ALL_CATEGORIES}>
           {parent && (
             <>
               <button type="button" className="pkr-back" onClick={back}>{BACK_GLYPH}<span>{HOME_BACK}</span></button>
@@ -152,6 +129,9 @@ export function LocationPicker({ counties, cities, client, value, onSelect, vari
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [hoodCache, setHoodCache] = useState<Record<string, LocationNode[]>>({});
+  // Monotonic request counter — a slow neighbourhood fetch must not overwrite
+  // a newer drill (same pattern as the other taxonomy fetches).
+  const reqSeq = useRef(0);
   // The last node picked in this session — neighbourhoods are not part of the
   // counties/cities props, so their names resolve from here until a restore.
   const [picked, setPicked] = useState<LocationNode | null>(null);
@@ -180,16 +160,20 @@ export function LocationPicker({ counties, cities, client, value, onSelect, vari
       setPath((p) => [...p, city]);
       return;
     }
+    const seq = ++reqSeq.current;
     setLoading(true);
     try {
       const hs = await client.locations(city.id);
+      setLoading(false);
+      if (seq !== reqSeq.current) return; // stale — the user drilled elsewhere
       setHoodCache((c) => ({ ...c, [city.id]: hs }));
       if (hs.length === 0) { pick(city); return; } // no sublocations → pick the city
       setLevel(hs);
     } catch {
+      setLoading(false);
+      if (seq !== reqSeq.current) return;
       setLevel([]); // fetch failed — keep the back/select-parent view honest
     }
-    setLoading(false);
     setPath((p) => [...p, city]);
   }
 
@@ -200,17 +184,15 @@ export function LocationPicker({ counties, cities, client, value, onSelect, vari
   }
 
   function back() {
-    setPath((p) => {
-      const rest = p.slice(0, -1);
-      if (!rest.length) {
-        setLevel(filter ? filteredCities : counties);
-      } else if (rest[rest.length - 1].type === "county") {
-        setLevel(cities.filter((c) => c.parent_id === rest[rest.length - 1].id));
-      } else {
-        setLevel(hoodCache[rest[rest.length - 1].id] ?? []);
-      }
-      return rest;
-    });
+    const rest = path.slice(0, -1);
+    if (!rest.length) {
+      setLevel(filter ? filteredCities : counties);
+    } else if (rest[rest.length - 1].type === "county") {
+      setLevel(cities.filter((c) => c.parent_id === rest[rest.length - 1].id));
+    } else {
+      setLevel(hoodCache[rest[rest.length - 1].id] ?? []);
+    }
+    setPath(rest);
   }
 
   function pick(n: LocationNode) {
@@ -233,7 +215,7 @@ export function LocationPicker({ counties, cities, client, value, onSelect, vari
         <span className="hs-chev">{CHEVRON_GLYPH}</span>
       </button>
       {open && (
-        <div className="picker-pop" role="listbox" aria-label={HOME_ALL_LOCATIONS}>
+        <div className="picker-pop" role="group" aria-label={HOME_ALL_LOCATIONS}>
           {!parent && (
             <div className="pkr-search">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { AttributeField, Category, Listing, LocationNode } from "@emptio/api";
+import { hrefFor } from "@/lib/search-params";
 import { ListingCard } from "@/components/listing-card";
 import { SearchFilters } from "@/components/search-filters";
 import {
@@ -50,6 +51,8 @@ export function SearchView({ q, categoryId, activeName, total, items, pageNum, h
 
   const sort = current.sort ?? "views_desc";
 
+  // NOTE: hrefFor is built from the `current` params prop, not
+  // window.location — the Next/Prev buttons render during SSR.
   return (
     <div className="search-layout">
       <aside>
@@ -109,7 +112,7 @@ export function SearchView({ q, categoryId, activeName, total, items, pageNum, h
                 aria-label={SORT_LABEL}
                 onChange={(e) => {
                   // Sort is part of the URL so the server-side fetch applies it.
-                  router.push(href(current, { sort: e.target.value, page: "" }));
+                  router.push(hrefFor(current, { sort: e.target.value, page: "" }));
                 }}
               >
                 {SORT_OPTIONS.map((o) => (
@@ -136,25 +139,14 @@ export function SearchView({ q, categoryId, activeName, total, items, pageNum, h
         {(pageNum > 1 || hasMore) && (
           <nav className="row" style={{ justifyContent: "center", marginTop: 28 }}>
             {pageNum > 1 ? (
-              <Link className="btn btn-secondary" href={href(current, { page: String(pageNum - 1) })}>{PREVIOUS_PAGE}</Link>
+              <Link className="btn btn-secondary" href={hrefFor(current, { page: String(pageNum - 1) })}>{PREVIOUS_PAGE}</Link>
             ) : null}
             {hasMore ? (
-              <Link className="btn btn-secondary" href={href(current, { page: String(pageNum + 1) })}>{NEXT_PAGE}</Link>
+              <Link className="btn btn-secondary" href={hrefFor(current, { page: String(pageNum + 1) })}>{NEXT_PAGE}</Link>
             ) : null}
           </nav>
         )}
       </div>
     </div>
   );
-}
-
-function href(current: Record<string, string>, extra: Record<string, string>): string {
-  // Built from the `current` params prop, not window.location: this runs
-  // during SSR (the Next/Prev buttons render on the server).
-  const sp = new URLSearchParams(current);
-  for (const [k, v] of Object.entries(extra)) {
-    if (v === "") sp.delete(k); else sp.set(k, v);
-  }
-  const s = sp.toString();
-  return "/search" + (s ? "?" + s : "");
 }

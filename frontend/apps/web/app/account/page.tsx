@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { AuthUser, Listing } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
+import { signOut } from "@/lib/auth";
 import { ListingCard } from "@/components/listing-card";
 import {
   ACCOUNT_HEADING, ACCOUNT_MEMBER_SINCE, ACCOUNT_SIGN_IN_EMAIL_ONLY,
@@ -20,14 +21,25 @@ export default function AccountPage() {
   const [viewed, setViewed] = useState<Listing[]>([]);
 
   useEffect(() => {
+    let alive = true;
     const gw = gwClient();
-    gw.me().then((u) => {
-      setUser(u);
-      gw.viewed().then(async (ids) => {
-        const bodies = await Promise.all(ids.slice(0, 8).map((id) => gw.listing(id).catch(() => null)));
-        setViewed(bodies.filter((b): b is Listing => b !== null));
-      }).catch(() => setViewed([]));
-    }).catch(() => setSignedOut(true));
+    (async () => {
+      try {
+        const u = await gw.me();
+        if (!alive) return;
+        setUser(u);
+        try {
+          const ids = await gw.viewed();
+          const bodies = await Promise.all(ids.slice(0, 8).map((id) => gw.listing(id).catch(() => null)));
+          if (alive) setViewed(bodies.filter((b): b is Listing => b !== null));
+        } catch {
+          if (alive) setViewed([]);
+        }
+      } catch {
+        if (alive) setSignedOut(true);
+      }
+    })();
+    return () => { alive = false; };
   }, []);
 
   if (signedOut) {
@@ -39,14 +51,6 @@ export default function AccountPage() {
     );
   }
   if (!user) return <p className="text-center text-muted" style={{ marginTop: 40 }}>{LOADING_PROFILE}</p>;
-
-  function signOut() {
-    localStorage.removeItem("emptio.access");
-    localStorage.removeItem("emptio.refresh");
-    localStorage.removeItem("emptio.name");
-    window.dispatchEvent(new Event("emptio:auth"));
-    setSignedOut(true);
-  }
 
   const initials = (user.name ?? user.email ?? "?").split(/\s+/).map((p) => p[0] ?? "").join("").slice(0, 2).toUpperCase();
 
@@ -67,8 +71,8 @@ export default function AccountPage() {
             {user.created_at ? <div className="p-meta-line"><dt>{ACCOUNT_MEMBER_SINCE}</dt><dd className="num">{new Date(user.created_at).getFullYear()}</dd></div> : null}
             <div className="p-meta-line"><dt>{ACCOUNT_SIGN_IN_ROW}</dt><dd>{ACCOUNT_SIGN_IN_EMAIL_ONLY}</dd></div>
           </dl>
-          <button className="btn btn-secondary" type="button" onClick={() => { /* profile editing is not wired to the backend */ }}>{EDIT_PROFILE}</button>
-          <button className="btn btn-danger-ghost" type="button" onClick={signOut}>{SIGN_OUT}</button>
+          <button className="btn btn-secondary" type="button" disabled>{EDIT_PROFILE}</button>
+          <button className="btn btn-danger-ghost" type="button" onClick={() => { signOut(); setSignedOut(true); }}>{SIGN_OUT}</button>
         </aside>
 
         <div style={{ minWidth: 0, display: "grid", gap: "var(--gap-xl)" }}>

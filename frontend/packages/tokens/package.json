@@ -2,9 +2,7 @@
   "name": "@emptio/tokens",
   "version": "0.1.0",
   "private": true,
-  "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts",
     "./css": "./css/tokens.css",
     "./tailwind.preset": "./tailwind.preset.js"
   }

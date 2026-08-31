@@ -8,12 +8,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AttributeField, Category, LocationNode } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
+import { useDismiss } from "@/lib/use-dismiss";
 import { CHEVRON_GLYPH, categoryGlyph } from "@/components/category-glyph";
 import { CategoryPicker, LocationPicker } from "@/components/drill-picker";
-import { PRICE_PRESETS, presetsFor } from "@/components/num-presets";
+import { AttrFields } from "@/components/attr-fields";
+import { PRICE_PRESETS } from "@/components/num-presets";
+import { childrenMap, subtreeIds } from "@/lib/taxonomy";
+import { applyLocation } from "@/lib/search-params";
 import {
-  CONDITION_LABELS, FILTERS_ANY_OPTION, FILTERS_FROM, FILTERS_NO, FILTERS_PRICE_LABEL,
-  FILTERS_REMOVE_ARIA, FILTERS_TO, FILTERS_YES, HOME_ATTRS_ADD,
+  CONDITION_LABELS, FILTERS_FROM, FILTERS_PRICE_LABEL, FILTERS_TO,
+  FILTERS_REMOVE_ARIA, FILTERS_YES, HOME_ATTRS_ADD,
   HOME_ATTRS_ADD_POOL, HOME_ATTRS_COUNT, HOME_ATTRS_HEADING,
   HOME_ATTRS_NONE, HOME_ATTRS_SUBCAT_HINT,
   HOME_DEFAULTS_HEADING, HOME_HERO_PLACEHOLDER, HOME_KM, HOME_RADIUS_HINT, HOME_RADIUS_LABEL,
@@ -43,7 +47,6 @@ export function HomeSearch({ categories, cities, counties }: Props) {
 
   // location selection (the drill lives in the shared LocationPicker)
   const [locId, setLocId] = useState("");
-  const [locName, setLocName] = useState("");
   const [locNode, setLocNode] = useState<LocationNode | null>(null);
   // Neighbourhoods of the selected city — lets a city selection expand to
   // city + its neighbourhoods (listings attach to either).
@@ -62,14 +65,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
   const [extraBools, setExtraBools] = useState<string[]>([]);
   const [poolOpen, setPoolOpen] = useState(false);
 
-  const childrenOf = useMemo(() => {
-    const m = new Map<string, Category[]>();
-    for (const c of categories) {
-      const k = c.parent_id ?? "";
-      m.set(k, [...(m.get(k) ?? []), c]);
-    }
-    return m;
-  }, [categories]);
+  const childrenOf = useMemo(() => childrenMap(categories), [categories]);
 
   // The search backend can only filter searchable attributes — no dead fields.
   useEffect(() => {
@@ -83,19 +79,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
   }, [catId]);
 
   // close the radius picker on outside click / Escape
-  useEffect(() => {
-    if (!pop) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setPop(null);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPop(null); };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [pop]);
+  useDismiss(pop !== null, () => setPop(null), rootRef);
 
   function selectCat(id: string, name: string) {
     setCatId(id);
@@ -107,7 +91,6 @@ export function HomeSearch({ categories, cities, counties }: Props) {
 
   function selectLoc(node: LocationNode, cityHoods?: LocationNode[]) {
     setLocId(node.id);
-    setLocName(node.name);
     setLocNode(node);
     setLocHoods(cityHoods);
   }
@@ -133,54 +116,23 @@ export function HomeSearch({ categories, cities, counties }: Props) {
   // A selected category with children filters its whole subtree: the search
   // backend matches category ids exactly, so send the id list explicitly.
   // Leaves use the plain category_id param (what other pages emit).
-  function subtreeIds(id: string): string[] {
-    const out = [id];
-    let frontier = [id];
-    while (frontier.length) {
-      const next: string[] = [];
-      for (const f of frontier) {
-        for (const c of childrenOf.get(f) ?? []) {
-          out.push(c.id);
-          next.push(c.id);
-        }
-      }
-      frontier = next;
-    }
-    return out;
-  }
+  const subtree = (id: string) => subtreeIds(id, childrenOf);
 
-  function submit(e: React.SyntheticEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
     const p = new URLSearchParams();
     if (q.trim()) p.set("q", q.trim());
     if (catId) {
-      const ids = subtreeIds(catId);
+      const ids = subtree(catId);
       if (ids.length > 1) p.set("category_ids", ids.join(","));
       else p.set("category_id", catId);
     }
     if (priceMin) p.set("price_min", priceMin);
     if (priceMax) p.set("price_max", priceMax);
     if (condition) p.set("condition", condition);
-    // A radius defines the scope — the geo filter replaces the exact
-    // location (an exact city filter would exclude neighbourhood-level
-    // listings and fight the radius). Without a radius, a city selection
-    // expands to city + its neighbourhoods; a county expands to its cities;
-    // a neighbourhood filters exactly.
-    if (locId) {
-      if (locNode?.lat != null && locNode.lon != null && radius) {
-        p.set("lat", String(locNode.lat));
-        p.set("lon", String(locNode.lon));
-        p.set("radius_km", radius);
-      } else if (locNode?.type === "city" && locHoods && locHoods.length > 0) {
-        p.set("location_ids", [locId, ...locHoods.map((h) => h.id)].join(","));
-      } else if (locNode?.type === "county") {
-        const ids = cities.filter((c) => c.parent_id === locId).map((c) => c.id);
-        if (ids.length > 0) p.set("location_ids", ids.join(","));
-        else p.set("location_id", locId);
-      } else {
-        p.set("location_id", locId);
-      }
-    }
+    // Location contract shared with the search sidebar: radius → geo filter,
+    // city → city + neighbourhoods, county → its cities, neighbourhood exact.
+    applyLocation(p, locNode, radius, cities, locHoods);
     for (const [k, v] of Object.entries(attrVals)) if (v) p.set(k, v);
     for (const k of extraBools) p.set("attr_" + k + "_eq", "true");
     router.push("/search?" + p.toString());
@@ -210,7 +162,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
             <span className="hs-chev">{CHEVRON_GLYPH}</span>
           </button>
           {pop === "radius" && (
-            <div className="picker-pop" role="listbox" aria-label={HOME_RADIUS_LABEL}>
+            <div className="picker-pop" role="group" aria-label={HOME_RADIUS_LABEL}>
               {!locId && <p className="hint" style={{ padding: "9px 12px 4px" }}>{HOME_RADIUS_HINT}</p>}
               {RADII.map((r) => (
                 <div key={r} className="picker-row">
@@ -283,72 +235,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
             {!attrsLoading && attrCount > 0 && (
               <>
                 <div className="attr-grid">
-                  {strings.map((d) => (
-                    <label key={d.key} className="attr-field">
-                      <span className="sc-label">{d.label}</span>
-                      <input className="input" type="text" placeholder={FILTERS_ANY_OPTION}
-                             value={attrVals["attr_" + d.key + "_eq"] ?? ""}
-                             onChange={(e) => setAttr("attr_" + d.key + "_eq", e.target.value)} />
-                    </label>
-                  ))}
-                  {valued.map((d) => (
-                    <label key={d.key} className="attr-field">
-                      <span className="sc-label">{d.label}</span>
-                      <select className="input" value={attrVals["attr_" + d.key + "_eq"] ?? ""}
-                              onChange={(e) => setAttr("attr_" + d.key + "_eq", e.target.value)}>
-                        <option value="">{FILTERS_ANY_OPTION}</option>
-                        {d.values!.map((v) => <option key={v} value={v}>{v}</option>)}
-                      </select>
-                    </label>
-                  ))}
-                  {numbers.map((d) => {
-                    const presets = presetsFor(d.key);
-                    return (
-                      <label key={d.key} className="attr-field">
-                        <span className="sc-label">{d.label}</span>
-                        <div className="price-pair">
-                          <span className="num-combo">
-                            <input className="input num" type="text" inputMode="numeric" placeholder={FILTERS_FROM} value={attrVals["attr_" + d.key + "_min"] ?? ""}
-                                   list={presets ? "preset-" + d.key + "-min" : undefined}
-                                   onChange={(e) => setAttr("attr_" + d.key + "_min", e.target.value)} />
-                            {presets && (
-                              <svg className="combo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg>
-                            )}
-                          </span>
-                          <span className="meta">–</span>
-                          <span className="num-combo">
-                            <input className="input num" type="text" inputMode="numeric" placeholder={FILTERS_TO} value={attrVals["attr_" + d.key + "_max"] ?? ""}
-                                   list={presets ? "preset-" + d.key + "-max" : undefined}
-                                   onChange={(e) => setAttr("attr_" + d.key + "_max", e.target.value)} />
-                            {presets && (
-                              <svg className="combo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg>
-                            )}
-                          </span>
-                        </div>
-                        {presets && (
-                          <>
-                            <datalist id={"preset-" + d.key + "-min"}>
-                              {presets.map((v) => <option key={v} value={v} />)}
-                            </datalist>
-                            <datalist id={"preset-" + d.key + "-max"}>
-                              {presets.map((v) => <option key={v} value={v} />)}
-                            </datalist>
-                          </>
-                        )}
-                      </label>
-                    );
-                  })}
-                  {booleans.map((d) => (
-                    <label key={d.key} className="attr-field">
-                      <span className="sc-label">{d.label}</span>
-                      <select className="input" value={attrVals["attr_" + d.key + "_eq"] ?? ""}
-                              onChange={(e) => setAttr("attr_" + d.key + "_eq", e.target.value)}>
-                        <option value="">{FILTERS_ANY_OPTION}</option>
-                        <option value="true">{FILTERS_YES}</option>
-                        <option value="false">{FILTERS_NO}</option>
-                      </select>
-                    </label>
-                  ))}
+                  <AttrFields defs={template} values={attrVals} idPrefix="hs" layout="home" onChange={setAttr} />
                 </div>
                 <p className="meta" style={{ marginTop: 10 }}>{HOME_ATTRS_COUNT(attrCount)}</p>
               </>
@@ -399,7 +286,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
 
           <div className="sc-actions">
             <span className="meta">{HOME_SEARCH_MAPS_TO}</span>
-            <button type="button" className="btn btn-search" onClick={submit}>{HOME_SEARCH_SUBMIT}</button>
+            <button type="submit" className="btn btn-search">{HOME_SEARCH_SUBMIT}</button>
           </div>
         </div>
       )}

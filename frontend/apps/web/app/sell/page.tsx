@@ -1,23 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AttributeField, Category, Listing } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import {
   ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
-  CONTINUE_BUTTON, CURRENCY_SYMBOL, LISTING_ID_PREFIX, NEIGHBOURHOOD_LABEL,
-  NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE, PRICE_EXAMPLE_PLACEHOLDER,
-  PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS, RETRY_UPLOAD_LINK,
-  REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL, REVIEW_PRICE_LABEL,
-  REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER, SELECT_PLACEHOLDER,
-  SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE, SELL_COVER_CHIP,
-  SELL_DESC_LABEL, SELL_DESC_PLACEHOLDER, SELL_DROPZONE_SUB, SELL_DROPZONE_TITLE,
-  SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, SELL_GATE_TITLE,
-  SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE, SELL_LOCATION_HINT,
-  SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX, SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL,
-  SELL_PICK_CATEGORY_HINT, SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT,
-  SELL_REVIEW_TITLE, SELL_STEPS, SELL_TITLE_ERROR, SELL_TITLE_HINT,
-  SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER, VIEW_LISTING, YOUR_AD_IS_LIVE,
+  CONTINUE_BUTTON, CURRENCY_SYMBOL, FILTERS_NO, FILTERS_YES, LISTING_ID_PREFIX,
+  NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
+  PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS,
+  RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
+  REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
+  SELECT_PLACEHOLDER, SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE,
+  SELL_COVER_CHIP, SELL_DESC_LABEL, SELL_DESC_PLACEHOLDER, SELL_DROPZONE_SUB,
+  SELL_DROPZONE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION,
+  SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
+  SELL_LOCATION_HINT, SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX,
+  SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PICK_CATEGORY_HINT,
+  SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT, SELL_REVIEW_TITLE, SELL_STEPS,
+  SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
+  SOMETHING_WENT_WRONG, VIEW_LISTING, YOUR_AD_IS_LIVE,
 } from "@emptio/i18n";
 
 const STEPS = SELL_STEPS;
@@ -30,7 +31,7 @@ export default function SellPage() {
   const [title, setTitle] = useState("");
   const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState("");
-  const [photos, setPhotos] = useState<Photo[]>([{ id: "", status: "failed", pct: 0 }]);
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const [path, setPath] = useState<Category[]>([]);
   const [attrs, setAttrs] = useState<AttributeField[]>([]);
@@ -42,16 +43,17 @@ export default function SellPage() {
   const [price, setPrice] = useState("");
   const [condition, setCondition] = useState("new");
   const [publishing, setPublishing] = useState(false);
+  const [publishFailed, setPublishFailed] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
 
   const gw = useMemo(gwClient, []);
+  // Monotonic request counter: stale category/location responses (a slow
+  // fetch resolving after the user moved on) must not overwrite newer ones.
+  const reqSeq = useRef(0);
 
   useEffect(() => {
     gw.categories().then(setCats).catch(() => setCats([]));
     gw.locations().then(setCities).catch(() => setCities([]));
-    // one seeded photo so the upload pipeline is exercised on first paint
-    void addPhoto();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function addPhoto() {
@@ -63,7 +65,7 @@ export default function SellPage() {
       if (!file) return;
       const id = crypto.randomUUID();
       const preview = URL.createObjectURL(file);
-      setPhotos((p) => [...p.filter((x) => x.id !== ""), { id, status: "uploading", pct: 10, preview, file }]);
+      setPhotos((p) => [...p, { id, status: "uploading", pct: 10, preview, file }]);
       try {
         const asset = await gw.uploadMedia(file, file.name);
         setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
@@ -93,27 +95,39 @@ export default function SellPage() {
 
   /** Categories arrive flat with parent_id — walk two levels locally. */
   async function choose(cat: Category) {
+    const seq = ++reqSeq.current;
     if (!cat.parent_id) {
       const kids = childrenOf(cat.id);
       if (kids.length === 0) {
         setPath([cat]);
         setAttrValues({});
-        try { setAttrs(await gw.categoryAttributes(cat.id)); } catch { setAttrs([]); }
+        try {
+          const defs = await gw.categoryAttributes(cat.id);
+          if (seq === reqSeq.current) setAttrs(defs);
+        } catch { if (seq === reqSeq.current) setAttrs([]); }
         return;
       }
       setPath([cat]);
       setAttrs([]);
+      setAttrValues({});
       return;
     }
     const parent = cats.find((c) => c.id === cat.parent_id);
     setPath(parent ? [parent, cat] : [cat]);
     setAttrValues({});
-    try { setAttrs(await gw.categoryAttributes(cat.id)); } catch { setAttrs([]); }
+    try {
+      const defs = await gw.categoryAttributes(cat.id);
+      if (seq === reqSeq.current) setAttrs(defs);
+    } catch { if (seq === reqSeq.current) setAttrs([]); }
   }
 
   async function pickCity(id: string) {
+    const seq = ++reqSeq.current;
     setCity(id); setHood("");
-    try { setHoods(await gw.locations(id)); } catch { setHoods([]); }
+    try {
+      const kids = await gw.locations(id);
+      if (seq === reqSeq.current) setHoods(kids);
+    } catch { if (seq === reqSeq.current) setHoods([]); }
   }
 
   const leaf = path[path.length - 1];
@@ -128,6 +142,7 @@ export default function SellPage() {
 
   async function publish() {
     setPublishing(true);
+    setPublishFailed(false);
     try {
       const created = await gw.createListing({
         title,
@@ -140,6 +155,8 @@ export default function SellPage() {
         image_urls: readyPhotos.map((p) => p.id),
       });
       setPublished(created);
+    } catch {
+      setPublishFailed(true);
     } finally {
       setPublishing(false);
     }
@@ -190,7 +207,7 @@ export default function SellPage() {
           {photos.length > 0 && (
             <div className="pgrid">
               {photos.map((p, i) => (
-                <div key={p.id || "seed"} className={"pcell" + (i === 0 && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "")}>
+                <div key={p.id} className={"pcell" + (i === 0 && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "")}>
                   {p.preview ? <img src={p.preview} alt="" /> : (
                     <svg className="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
                   )}
@@ -293,8 +310,8 @@ export default function SellPage() {
                 <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
                         onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
                   <option value="">{SELECT_PLACEHOLDER}</option>
-                  <option value="true">Da</option>
-                  <option value="false">Ne</option>
+                  <option value="true">{FILTERS_YES}</option>
+                  <option value="false">{FILTERS_NO}</option>
                 </select>
               ) : (
                 <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
@@ -387,6 +404,9 @@ export default function SellPage() {
           </button>
         )}
       </div>
+      {publishFailed && (
+        <p className="err-msg show" role="alert" style={{ marginTop: 12, textAlign: "center" }}>{SOMETHING_WENT_WRONG}</p>
+      )}
     </div>
   );
 }

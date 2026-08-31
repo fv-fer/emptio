@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { GALLERY_NEXT, GALLERY_PREV, NO_PHOTO_YET, SAMPLE_PHOTO } from "@emptio/i18n";
+import { GALLERY_IMAGE_N, GALLERY_NEXT, GALLERY_PREV, GALLERY_THUMBS_ARIA, NO_PHOTO_YET, SAMPLE_PHOTO } from "@emptio/i18n";
 
 interface Props {
   images: string[];
@@ -55,9 +55,9 @@ export function Gallery({ images, title }: Props) {
         )}
       </div>
       {list.length > 1 && (
-        <div className="thumbs" role="tablist" aria-label="Fotografije oglasa">
+        <div className="thumbs" role="group" aria-label={GALLERY_THUMBS_ARIA}>
           {list.map((src, i) => (
-            <button key={src + i} className="thumb" role="tab" aria-selected={i === sel} aria-label={"Fotografija " + (i + 1)}
+            <button key={src + i} className="thumb" aria-pressed={i === sel} aria-label={GALLERY_IMAGE_N(i + 1)}
                     onClick={() => setSel(i)}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={src} alt="" />

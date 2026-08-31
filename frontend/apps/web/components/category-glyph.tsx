@@ -2,7 +2,7 @@
 // wizard. Pure SVG strokes, no assets.
 import type { ReactNode } from "react";
 
-export const CATEGORY_GLYPHS: Record<string, ReactNode> = {
+const CATEGORY_GLYPHS: Record<string, ReactNode> = {
   motors: <><path d="M4 15l1.6-4.5A2 2 0 0 1 7.5 9h9a2 2 0 0 1 1.9 1.5L20 15" /><rect x="3.5" y="15" width="17" height="4" rx="1.5" /><circle cx="7.5" cy="19" r="1.6" /><circle cx="16.5" cy="19" r="1.6" /></>,
   realestate: <><rect x="4" y="10" width="16" height="6" rx="2" /><path d="M6 10V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2M5 16v2M19 16v2" /></>,
   electronics: <><rect x="8" y="3.5" width="8" height="17" rx="2" /><path d="M11 17.5h2" /></>,

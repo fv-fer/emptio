@@ -1,4 +1,5 @@
 import { gw } from "@/lib/gateway";
+import { hrefFor } from "@/lib/search-params";
 import { SearchView } from "@/components/search-view";
 import {
   RESULTS_FOR_PREFIX, RESULTS_FOUND_SUFFIX, RESULTS_HEADING, RESULTS_QUOTE_END,
@@ -50,11 +51,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const active = categories.find((c) => c.id === selId);
   const hasMore = page.total > pageNum * PER_PAGE;
 
-  const href = (extra: Record<string, string>) => {
-    const all = { ...(sp as Record<string, string>), ...extra };
-    for (const k of Object.keys(all)) if (all[k] === undefined || all[k] === "") delete all[k];
-    return "/search?" + new URLSearchParams(all).toString();
-  };
+  const href = (extra: Record<string, string>) => hrefFor(sp as Record<string, string>, extra);
 
   const chip = (label: string, key: string) => ({
     label,

@@ -15,13 +15,13 @@ RUN corepack enable
 # Copy manifests first so dependency install layers stay cacheable. Every
 # workspace package.json must exist before install or pnpm cannot resolve the
 # workspace:* links referenced by apps/web.
-COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 COPY apps/mobile/package.json apps/mobile/
 COPY packages/api/package.json packages/api/
 COPY packages/tokens/package.json packages/tokens/
 COPY packages/i18n/package.json packages/i18n/
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # Copy sources and build only the web app.
 COPY . .
@@ -32,16 +32,20 @@ ARG NEXT_PUBLIC_GATEWAY_URL=http://localhost:8080
 ENV NEXT_PUBLIC_GATEWAY_URL=$NEXT_PUBLIC_GATEWAY_URL
 RUN pnpm --filter @emptio/web build
 
+# Deploy a self-contained copy of the web app: production dependencies only,
+# workspace packages resolved, no Expo app and no devDependencies shipped.
+RUN pnpm --filter @emptio/web deploy /out/web --prod
+
 # ---------- run: serve the production build on :3000 ----------
 FROM node:20-alpine AS runner
-WORKDIR /app/apps/web
+WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     # Server components fetch the gateway inside the compose network; compose
     # sets GATEWAY_URL=http://api-gateway:8080 (overridable).
     GATEWAY_URL=http://api-gateway:8080
-COPY --from=build /app /app
+COPY --from=build /out/web /app
 EXPOSE 3000
 # Invoke the installed binary directly — pnpm/corepack are build-time tools.
 CMD ["node_modules/.bin/next", "start"]
