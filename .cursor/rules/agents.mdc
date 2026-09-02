@@ -1,0 +1,9 @@
+---
+description: emptio repository agent instructions
+alwaysApply: true
+---
+
+Read and follow `AGENTS.md` at the repository root — it documents commands,
+conventions, and pitfalls for this codebase. MCP servers for this project are
+configured in `.cursor/mcp.json`; the GitHub server needs
+`GITHUB_PERSONAL_ACCESS_TOKEN` in your environment (see `.env.example`).

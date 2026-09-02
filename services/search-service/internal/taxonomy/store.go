@@ -25,6 +25,7 @@ type AttrDef struct {
 	Type       AttrType
 	Required   bool
 	Searchable bool
+	Unit       string
 }
 
 // Category is one node of the tree as carried by the taxonomy event.
@@ -33,6 +34,7 @@ type Category struct {
 	Name       string
 	ParentID   *string
 	Attributes []AttrDef
+	CardAttrs  []string
 }
 
 // Store is a concurrency-safe snapshot of the taxonomy. It is rebuilt
@@ -44,6 +46,9 @@ type Store struct {
 	root map[string]string
 	// categoryID → resolved (inherited) attribute schema, deepest wins
 	schema map[string][]AttrDef
+	// categoryID → attribute keys shown on listing cards (curated, else
+	// derived from the resolved schema: first two searchable non-booleans)
+	cardAttrs map[string][]string
 	// root id → searchable attribute keys in that subtree (deduped, sorted)
 	searchable map[string][]string
 	// root id → all attribute keys in the subtree (incl. non-searchable)
@@ -56,6 +61,7 @@ func NewStore() *Store {
 	return &Store{
 		root:       map[string]string{},
 		schema:     map[string][]AttrDef{},
+		cardAttrs:  map[string][]string{},
 		searchable: map[string][]string{},
 		allKeys:    map[string][]string{},
 	}
@@ -84,6 +90,7 @@ func (s *Store) Apply(cats []Category) {
 
 	newRoot := map[string]string{}
 	newSchema := map[string][]AttrDef{}
+	newCardAttrs := map[string][]string{}
 	newSearchable := map[string][]string{}
 	newAllKeys := map[string][]string{}
 
@@ -119,6 +126,13 @@ func (s *Store) Apply(cats []Category) {
 				defs = append(defs, merged[k])
 			}
 			newSchema[id] = defs
+
+			if curated := byID[id].CardAttrs; len(curated) > 0 {
+				newCardAttrs[id] = curated
+			} else if derived := deriveCardAttrs(defs); len(derived) > 0 {
+				newCardAttrs[id] = derived
+			}
+
 			for _, ch := range children[id] {
 				resolve(ch, merged)
 			}
@@ -149,6 +163,7 @@ func (s *Store) Apply(cats []Category) {
 	defer s.mu.Unlock()
 	s.root = newRoot
 	s.schema = newSchema
+	s.cardAttrs = newCardAttrs
 	s.searchable = newSearchable
 	s.allKeys = newAllKeys
 	s.roots = roots
@@ -176,6 +191,38 @@ func (s *Store) Schema(categoryID string) []AttrDef {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.schema[categoryID]
+}
+
+// CardAttrs returns the attribute keys shown on listing cards for a category
+// (curated, else derived from the resolved schema). Empty when the category
+// has no usable attributes.
+func (s *Store) CardAttrs(categoryID string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, len(s.cardAttrs[categoryID]))
+	copy(out, s.cardAttrs[categoryID])
+	return out
+}
+
+// deriveCardAttrs picks up to three keys from a resolved schema: searchable
+// non-booleans first (the interesting facts), booleans only as padding.
+func deriveCardAttrs(defs []AttrDef) []string {
+	var primary, fallback []string
+	for _, a := range defs {
+		if !a.Searchable {
+			continue
+		}
+		if a.Type == TypeBoolean {
+			fallback = append(fallback, a.Key)
+		} else if len(primary) < 3 {
+			primary = append(primary, a.Key)
+		}
+	}
+	primary = append(primary, fallback...)
+	if len(primary) > 3 {
+		primary = primary[:3]
+	}
+	return primary
 }
 
 // SearchableKeys returns the searchable attribute keys for a root index

@@ -6,7 +6,9 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -40,6 +42,9 @@ type Filters struct {
 	AttrMax map[string]float64
 	// AttrEq filters on string/boolean attributes (attrs.<key> = "v").
 	AttrEq map[string]string
+	// Sort is the Meilisearch sort expression list (e.g. ["views:desc"]).
+	// Empty means the engine's default ranking rules (relevance first).
+	Sort []string
 }
 
 type Client struct {
@@ -75,6 +80,32 @@ func (c *Client) Upsert(ctx context.Context, index string, docs []map[string]any
 func (c *Client) Delete(ctx context.Context, index string, ids []string) error {
 	if _, err := c.mc.Index(index).DeleteDocumentsWithContext(ctx, ids); err != nil {
 		return fmt.Errorf("delete %s: %w", index, err)
+	}
+	return nil
+}
+
+// IncrementViews bumps the views counter of one document by one. The document
+// is read first and the listing skipped when it is not in the index (e.g. it
+// was archived and deleted since the view was recorded) — an unconditional
+// write would recreate phantom documents with no listing fields. A listing
+// whose doc lacks the field starts at 1. The write uses the update (merge)
+// endpoint so the rest of the document survives. Failures are returned for
+// the caller to log; the view profile itself is unaffected.
+func (c *Client) IncrementViews(ctx context.Context, index, id string) error {
+	var doc map[string]any
+	if err := c.mc.Index(index).GetDocumentWithContext(ctx, id, nil, &doc); err != nil {
+		var me *meilisearch.Error
+		if errors.As(err, &me) && me.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		return fmt.Errorf("get %s/%s: %w", index, id, err)
+	}
+	views := 0
+	if v, ok := doc["views"].(float64); ok {
+		views = int(v)
+	}
+	if _, err := c.mc.Index(index).UpdateDocumentsWithContext(ctx, []map[string]any{{"id": id, "views": views + 1}}, "id"); err != nil {
+		return fmt.Errorf("increment views %s/%s: %w", index, id, err)
 	}
 	return nil
 }
@@ -120,6 +151,7 @@ func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query stri
 			IndexUID: idx,
 			Query:    query,
 			Filter:   BuildFilterFor(f, allowedAttr[idx]),
+			Sort:     f.Sort,
 		})
 	}
 	req := &meilisearch.MultiSearchRequest{
@@ -150,6 +182,7 @@ func (c *Client) searchOne(ctx context.Context, index, query string, f Filters, 
 		Filter: BuildFilterFor(f, allowedAttr),
 		Limit:  int64(perPage),
 		Offset: int64(offset),
+		Sort:   f.Sort,
 	}
 	resp, err := c.mc.Index(index).SearchWithContext(ctx, query, req)
 	if err != nil {

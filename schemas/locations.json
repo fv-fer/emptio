@@ -1,0 +1,1524 @@
+{
+  "locations": [
+    {
+      "id": "hr",
+      "type": "country",
+      "name": "Hrvatska",
+      "parent_id": null,
+      "lat": 45.36584,
+      "lon": 15.65752
+    },
+    {
+      "id": "hr-01",
+      "type": "county",
+      "name": "Zagrebačka županija",
+      "parent_id": "hr",
+      "lat": 45.70176,
+      "lon": 16.23471
+    },
+    {
+      "id": "hr-02",
+      "type": "county",
+      "name": "Krapinsko-zagorska županija",
+      "parent_id": "hr",
+      "lat": 46.09832,
+      "lon": 15.93774
+    },
+    {
+      "id": "hr-03",
+      "type": "county",
+      "name": "Sisačko-moslavačka županija",
+      "parent_id": "hr",
+      "lat": 45.39817,
+      "lon": 16.49551
+    },
+    {
+      "id": "hr-04",
+      "type": "county",
+      "name": "Karlovačka županija",
+      "parent_id": "hr",
+      "lat": 45.28266,
+      "lon": 15.4191
+    },
+    {
+      "id": "hr-05",
+      "type": "county",
+      "name": "Varaždinska županija",
+      "parent_id": "hr",
+      "lat": 46.25728,
+      "lon": 16.29009
+    },
+    {
+      "id": "hr-06",
+      "type": "county",
+      "name": "Koprivničko-križevačka županija",
+      "parent_id": "hr",
+      "lat": 46.12545,
+      "lon": 16.82213
+    },
+    {
+      "id": "hr-07",
+      "type": "county",
+      "name": "Bjelovarsko-bilogorska županija",
+      "parent_id": "hr",
+      "lat": 45.74621,
+      "lon": 16.92123
+    },
+    {
+      "id": "hr-08",
+      "type": "county",
+      "name": "Primorsko-goranska županija",
+      "parent_id": "hr",
+      "lat": 45.42259,
+      "lon": 14.6172
+    },
+    {
+      "id": "hr-09",
+      "type": "county",
+      "name": "Ličko-senjska županija",
+      "parent_id": "hr",
+      "lat": 44.66818,
+      "lon": 15.33247
+    },
+    {
+      "id": "hr-10",
+      "type": "county",
+      "name": "Virovitičko-podravska županija",
+      "parent_id": "hr",
+      "lat": 45.77328,
+      "lon": 17.57892
+    },
+    {
+      "id": "hr-11",
+      "type": "county",
+      "name": "Požeško-slavonska županija",
+      "parent_id": "hr",
+      "lat": 45.43812,
+      "lon": 17.51337
+    },
+    {
+      "id": "hr-12",
+      "type": "county",
+      "name": "Brodsko-posavska županija",
+      "parent_id": "hr",
+      "lat": 45.16139,
+      "lon": 17.8255
+    },
+    {
+      "id": "hr-13",
+      "type": "county",
+      "name": "Zadarska županija",
+      "parent_id": "hr",
+      "lat": 44.12941,
+      "lon": 15.54323
+    },
+    {
+      "id": "hr-14",
+      "type": "county",
+      "name": "Osječko-baranjska županija",
+      "parent_id": "hr",
+      "lat": 45.54111,
+      "lon": 18.43846
+    },
+    {
+      "id": "hr-15",
+      "type": "county",
+      "name": "Šibensko-kninska županija",
+      "parent_id": "hr",
+      "lat": 43.93078,
+      "lon": 16.09571
+    },
+    {
+      "id": "hr-16",
+      "type": "county",
+      "name": "Vukovarsko-srijemska županija",
+      "parent_id": "hr",
+      "lat": 45.21402,
+      "lon": 18.92156
+    },
+    {
+      "id": "hr-17",
+      "type": "county",
+      "name": "Splitsko-dalmatinska županija",
+      "parent_id": "hr",
+      "lat": 43.50034,
+      "lon": 16.81562
+    },
+    {
+      "id": "hr-18",
+      "type": "county",
+      "name": "Istarska županija",
+      "parent_id": "hr",
+      "lat": 45.18548,
+      "lon": 13.90903
+    },
+    {
+      "id": "hr-19",
+      "type": "county",
+      "name": "Dubrovačko-neretvanska županija",
+      "parent_id": "hr",
+      "lat": 42.81432,
+      "lon": 17.37466
+    },
+    {
+      "id": "hr-20",
+      "type": "county",
+      "name": "Međimurska županija",
+      "parent_id": "hr",
+      "lat": 46.40619,
+      "lon": 16.54723
+    },
+    {
+      "id": "hr-21",
+      "type": "county",
+      "name": "Grad Zagreb",
+      "parent_id": "hr",
+      "lat": 45.84264,
+      "lon": 15.96223
+    },
+    {
+      "id": "hr-01-dugo-selo",
+      "type": "city",
+      "name": "Dugo Selo",
+      "parent_id": "hr-01",
+      "lat": 45.80465,
+      "lon": 16.24371
+    },
+    {
+      "id": "hr-01-ivanic-grad",
+      "type": "city",
+      "name": "Ivanić-Grad",
+      "parent_id": "hr-01",
+      "lat": 45.70568,
+      "lon": 16.39201
+    },
+    {
+      "id": "hr-01-jastrebarsko",
+      "type": "city",
+      "name": "Jastrebarsko",
+      "parent_id": "hr-01",
+      "lat": 45.67166,
+      "lon": 15.65039
+    },
+    {
+      "id": "hr-01-samobor",
+      "type": "city",
+      "name": "Samobor",
+      "parent_id": "hr-01",
+      "lat": 45.80328,
+      "lon": 15.71792
+    },
+    {
+      "id": "hr-01-sveta-nedelja",
+      "type": "city",
+      "name": "Sveta Nedelja",
+      "parent_id": "hr-01",
+      "lat": 45.79681,
+      "lon": 15.77691
+    },
+    {
+      "id": "hr-01-sveti-ivan-zelina",
+      "type": "city",
+      "name": "Sveti Ivan Zelina",
+      "parent_id": "hr-01",
+      "lat": 45.95979,
+      "lon": 16.24309
+    },
+    {
+      "id": "hr-01-velika-gorica",
+      "type": "city",
+      "name": "Velika Gorica",
+      "parent_id": "hr-01",
+      "lat": 45.69864,
+      "lon": 16.06964
+    },
+    {
+      "id": "hr-01-vrbovec",
+      "type": "city",
+      "name": "Vrbovec",
+      "parent_id": "hr-01",
+      "lat": 45.87903,
+      "lon": 16.42823
+    },
+    {
+      "id": "hr-01-zapresic",
+      "type": "city",
+      "name": "Zaprešić",
+      "parent_id": "hr-01",
+      "lat": 45.86012,
+      "lon": 15.80701
+    },
+    {
+      "id": "hr-02-donja-stubica",
+      "type": "city",
+      "name": "Donja Stubica",
+      "parent_id": "hr-02",
+      "lat": 45.98017,
+      "lon": 15.97224
+    },
+    {
+      "id": "hr-02-klanjec",
+      "type": "city",
+      "name": "Klanjec",
+      "parent_id": "hr-02",
+      "lat": 46.05023,
+      "lon": 15.74283
+    },
+    {
+      "id": "hr-02-krapina",
+      "type": "city",
+      "name": "Krapina",
+      "parent_id": "hr-02",
+      "lat": 46.02139,
+      "lon": 15.96349
+    },
+    {
+      "id": "hr-02-oroslavje",
+      "type": "city",
+      "name": "Oroslavje",
+      "parent_id": "hr-02",
+      "lat": 45.99657,
+      "lon": 15.91914
+    },
+    {
+      "id": "hr-02-pregrada",
+      "type": "city",
+      "name": "Pregrada",
+      "parent_id": "hr-02",
+      "lat": 46.16273,
+      "lon": 15.75239
+    },
+    {
+      "id": "hr-02-zabok",
+      "type": "city",
+      "name": "Zabok",
+      "parent_id": "hr-02",
+      "lat": 46.03268,
+      "lon": 15.91248
+    },
+    {
+      "id": "hr-02-zlatar",
+      "type": "city",
+      "name": "Zlatar",
+      "parent_id": "hr-02",
+      "lat": 46.08369,
+      "lon": 16.08149
+    },
+    {
+      "id": "hr-03-glina",
+      "type": "city",
+      "name": "Glina",
+      "parent_id": "hr-03",
+      "lat": 45.3442,
+      "lon": 16.09268
+    },
+    {
+      "id": "hr-03-hrvatska-kostajnica",
+      "type": "city",
+      "name": "Hrvatska Kostajnica",
+      "parent_id": "hr-03",
+      "lat": 45.22288,
+      "lon": 16.54914
+    },
+    {
+      "id": "hr-03-kutina",
+      "type": "city",
+      "name": "Kutina",
+      "parent_id": "hr-03",
+      "lat": 45.51869,
+      "lon": 16.79114
+    },
+    {
+      "id": "hr-03-novska",
+      "type": "city",
+      "name": "Novska",
+      "parent_id": "hr-03",
+      "lat": 45.33556,
+      "lon": 16.95114
+    },
+    {
+      "id": "hr-03-petrinja",
+      "type": "city",
+      "name": "Petrinja",
+      "parent_id": "hr-03",
+      "lat": 45.42511,
+      "lon": 16.30478
+    },
+    {
+      "id": "hr-03-popovaca",
+      "type": "city",
+      "name": "Popovača",
+      "parent_id": "hr-03",
+      "lat": 45.56425,
+      "lon": 16.63145
+    },
+    {
+      "id": "hr-03-sisak",
+      "type": "city",
+      "name": "Sisak",
+      "parent_id": "hr-03",
+      "lat": 45.47406,
+      "lon": 16.39082
+    },
+    {
+      "id": "hr-04-duga-resa",
+      "type": "city",
+      "name": "Duga Resa",
+      "parent_id": "hr-04",
+      "lat": 45.44785,
+      "lon": 15.49769
+    },
+    {
+      "id": "hr-04-karlovac",
+      "type": "city",
+      "name": "Karlovac",
+      "parent_id": "hr-04",
+      "lat": 45.48925,
+      "lon": 15.54863
+    },
+    {
+      "id": "hr-04-ogulin",
+      "type": "city",
+      "name": "Ogulin",
+      "parent_id": "hr-04",
+      "lat": 45.26586,
+      "lon": 15.22552
+    },
+    {
+      "id": "hr-04-ozalj",
+      "type": "city",
+      "name": "Ozalj",
+      "parent_id": "hr-04",
+      "lat": 45.61445,
+      "lon": 15.47848
+    },
+    {
+      "id": "hr-04-slunj",
+      "type": "city",
+      "name": "Slunj",
+      "parent_id": "hr-04",
+      "lat": 45.11449,
+      "lon": 15.58497
+    },
+    {
+      "id": "hr-05-ivanec",
+      "type": "city",
+      "name": "Ivanec",
+      "parent_id": "hr-05",
+      "lat": 46.21757,
+      "lon": 16.12045
+    },
+    {
+      "id": "hr-05-lepoglava",
+      "type": "city",
+      "name": "Lepoglava",
+      "parent_id": "hr-05",
+      "lat": 46.20737,
+      "lon": 16.05145
+    },
+    {
+      "id": "hr-05-ludbreg",
+      "type": "city",
+      "name": "Ludbreg",
+      "parent_id": "hr-05",
+      "lat": 46.24952,
+      "lon": 16.61809
+    },
+    {
+      "id": "hr-05-novi-marof",
+      "type": "city",
+      "name": "Novi Marof",
+      "parent_id": "hr-05",
+      "lat": 46.16438,
+      "lon": 16.33486
+    },
+    {
+      "id": "hr-05-varazdin",
+      "type": "city",
+      "name": "Varaždin",
+      "parent_id": "hr-05",
+      "lat": 46.31257,
+      "lon": 16.34261
+    },
+    {
+      "id": "hr-05-varazdin-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.307,
+      "lon": 16.338
+    },
+    {
+      "id": "hr-05-varazdin-banfica",
+      "type": "neighbourhood",
+      "name": "Banfica",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.305,
+      "lon": 16.325
+    },
+    {
+      "id": "hr-05-varazdin-hrascica",
+      "type": "neighbourhood",
+      "name": "Hrašćica",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.297,
+      "lon": 16.348
+    },
+    {
+      "id": "hr-05-varazdin-zbelava",
+      "type": "neighbourhood",
+      "name": "Zbelava",
+      "parent_id": "hr-05-varazdin",
+      "lat": 46.29,
+      "lon": 16.32
+    },
+    {
+      "id": "hr-05-varazdinske-toplice",
+      "type": "city",
+      "name": "Varaždinske Toplice",
+      "parent_id": "hr-05",
+      "lat": 46.20926,
+      "lon": 16.42116
+    },
+    {
+      "id": "hr-06-urevac",
+      "type": "city",
+      "name": "Đurđevac",
+      "parent_id": "hr-06",
+      "lat": 46.04105,
+      "lon": 17.06786
+    },
+    {
+      "id": "hr-06-koprivnica",
+      "type": "city",
+      "name": "Koprivnica",
+      "parent_id": "hr-06",
+      "lat": 46.16725,
+      "lon": 16.81022
+    },
+    {
+      "id": "hr-06-krizevci",
+      "type": "city",
+      "name": "Križevci",
+      "parent_id": "hr-06",
+      "lat": 46.03063,
+      "lon": 16.5448
+    },
+    {
+      "id": "hr-07-bjelovar",
+      "type": "city",
+      "name": "Bjelovar",
+      "parent_id": "hr-07",
+      "lat": 45.90645,
+      "lon": 16.82612
+    },
+    {
+      "id": "hr-07-cazma",
+      "type": "city",
+      "name": "Čazma",
+      "parent_id": "hr-07",
+      "lat": 45.74837,
+      "lon": 16.6132
+    },
+    {
+      "id": "hr-07-daruvar",
+      "type": "city",
+      "name": "Daruvar",
+      "parent_id": "hr-07",
+      "lat": 45.59283,
+      "lon": 17.22376
+    },
+    {
+      "id": "hr-07-garesnica",
+      "type": "city",
+      "name": "Garešnica",
+      "parent_id": "hr-07",
+      "lat": 45.63617,
+      "lon": 16.86174
+    },
+    {
+      "id": "hr-07-grubisno-polje",
+      "type": "city",
+      "name": "Grubišno Polje",
+      "parent_id": "hr-07",
+      "lat": 45.70219,
+      "lon": 17.17224
+    },
+    {
+      "id": "hr-08-bakar",
+      "type": "city",
+      "name": "Bakar",
+      "parent_id": "hr-08",
+      "lat": 45.3066,
+      "lon": 14.53463
+    },
+    {
+      "id": "hr-08-cres",
+      "type": "city",
+      "name": "Cres",
+      "parent_id": "hr-08",
+      "lat": 44.88908,
+      "lon": 14.38326
+    },
+    {
+      "id": "hr-08-crikvenica",
+      "type": "city",
+      "name": "Crikvenica",
+      "parent_id": "hr-08",
+      "lat": 45.1737,
+      "lon": 14.69279
+    },
+    {
+      "id": "hr-08-cabar",
+      "type": "city",
+      "name": "Čabar",
+      "parent_id": "hr-08",
+      "lat": 45.59625,
+      "lon": 14.64645
+    },
+    {
+      "id": "hr-08-delnice",
+      "type": "city",
+      "name": "Delnice",
+      "parent_id": "hr-08",
+      "lat": 45.39811,
+      "lon": 14.80093
+    },
+    {
+      "id": "hr-08-kastav",
+      "type": "city",
+      "name": "Kastav",
+      "parent_id": "hr-08",
+      "lat": 45.37699,
+      "lon": 14.34757
+    },
+    {
+      "id": "hr-08-kraljevica",
+      "type": "city",
+      "name": "Kraljevica",
+      "parent_id": "hr-08",
+      "lat": 45.27413,
+      "lon": 14.56887
+    },
+    {
+      "id": "hr-08-krk",
+      "type": "city",
+      "name": "Krk",
+      "parent_id": "hr-08",
+      "lat": 45.0902,
+      "lon": 14.54967
+    },
+    {
+      "id": "hr-08-mali-losinj",
+      "type": "city",
+      "name": "Mali Lošinj",
+      "parent_id": "hr-08",
+      "lat": 44.53161,
+      "lon": 14.46941
+    },
+    {
+      "id": "hr-08-novi-vinodolski",
+      "type": "city",
+      "name": "Novi Vinodolski",
+      "parent_id": "hr-08",
+      "lat": 45.12826,
+      "lon": 14.78883
+    },
+    {
+      "id": "hr-08-opatija",
+      "type": "city",
+      "name": "Opatija",
+      "parent_id": "hr-08",
+      "lat": 45.33942,
+      "lon": 14.30524
+    },
+    {
+      "id": "hr-08-rab",
+      "type": "city",
+      "name": "Rab",
+      "parent_id": "hr-08",
+      "lat": 44.77569,
+      "lon": 14.73471
+    },
+    {
+      "id": "hr-08-rijeka",
+      "type": "city",
+      "name": "Rijeka",
+      "parent_id": "hr-08",
+      "lat": 45.3268,
+      "lon": 14.44221
+    },
+    {
+      "id": "hr-08-rijeka-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.327,
+      "lon": 14.442
+    },
+    {
+      "id": "hr-08-rijeka-pecine",
+      "type": "neighbourhood",
+      "name": "Pećine",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.335,
+      "lon": 14.438
+    },
+    {
+      "id": "hr-08-rijeka-kantrida",
+      "type": "neighbourhood",
+      "name": "Kantrida",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.343,
+      "lon": 14.419
+    },
+    {
+      "id": "hr-08-rijeka-vezica",
+      "type": "neighbourhood",
+      "name": "Vežica",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.338,
+      "lon": 14.432
+    },
+    {
+      "id": "hr-08-rijeka-krimeja",
+      "type": "neighbourhood",
+      "name": "Krimeja",
+      "parent_id": "hr-08-rijeka",
+      "lat": 45.348,
+      "lon": 14.446
+    },
+    {
+      "id": "hr-08-vrbovsko",
+      "type": "city",
+      "name": "Vrbovsko",
+      "parent_id": "hr-08",
+      "lat": 45.374,
+      "lon": 15.07811
+    },
+    {
+      "id": "hr-09-gospic",
+      "type": "city",
+      "name": "Gospić",
+      "parent_id": "hr-09",
+      "lat": 44.5464,
+      "lon": 15.37542
+    },
+    {
+      "id": "hr-09-novalja",
+      "type": "city",
+      "name": "Novalja",
+      "parent_id": "hr-09",
+      "lat": 44.57675,
+      "lon": 14.93403
+    },
+    {
+      "id": "hr-09-otocac",
+      "type": "city",
+      "name": "Otočac",
+      "parent_id": "hr-09",
+      "lat": 44.8688,
+      "lon": 15.23587
+    },
+    {
+      "id": "hr-09-senj",
+      "type": "city",
+      "name": "Senj",
+      "parent_id": "hr-09",
+      "lat": 44.99015,
+      "lon": 14.90212
+    },
+    {
+      "id": "hr-10-orahovica",
+      "type": "city",
+      "name": "Orahovica",
+      "parent_id": "hr-10",
+      "lat": 45.52178,
+      "lon": 17.85755
+    },
+    {
+      "id": "hr-10-slatina",
+      "type": "city",
+      "name": "Slatina",
+      "parent_id": "hr-10",
+      "lat": 45.68295,
+      "lon": 17.70429
+    },
+    {
+      "id": "hr-10-virovitica",
+      "type": "city",
+      "name": "Virovitica",
+      "parent_id": "hr-10",
+      "lat": 45.84105,
+      "lon": 17.40582
+    },
+    {
+      "id": "hr-11-kutjevo",
+      "type": "city",
+      "name": "Kutjevo",
+      "parent_id": "hr-11",
+      "lat": 45.43631,
+      "lon": 17.89753
+    },
+    {
+      "id": "hr-11-lipik",
+      "type": "city",
+      "name": "Lipik",
+      "parent_id": "hr-11",
+      "lat": 45.41207,
+      "lon": 17.15023
+    },
+    {
+      "id": "hr-11-pakrac",
+      "type": "city",
+      "name": "Pakrac",
+      "parent_id": "hr-11",
+      "lat": 45.43419,
+      "lon": 17.19995
+    },
+    {
+      "id": "hr-11-pleternica",
+      "type": "city",
+      "name": "Pleternica",
+      "parent_id": "hr-11",
+      "lat": 45.2863,
+      "lon": 17.80151
+    },
+    {
+      "id": "hr-11-pozega",
+      "type": "city",
+      "name": "Požega",
+      "parent_id": "hr-11",
+      "lat": 45.33663,
+      "lon": 17.67231
+    },
+    {
+      "id": "hr-12-nova-gradiska",
+      "type": "city",
+      "name": "Nova Gradiška",
+      "parent_id": "hr-12",
+      "lat": 45.25391,
+      "lon": 17.38825
+    },
+    {
+      "id": "hr-12-slavonski-brod",
+      "type": "city",
+      "name": "Slavonski Brod",
+      "parent_id": "hr-12",
+      "lat": 45.15843,
+      "lon": 18.01256
+    },
+    {
+      "id": "hr-13-benkovac",
+      "type": "city",
+      "name": "Benkovac",
+      "parent_id": "hr-13",
+      "lat": 44.02872,
+      "lon": 15.61104
+    },
+    {
+      "id": "hr-13-biograd-na-moru",
+      "type": "city",
+      "name": "Biograd na Moru",
+      "parent_id": "hr-13",
+      "lat": 43.95671,
+      "lon": 15.47687
+    },
+    {
+      "id": "hr-13-nin",
+      "type": "city",
+      "name": "Nin",
+      "parent_id": "hr-13",
+      "lat": 44.24307,
+      "lon": 15.18403
+    },
+    {
+      "id": "hr-13-obrovac",
+      "type": "city",
+      "name": "Obrovac",
+      "parent_id": "hr-13",
+      "lat": 44.19805,
+      "lon": 15.68268
+    },
+    {
+      "id": "hr-13-pag",
+      "type": "city",
+      "name": "Pag",
+      "parent_id": "hr-13",
+      "lat": 44.49661,
+      "lon": 14.94619
+    },
+    {
+      "id": "hr-13-zadar",
+      "type": "city",
+      "name": "Zadar",
+      "parent_id": "hr-13",
+      "lat": 44.11686,
+      "lon": 15.23533
+    },
+    {
+      "id": "hr-13-zadar-grad",
+      "type": "neighbourhood",
+      "name": "Grad",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.114,
+      "lon": 15.227
+    },
+    {
+      "id": "hr-13-zadar-arbanasi",
+      "type": "neighbourhood",
+      "name": "Arbanasi",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.121,
+      "lon": 15.237
+    },
+    {
+      "id": "hr-13-zadar-vostarnica",
+      "type": "neighbourhood",
+      "name": "Voštarnica",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.114,
+      "lon": 15.245
+    },
+    {
+      "id": "hr-13-zadar-stanovi",
+      "type": "neighbourhood",
+      "name": "Stanovi",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.105,
+      "lon": 15.24
+    },
+    {
+      "id": "hr-13-zadar-poluotok",
+      "type": "neighbourhood",
+      "name": "Poluotok",
+      "parent_id": "hr-13-zadar",
+      "lat": 44.116,
+      "lon": 15.225
+    },
+    {
+      "id": "hr-14-beli-manastir",
+      "type": "city",
+      "name": "Beli Manastir",
+      "parent_id": "hr-14",
+      "lat": 45.7697,
+      "lon": 18.60583
+    },
+    {
+      "id": "hr-14-belisce",
+      "type": "city",
+      "name": "Belišće",
+      "parent_id": "hr-14",
+      "lat": 45.68063,
+      "lon": 18.41639
+    },
+    {
+      "id": "hr-14-donji-miholjac",
+      "type": "city",
+      "name": "Donji Miholjac",
+      "parent_id": "hr-14",
+      "lat": 45.7608,
+      "lon": 18.1652
+    },
+    {
+      "id": "hr-14-akovo",
+      "type": "city",
+      "name": "Đakovo",
+      "parent_id": "hr-14",
+      "lat": 45.30807,
+      "lon": 18.41164
+    },
+    {
+      "id": "hr-14-nasice",
+      "type": "city",
+      "name": "Našice",
+      "parent_id": "hr-14",
+      "lat": 45.49284,
+      "lon": 18.09891
+    },
+    {
+      "id": "hr-14-osijek",
+      "type": "city",
+      "name": "Osijek",
+      "parent_id": "hr-14",
+      "lat": 45.55488,
+      "lon": 18.69537
+    },
+    {
+      "id": "hr-14-osijek-gornji-grad",
+      "type": "neighbourhood",
+      "name": "Gornji grad",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.561,
+      "lon": 18.68
+    },
+    {
+      "id": "hr-14-osijek-donji-grad",
+      "type": "neighbourhood",
+      "name": "Donji grad",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.55,
+      "lon": 18.695
+    },
+    {
+      "id": "hr-14-osijek-retfala",
+      "type": "neighbourhood",
+      "name": "Retfala",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.553,
+      "lon": 18.66
+    },
+    {
+      "id": "hr-14-osijek-jug-ii",
+      "type": "neighbourhood",
+      "name": "Jug II",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.535,
+      "lon": 18.685
+    },
+    {
+      "id": "hr-14-osijek-tvrda",
+      "type": "neighbourhood",
+      "name": "Tvrđa",
+      "parent_id": "hr-14-osijek",
+      "lat": 45.56,
+      "lon": 18.695
+    },
+    {
+      "id": "hr-14-valpovo",
+      "type": "city",
+      "name": "Valpovo",
+      "parent_id": "hr-14",
+      "lat": 45.65913,
+      "lon": 18.41788
+    },
+    {
+      "id": "hr-15-drnis",
+      "type": "city",
+      "name": "Drniš",
+      "parent_id": "hr-15",
+      "lat": 43.86027,
+      "lon": 16.15579
+    },
+    {
+      "id": "hr-15-knin",
+      "type": "city",
+      "name": "Knin",
+      "parent_id": "hr-15",
+      "lat": 44.04327,
+      "lon": 16.20287
+    },
+    {
+      "id": "hr-15-skradin",
+      "type": "city",
+      "name": "Skradin",
+      "parent_id": "hr-15",
+      "lat": 43.81785,
+      "lon": 15.92332
+    },
+    {
+      "id": "hr-15-sibenik",
+      "type": "city",
+      "name": "Šibenik",
+      "parent_id": "hr-15",
+      "lat": 43.74117,
+      "lon": 15.89851
+    },
+    {
+      "id": "hr-15-vodice",
+      "type": "city",
+      "name": "Vodice",
+      "parent_id": "hr-15",
+      "lat": 43.7909,
+      "lon": 15.77369
+    },
+    {
+      "id": "hr-16-ilok",
+      "type": "city",
+      "name": "Ilok",
+      "parent_id": "hr-16",
+      "lat": 45.22158,
+      "lon": 19.3754
+    },
+    {
+      "id": "hr-16-otok",
+      "type": "city",
+      "name": "Otok",
+      "parent_id": "hr-16",
+      "lat": 45.14657,
+      "lon": 18.88398
+    },
+    {
+      "id": "hr-16-vinkovci",
+      "type": "city",
+      "name": "Vinkovci",
+      "parent_id": "hr-16",
+      "lat": 45.26485,
+      "lon": 18.78095
+    },
+    {
+      "id": "hr-16-vukovar",
+      "type": "city",
+      "name": "Vukovar",
+      "parent_id": "hr-16",
+      "lat": 45.34114,
+      "lon": 19.01789
+    },
+    {
+      "id": "hr-16-zupanja",
+      "type": "city",
+      "name": "Županja",
+      "parent_id": "hr-16",
+      "lat": 45.08291,
+      "lon": 18.72333
+    },
+    {
+      "id": "hr-17-hvar",
+      "type": "city",
+      "name": "Hvar",
+      "parent_id": "hr-17",
+      "lat": 43.17394,
+      "lon": 16.55652
+    },
+    {
+      "id": "hr-17-imotski",
+      "type": "city",
+      "name": "Imotski",
+      "parent_id": "hr-17",
+      "lat": 43.44711,
+      "lon": 17.21797
+    },
+    {
+      "id": "hr-17-kastela",
+      "type": "city",
+      "name": "Kaštela",
+      "parent_id": "hr-17",
+      "lat": 43.55614,
+      "lon": 16.3646
+    },
+    {
+      "id": "hr-17-komiza",
+      "type": "city",
+      "name": "Komiža",
+      "parent_id": "hr-17",
+      "lat": 43.04134,
+      "lon": 16.11416
+    },
+    {
+      "id": "hr-17-makarska",
+      "type": "city",
+      "name": "Makarska",
+      "parent_id": "hr-17",
+      "lat": 43.29398,
+      "lon": 17.02024
+    },
+    {
+      "id": "hr-17-omis",
+      "type": "city",
+      "name": "Omiš",
+      "parent_id": "hr-17",
+      "lat": 43.4435,
+      "lon": 16.69228
+    },
+    {
+      "id": "hr-17-sinj",
+      "type": "city",
+      "name": "Sinj",
+      "parent_id": "hr-17",
+      "lat": 43.70546,
+      "lon": 16.63375
+    },
+    {
+      "id": "hr-17-solin",
+      "type": "city",
+      "name": "Solin",
+      "parent_id": "hr-17",
+      "lat": 43.54923,
+      "lon": 16.47854
+    },
+    {
+      "id": "hr-17-split",
+      "type": "city",
+      "name": "Split",
+      "parent_id": "hr-17",
+      "lat": 43.51164,
+      "lon": 16.43997
+    },
+    {
+      "id": "hr-17-split-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-17-split",
+      "lat": 43.508,
+      "lon": 16.439
+    },
+    {
+      "id": "hr-17-split-bacvice",
+      "type": "neighbourhood",
+      "name": "Bačvice",
+      "parent_id": "hr-17-split",
+      "lat": 43.505,
+      "lon": 16.447
+    },
+    {
+      "id": "hr-17-split-gripe",
+      "type": "neighbourhood",
+      "name": "Gripe",
+      "parent_id": "hr-17-split",
+      "lat": 43.512,
+      "lon": 16.452
+    },
+    {
+      "id": "hr-17-split-mejasi",
+      "type": "neighbourhood",
+      "name": "Mejaši",
+      "parent_id": "hr-17-split",
+      "lat": 43.523,
+      "lon": 16.47
+    },
+    {
+      "id": "hr-17-split-znjan",
+      "type": "neighbourhood",
+      "name": "Žnjan",
+      "parent_id": "hr-17-split",
+      "lat": 43.512,
+      "lon": 16.478
+    },
+    {
+      "id": "hr-17-split-varos",
+      "type": "neighbourhood",
+      "name": "Varoš",
+      "parent_id": "hr-17-split",
+      "lat": 43.513,
+      "lon": 16.43
+    },
+    {
+      "id": "hr-17-stari-grad",
+      "type": "city",
+      "name": "Stari Grad",
+      "parent_id": "hr-17",
+      "lat": 43.19067,
+      "lon": 16.60718
+    },
+    {
+      "id": "hr-17-supetar",
+      "type": "city",
+      "name": "Supetar",
+      "parent_id": "hr-17",
+      "lat": 43.37076,
+      "lon": 16.55341
+    },
+    {
+      "id": "hr-17-trilj",
+      "type": "city",
+      "name": "Trilj",
+      "parent_id": "hr-17",
+      "lat": 43.61892,
+      "lon": 16.72106
+    },
+    {
+      "id": "hr-17-trogir",
+      "type": "city",
+      "name": "Trogir",
+      "parent_id": "hr-17",
+      "lat": 43.533,
+      "lon": 16.25782
+    },
+    {
+      "id": "hr-17-vis",
+      "type": "city",
+      "name": "Vis",
+      "parent_id": "hr-17",
+      "lat": 43.04342,
+      "lon": 16.16551
+    },
+    {
+      "id": "hr-17-vrgorac",
+      "type": "city",
+      "name": "Vrgorac",
+      "parent_id": "hr-17",
+      "lat": 43.19975,
+      "lon": 17.38258
+    },
+    {
+      "id": "hr-17-vrlika",
+      "type": "city",
+      "name": "Vrlika",
+      "parent_id": "hr-17",
+      "lat": 43.91172,
+      "lon": 16.40969
+    },
+    {
+      "id": "hr-18-buje",
+      "type": "city",
+      "name": "Buje",
+      "parent_id": "hr-18",
+      "lat": 45.40276,
+      "lon": 13.65233
+    },
+    {
+      "id": "hr-18-buzet",
+      "type": "city",
+      "name": "Buzet",
+      "parent_id": "hr-18",
+      "lat": 45.41436,
+      "lon": 13.95684
+    },
+    {
+      "id": "hr-18-labin",
+      "type": "city",
+      "name": "Labin",
+      "parent_id": "hr-18",
+      "lat": 45.09434,
+      "lon": 14.12421
+    },
+    {
+      "id": "hr-18-novigrad",
+      "type": "city",
+      "name": "Novigrad",
+      "parent_id": "hr-18",
+      "lat": 45.32505,
+      "lon": 13.56454
+    },
+    {
+      "id": "hr-18-pazin",
+      "type": "city",
+      "name": "Pazin",
+      "parent_id": "hr-18",
+      "lat": 45.24845,
+      "lon": 13.93457
+    },
+    {
+      "id": "hr-18-porec",
+      "type": "city",
+      "name": "Poreč",
+      "parent_id": "hr-18",
+      "lat": 45.23149,
+      "lon": 13.61212
+    },
+    {
+      "id": "hr-18-pula",
+      "type": "city",
+      "name": "Pula",
+      "parent_id": "hr-18",
+      "lat": 44.87023,
+      "lon": 13.84553
+    },
+    {
+      "id": "hr-18-pula-grad",
+      "type": "neighbourhood",
+      "name": "Grad",
+      "parent_id": "hr-18-pula",
+      "lat": 44.869,
+      "lon": 13.848
+    },
+    {
+      "id": "hr-18-pula-stoja",
+      "type": "neighbourhood",
+      "name": "Stoja",
+      "parent_id": "hr-18-pula",
+      "lat": 44.863,
+      "lon": 13.832
+    },
+    {
+      "id": "hr-18-pula-veruda",
+      "type": "neighbourhood",
+      "name": "Veruda",
+      "parent_id": "hr-18-pula",
+      "lat": 44.862,
+      "lon": 13.86
+    },
+    {
+      "id": "hr-18-pula-stinjan",
+      "type": "neighbourhood",
+      "name": "Štinjan",
+      "parent_id": "hr-18-pula",
+      "lat": 44.852,
+      "lon": 13.825
+    },
+    {
+      "id": "hr-18-pula-monte-serpo",
+      "type": "neighbourhood",
+      "name": "Monte Serpo",
+      "parent_id": "hr-18-pula",
+      "lat": 44.875,
+      "lon": 13.855
+    },
+    {
+      "id": "hr-18-rovinj",
+      "type": "city",
+      "name": "Rovinj",
+      "parent_id": "hr-18",
+      "lat": 45.07665,
+      "lon": 13.6854
+    },
+    {
+      "id": "hr-18-umag",
+      "type": "city",
+      "name": "Umag",
+      "parent_id": "hr-18",
+      "lat": 45.43236,
+      "lon": 13.52241
+    },
+    {
+      "id": "hr-18-vodnjan",
+      "type": "city",
+      "name": "Vodnjan",
+      "parent_id": "hr-18",
+      "lat": 44.96034,
+      "lon": 13.84978
+    },
+    {
+      "id": "hr-19-dubrovnik",
+      "type": "city",
+      "name": "Dubrovnik",
+      "parent_id": "hr-19",
+      "lat": 42.64874,
+      "lon": 18.09468
+    },
+    {
+      "id": "hr-19-korcula",
+      "type": "city",
+      "name": "Korčula",
+      "parent_id": "hr-19",
+      "lat": 42.94378,
+      "lon": 16.91348
+    },
+    {
+      "id": "hr-19-metkovic",
+      "type": "city",
+      "name": "Metković",
+      "parent_id": "hr-19",
+      "lat": 43.04636,
+      "lon": 17.63412
+    },
+    {
+      "id": "hr-19-opuzen",
+      "type": "city",
+      "name": "Opuzen",
+      "parent_id": "hr-19",
+      "lat": 43.01705,
+      "lon": 17.56357
+    },
+    {
+      "id": "hr-19-ploce",
+      "type": "city",
+      "name": "Ploče",
+      "parent_id": "hr-19",
+      "lat": 42.72723,
+      "lon": 16.88854
+    },
+    {
+      "id": "hr-20-cakovec",
+      "type": "city",
+      "name": "Čakovec",
+      "parent_id": "hr-20",
+      "lat": 46.3717,
+      "lon": 16.44841
+    },
+    {
+      "id": "hr-20-mursko-sredisce",
+      "type": "city",
+      "name": "Mursko Središće",
+      "parent_id": "hr-20",
+      "lat": 46.5086,
+      "lon": 16.43413
+    },
+    {
+      "id": "hr-20-prelog",
+      "type": "city",
+      "name": "Prelog",
+      "parent_id": "hr-20",
+      "lat": 46.34029,
+      "lon": 16.61671
+    },
+    {
+      "id": "hr-21-zagreb",
+      "type": "city",
+      "name": "Zagreb",
+      "parent_id": "hr-21",
+      "lat": 45.84264,
+      "lon": 15.96223
+    },
+    {
+      "id": "hr-21-zagreb-centar",
+      "type": "neighbourhood",
+      "name": "Centar",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.811,
+      "lon": 15.976
+    },
+    {
+      "id": "hr-21-zagreb-crnomerec",
+      "type": "neighbourhood",
+      "name": "Črnomerec",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.829,
+      "lon": 15.942
+    },
+    {
+      "id": "hr-21-zagreb-maksimir",
+      "type": "neighbourhood",
+      "name": "Maksimir",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.829,
+      "lon": 16.02
+    },
+    {
+      "id": "hr-21-zagreb-tresnjevka---jug",
+      "type": "neighbourhood",
+      "name": "Trešnjevka – jug",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.79,
+      "lon": 15.965
+    },
+    {
+      "id": "hr-21-zagreb-tresnjevka---sjever",
+      "type": "neighbourhood",
+      "name": "Trešnjevka – sjever",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.801,
+      "lon": 15.955
+    },
+    {
+      "id": "hr-21-zagreb-novi-zagreb---istok",
+      "type": "neighbourhood",
+      "name": "Novi Zagreb – istok",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.775,
+      "lon": 16.01
+    },
+    {
+      "id": "hr-21-zagreb-novi-zagreb---zapad",
+      "type": "neighbourhood",
+      "name": "Novi Zagreb – zapad",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.77,
+      "lon": 15.965
+    },
+    {
+      "id": "hr-21-zagreb-gornja-dubrava",
+      "type": "neighbourhood",
+      "name": "Gornja Dubrava",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.837,
+      "lon": 16.06
+    },
+    {
+      "id": "hr-21-zagreb-sesvete",
+      "type": "neighbourhood",
+      "name": "Sesvete",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.831,
+      "lon": 16.111
+    },
+    {
+      "id": "hr-21-zagreb-stenjevec",
+      "type": "neighbourhood",
+      "name": "Stenjevec",
+      "parent_id": "hr-21-zagreb",
+      "lat": 45.81,
+      "lon": 15.915
+    }
+  ]
+}

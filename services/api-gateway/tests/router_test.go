@@ -119,7 +119,7 @@ func TestRouteCoverage(t *testing.T) {
 		{method: http.MethodPost, path: "/api/v1/listings/some-id/reports", public: false},
 		{method: http.MethodPost, path: "/api/v1/listings/some-id/view", public: false},
 		{method: http.MethodGet, path: "/api/v1/search", public: true},
-		{method: http.MethodGet, path: "/api/v1/recommendations", public: false},
+		{method: http.MethodGet, path: "/api/v1/recommendations", public: true},
 		{method: http.MethodGet, path: "/api/v1/me/viewed", public: false},
 		{method: http.MethodPost, path: "/api/v1/media", public: false},
 		{method: http.MethodGet, path: "/api/v1/media/some-id", public: false},

@@ -20,9 +20,11 @@
             {"name": "type", "type": {"type": "enum", "name": "AttributeType", "symbols": ["number", "string", "boolean"]}},
             {"name": "required", "type": "boolean", "default": false},
             {"name": "searchable", "type": "boolean", "default": true},
-            {"name": "values", "type": ["null", {"type": "array", "items": "string"}], "default": null}
+            {"name": "values", "type": ["null", {"type": "array", "items": "string"}], "default": null},
+            {"name": "unit", "type": "string", "default": ""}
           ]
-        }}, "default": []}
+        }}, "default": []},
+        {"name": "card_attrs", "type": {"type": "array", "items": "string"}, "default": []}
       ]
     }}, "default": []}
   ]

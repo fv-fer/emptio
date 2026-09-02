@@ -24,6 +24,7 @@ type mockRepo struct {
 	listings       []model.Listing
 	categories     []model.Category
 	cities         []model.Location
+	counties       []model.Location
 	neighbourhoods []model.Location
 	locExists      bool
 	catExists      *bool
@@ -105,6 +106,10 @@ func (m *mockRepo) GetCategoryAttributes(_ context.Context, _ string) ([]model.A
 
 func (m *mockRepo) ListCities(_ context.Context) ([]model.Location, error) {
 	return m.cities, nil
+}
+
+func (m *mockRepo) ListCounties(_ context.Context) ([]model.Location, error) {
+	return m.counties, nil
 }
 
 func (m *mockRepo) ListNeighbourhoods(_ context.Context, parentID string) ([]model.Location, error) {
@@ -538,6 +543,20 @@ func TestListCities(t *testing.T) {
 		t.Fatalf("list cities: %v", err)
 	}
 	if len(got) != 1 || got[0].ID != "osijek" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestListCounties(t *testing.T) {
+	lat, lon := 45.70176, 16.23471
+	parent := "hr"
+	repo := &mockRepo{counties: []model.Location{{ID: "hr-01", Type: model.LocationTypeCounty, Name: "Zagrebačka županija", ParentID: &parent, Lat: &lat, Lon: &lon}}}
+	svc := newSvc(repo, &mockPub{})
+	got, err := svc.ListCounties(context.Background())
+	if err != nil {
+		t.Fatalf("list counties: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "hr-01" || got[0].Type != model.LocationTypeCounty {
 		t.Fatalf("got %+v", got)
 	}
 }

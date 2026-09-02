@@ -51,7 +51,7 @@ type SearchClient interface {
 // baseFilterable are the filterable attributes every listing index shares.
 var baseFilterable = []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
 
-var sortable = []string{"price_cents", "created_at"}
+var sortable = []string{"price_cents", "created_at", "views"}
 
 // Consumer reads listing events and taxonomy snapshots and mirrors them into
 // Meilisearch. It embeds sharedkafka.ConsumerBase for the logger and DLQ
@@ -157,6 +157,7 @@ func (c *Consumer) processTaxonomy(ctx context.Context, msg kafka.Message) error
 		if p, ok := cm["parent_id"].(string); ok {
 			cat.ParentID = &p
 		}
+		cat.CardAttrs = sharedavro.GetStringSlice(cm, "card_attrs")
 		if rawAttrs, ok := cm["attributes"].([]interface{}); ok {
 			for _, ra := range rawAttrs {
 				am, ok := ra.(map[string]interface{})
@@ -169,6 +170,7 @@ func (c *Consumer) processTaxonomy(ctx context.Context, msg kafka.Message) error
 					Type:       taxonomy.AttrType(sharedavro.GetString(am, "type")),
 					Required:   getBool(am, "required"),
 					Searchable: getBool(am, "searchable"),
+					Unit:       sharedavro.GetString(am, "unit"),
 				})
 			}
 		}
@@ -311,6 +313,7 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 			"location_id": sharedavro.GetString(data, "location_id"),
 			"status":      sharedavro.GetString(data, "status"),
 			"created_at":  sharedavro.GetInt64(data, "created_at"),
+			"image_urls":  sharedavro.GetStringSlice(data, "image_urls"),
 		}
 		// Meilisearch geo filters (_geoRadius) match on the reserved _geo
 		// object, not on arbitrary lat/lon fields — only attach it when the
@@ -322,6 +325,12 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 		}
 		if attrs := typedAttrs(data, schema); len(attrs) > 0 {
 			doc["attrs"] = attrs
+			// Card attrs: the category's curated keys (or derived fallback)
+			// rendered as label/value pairs for listing cards. Display-only:
+			// never added to filterable/sortable sets.
+			if cards := cardAttrsFor(attrs, schema, c.Taxonomy.CardAttrs(sharedavro.GetString(data, "category_id"))); len(cards) > 0 {
+				doc["card_attrs"] = cards
+			}
 		}
 		return c.Search.Upsert(ctx, index, []map[string]any{doc})
 	case "status_changed":
@@ -341,6 +350,54 @@ func getBool(m map[string]interface{}, key string) bool {
 		return v
 	}
 	return false
+}
+
+// cardAttrsFor renders the listing-card attribute pairs from the typed attrs
+// and the category's resolved schema (labels + units). Missing values are
+// skipped; a nil result means the doc carries no card_attrs.
+func cardAttrsFor(attrs map[string]any, schema []taxonomy.AttrDef, keys []string) []map[string]any {
+	if len(attrs) == 0 || len(keys) == 0 {
+		return nil
+	}
+	labelByKey := make(map[string]string, len(schema))
+	unitByKey := make(map[string]string, len(schema))
+	for _, a := range schema {
+		labelByKey[a.Key] = a.Label
+		unitByKey[a.Key] = a.Unit
+	}
+	out := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		v, ok := attrs[k]
+		if !ok {
+			continue
+		}
+		out = append(out, map[string]any{
+			"key":   k,
+			"label": labelByKey[k],
+			"value": cardValue(v),
+			"unit":  unitByKey[k],
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// cardValue stringifies a typed attribute value for display; numbers keep
+// their raw form (the frontend formats them for the locale).
+func cardValue(v any) string {
+	switch t := v.(type) {
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 // typedAttrs parses the event's JSON-encoded attributes string and types each

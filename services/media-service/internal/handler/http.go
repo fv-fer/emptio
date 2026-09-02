@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/httphelper"
@@ -18,6 +19,7 @@ const maxUploadBytes = 200 << 20 // 200MB multipart body limit (videos)
 type Service interface {
 	ProcessUpload(ctx context.Context, listingID string, src io.Reader, size int64, contentType string) (*model.Media, map[string]string, error)
 	Get(ctx context.Context, id string) (*model.Media, error)
+	Content(ctx context.Context, id, size string) ([]byte, string, error)
 }
 
 type Handler struct {
@@ -61,6 +63,21 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSON(w, m)
+}
+
+// Content handles GET /api/v1/media/{id}[/{size}]: public byte-serving of the
+// processed variants. Empty size serves the "web" variant, which is what
+// listing image_urls point at.
+func (h *Handler) Content(w http.ResponseWriter, r *http.Request) {
+	data, contentType, err := h.svc.Content(r.Context(), r.PathValue("id"), r.PathValue("size"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	_, _ = w.Write(data)
 }
 
 type uploadResponse struct {

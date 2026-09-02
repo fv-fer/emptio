@@ -86,6 +86,10 @@ func (m *mockStorage) Put(_ context.Context, bucket, key string, _ io.Reader, si
 	return m.putErr
 }
 
+func (m *mockStorage) Get(_ context.Context, _, _ string) ([]byte, error) {
+	return nil, errors.New("not implemented in mock")
+}
+
 func (m *mockStorage) PresignedURL(_ context.Context, bucket, key string, _ time.Duration) (string, error) {
 	if m.presignErr != nil {
 		return "", m.presignErr

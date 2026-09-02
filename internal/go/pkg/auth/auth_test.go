@@ -94,6 +94,43 @@ func TestAuthMiddleware(t *testing.T) {
 	})
 }
 
+func TestOptionalAuthMiddleware(t *testing.T) {
+	access, _, _ := sharedauth.GenerateTokensBasic("secret", "user-42")
+	mw := sharedauth.OptionalAuthMiddleware("secret")
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(sharedauth.UserIDFromContext(r.Context())))
+	}))
+
+	t.Run("valid token injects user", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("Authorization", "Bearer "+access)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Body.String() != "user-42" {
+			t.Fatalf("code=%d body=%q", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("missing token passes through", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != "" {
+			t.Fatalf("code=%d body=%q, want 200 with empty user", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("invalid token passes through", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.Header.Set("Authorization", "Bearer not-a-jwt")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Body.String() != "" {
+			t.Fatalf("code=%d body=%q, want 200 with empty user", rec.Code, rec.Body.String())
+		}
+	})
+}
+
 func TestAdminMiddleware(t *testing.T) {
 	adminTok, _, _ := sharedauth.GenerateTokens("secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson)
 	userTok, _, _ := sharedauth.GenerateTokensBasic("secret", "user-1")

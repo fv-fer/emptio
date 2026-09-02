@@ -9,7 +9,7 @@ import (
 
 	"github.com/fv-fer/emptio/services/listings/internal/model"
 	"github.com/fv-fer/emptio/services/listings/internal/repository"
-	"github.com/fv-fer/emptio/services/listings/internal/seedtaxonomy"
+	"github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -151,7 +151,7 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 		carByKey[d.Key] = d
 	}
 	for _, k := range []string{"brand", "year", "mileage_km", "fuel", "gearbox", "accident_free",
-		"body_type", "vehicle_state", "emission_class", "upholstery", "owner_count",
+		"body_type", "power_hp", "drive_type", "emission_class", "upholstery", "owner_count",
 		"parking_sensors", "towing_hitch",
 		"headlights", "roof_type", "cruise_control", "has_navigation", "isofix",
 		"seat_heating", "stability_control", "stand_heating",
@@ -166,6 +166,12 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	}
 	if ec := carByKey["emission_class"]; len(ec.Values) == 0 || !ec.Searchable {
 		t.Fatalf("emission_class def = %+v", ec)
+	}
+	// cars has a curated search_template: in_search only for the listed keys
+	// (mileage_km is in it, seats_count is not), regardless of searchability.
+	if !carByKey["mileage_km"].InSearch || carByKey["seats_count"].InSearch ||
+		!carByKey["brand"].InSearch {
+		t.Fatalf("cars in_search flags = %+v", carsDefs)
 	}
 
 	// motorcycles: own moto_drive plus the shared vehicle attrs inherited
@@ -187,6 +193,11 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	}
 	if md := motoByKey["moto_drive"]; len(md.Values) != 3 || !md.Searchable {
 		t.Fatalf("moto_drive def = %+v", md)
+	}
+	// motorcycles has no search_template: searchable attrs are exposed,
+	// non-searchable ones are not.
+	if !motoByKey["abs_type"].InSearch || motoByKey["seat_height_mm"].InSearch {
+		t.Fatalf("motorcycles in_search flags = %+v", motoDefs)
 	}
 
 	// auto-parts must NOT inherit driving attrs from the vehicle branch:

@@ -1,0 +1,412 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { AttributeField, Category, Listing } from "@emptio/api";
+import { gwClient } from "@/lib/gateway";
+import {
+  ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
+  CONTINUE_BUTTON, CURRENCY_SYMBOL, FILTERS_NO, FILTERS_YES, LISTING_ID_PREFIX,
+  NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
+  PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS,
+  RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
+  REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
+  SELECT_PLACEHOLDER, SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE,
+  SELL_COVER_CHIP, SELL_DESC_LABEL, SELL_DESC_PLACEHOLDER, SELL_DROPZONE_SUB,
+  SELL_DROPZONE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION,
+  SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
+  SELL_LOCATION_HINT, SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX,
+  SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PICK_CATEGORY_HINT,
+  SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT, SELL_REVIEW_TITLE, SELL_STEPS,
+  SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
+  SOMETHING_WENT_WRONG, VIEW_LISTING, YOUR_AD_IS_LIVE,
+} from "@emptio/i18n";
+
+const STEPS = SELL_STEPS;
+const GATES = [SELL_GATE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, null] as const;
+
+interface Photo { id: string; status: "uploading" | "ready" | "failed"; pct: number; preview?: string; file?: File }
+
+export default function SellPage() {
+  const [step, setStep] = useState(0);
+  const [title, setTitle] = useState("");
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [description, setDescription] = useState("");
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [cats, setCats] = useState<Category[]>([]);
+  const [path, setPath] = useState<Category[]>([]);
+  const [attrs, setAttrs] = useState<AttributeField[]>([]);
+  const [attrValues, setAttrValues] = useState<Record<string, string>>({});
+  const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
+  const [hoods, setHoods] = useState<{ id: string; name: string }[]>([]);
+  const [city, setCity] = useState("");
+  const [hood, setHood] = useState("");
+  const [price, setPrice] = useState("");
+  const [condition, setCondition] = useState("new");
+  const [publishing, setPublishing] = useState(false);
+  const [publishFailed, setPublishFailed] = useState(false);
+  const [published, setPublished] = useState<Listing | null>(null);
+
+  const gw = useMemo(gwClient, []);
+  // Monotonic request counter: stale category/location responses (a slow
+  // fetch resolving after the user moved on) must not overwrite newer ones.
+  const reqSeq = useRef(0);
+
+  useEffect(() => {
+    gw.categories().then(setCats).catch(() => setCats([]));
+    gw.locations().then(setCities).catch(() => setCities([]));
+  }, []);
+
+  async function addPhoto() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const id = crypto.randomUUID();
+      const preview = URL.createObjectURL(file);
+      setPhotos((p) => [...p, { id, status: "uploading", pct: 10, preview, file }]);
+      try {
+        const asset = await gw.uploadMedia(file, file.name);
+        setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
+      } catch {
+        setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "failed" } : x)));
+      }
+    };
+    input.click();
+  }
+
+  function removePhoto(p: Photo) {
+    setPhotos((all) => all.filter((x) => x.id !== p.id));
+  }
+
+  function retryPhoto(p: Photo) {
+    if (!p.file) return; // seeded placeholder has no file to re-upload
+    setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "uploading", pct: 20 } : x)));
+    gw.uploadMedia(p.file, p.file.name).then((asset) => {
+      setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
+    }).catch(() => {
+      setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "failed" } : x)));
+    });
+  }
+
+  const roots = cats.filter((c) => !c.parent_id);
+  const childrenOf = (id?: string) => cats.filter((c) => c.parent_id === id);
+
+  /** Categories arrive flat with parent_id — walk two levels locally. */
+  async function choose(cat: Category) {
+    const seq = ++reqSeq.current;
+    if (!cat.parent_id) {
+      const kids = childrenOf(cat.id);
+      if (kids.length === 0) {
+        setPath([cat]);
+        setAttrValues({});
+        try {
+          const defs = await gw.categoryAttributes(cat.id);
+          if (seq === reqSeq.current) setAttrs(defs);
+        } catch { if (seq === reqSeq.current) setAttrs([]); }
+        return;
+      }
+      setPath([cat]);
+      setAttrs([]);
+      setAttrValues({});
+      return;
+    }
+    const parent = cats.find((c) => c.id === cat.parent_id);
+    setPath(parent ? [parent, cat] : [cat]);
+    setAttrValues({});
+    try {
+      const defs = await gw.categoryAttributes(cat.id);
+      if (seq === reqSeq.current) setAttrs(defs);
+    } catch { if (seq === reqSeq.current) setAttrs([]); }
+  }
+
+  async function pickCity(id: string) {
+    const seq = ++reqSeq.current;
+    setCity(id); setHood("");
+    try {
+      const kids = await gw.locations(id);
+      if (seq === reqSeq.current) setHoods(kids);
+    } catch { if (seq === reqSeq.current) setHoods([]); }
+  }
+
+  const leaf = path[path.length - 1];
+  const readyPhotos = photos.filter((p) => p.status === "ready");
+  const canContinue = [
+    title.trim().length >= 5 && readyPhotos.length > 0,
+    Boolean(leaf),
+    attrs.filter((a) => a.required).every((a) => attrValues[a.key]),
+    Boolean(city) && Number(price) > 0,
+    true,
+  ][step];
+
+  async function publish() {
+    setPublishing(true);
+    setPublishFailed(false);
+    try {
+      const created = await gw.createListing({
+        title,
+        description,
+        price_cents: Math.round(Number(price) * 100),
+        condition,
+        category_id: leaf?.id,
+        location_id: hood || city,
+        attributes: attrValues,
+        image_urls: readyPhotos.map((p) => p.id),
+      });
+      setPublished(created);
+    } catch {
+      setPublishFailed(true);
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  if (published) {
+    return (
+      <div className="mx-auto max-w-md rounded-xl border border-bdr bg-white p-8 text-center">
+        <h1 className="text-2xl font-extrabold">{YOUR_AD_IS_LIVE}</h1>
+        <p className="mt-2 meta">{LISTING_ID_PREFIX}<span className="num">{published.id}</span></p>
+        <a href={"/listing/" + published.id} className="btn btn-primary mt-6 inline-block">{VIEW_LISTING}</a>
+      </div>
+    );
+  }
+
+  const stepTwo = childrenOf(path[0]?.id);
+  const stepThree = path[1] ? childrenOf(path[1].id) : [];
+
+  return (
+    <div style={{ maxWidth: 760, marginInline: "auto" }}>
+      <h1>{POST_AN_AD_TITLE}</h1>
+
+      <ol className="stepper" aria-label="Napredak">
+        {STEPS.map((label, i) => (
+          <li key={label} className={i === step ? "current" : i < step ? "done" : ""}>
+            <span className="step-dot num">{i + 1}</span><span className="lbl">{label}</span>
+          </li>
+        ))}
+      </ol>
+
+      {step === 0 && (
+        <div className="panel">
+          <div className="field">
+            <label htmlFor="title">{SELL_TITLE_LABEL}</label>
+            <input className={"input" + (titleTouched && title.length < 5 ? " err" : "")} id="title" value={title}
+                   onChange={(e) => setTitle(e.target.value)} onBlur={() => setTitleTouched(true)}
+                   placeholder={SELL_TITLE_PLACEHOLDER} maxLength={80} autoComplete="off" />
+            <span className={"err-msg" + (titleTouched && title.length < 5 ? " show" : "")}>{SELL_TITLE_ERROR}</span>
+            <span className="hint">{SELL_TITLE_HINT}</span>
+          </div>
+          <h3 style={{ margin: "8px 0 2px" }}>{SELL_PHOTOS_LABEL}</h3>
+          <p className="hint" style={{ margin: "0 0 14px" }}><span className="num">POST /media</span> · {SELL_PHOTOS_HINT}</p>
+          <button className="dropzone" type="button" role="button" tabIndex={0} style={{ width: "100%" }} onClick={addPhoto}>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" style={{ margin: "0 auto 10px" }}><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
+            <strong style={{ color: "var(--fg)", fontWeight: 500 }}>{SELL_DROPZONE_TITLE}</strong><br />
+            {SELL_DROPZONE_SUB}
+          </button>
+          {photos.length > 0 && (
+            <div className="pgrid">
+              {photos.map((p, i) => (
+                <div key={p.id} className={"pcell" + (i === 0 && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "")}>
+                  {p.preview ? <img src={p.preview} alt="" /> : (
+                    <svg className="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
+                  )}
+                  {i === 0 && p.status === "ready" && <span className="pcover-chip">{SELL_COVER_CHIP}</span>}
+                  {p.status === "uploading" && (
+                    <>
+                      <span className="ppct">{p.pct}%</span>
+                      <span className="pbar" style={{ width: p.pct + "%" }} />
+                    </>
+                  )}
+                  {p.status === "failed" && (
+                    <button className="pretry" onClick={() => retryPhoto(p)}>{RETRY_UPLOAD_LINK}</button>
+                  )}
+                  {p.status === "ready" && (
+                    <span className="ptools">
+                      <button className="ptool" aria-label="Ukloni fotografiju" onClick={() => removePhoto(p)}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" /></svg>
+                      </button>
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="photo-count" aria-live="polite">{SELL_PHOTO_COUNT_PREFIX}{readyPhotos.length}</p>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_PICK_CATEGORY_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 14px" }}>{SELL_PICK_CATEGORY_HINT}</p>
+          <div className="crumbs" aria-live="polite">
+            {path.map((c, i) => (
+              <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                {i > 0 && <span className="crumb-sep">›</span>}
+                <span className={"crumb" + (i === path.length - 1 && stepTwo.length === 0 ? " leaf" : "")}>{c.name}</span>
+              </span>
+            ))}
+          </div>
+          <div className="cat-tiles">
+            {roots.map((c) => (
+              <button key={c.id} type="button" className={"cat-tile" + (path[0]?.id === c.id ? " sel" : "")} onClick={() => void choose(c)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" /></svg>
+                {c.name}
+              </button>
+            ))}
+          </div>
+          {stepTwo.length > 0 && (
+            <div>
+              <p className="meta lvl-label">{path[0]?.name}</p>
+              <div className="cat-level">
+                {stepTwo.map((c) => (
+                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id || path[1]?.id === c.id}
+                          onClick={() => void choose(c)}>
+                    <span className="grow">{c.name}</span>
+                    {childrenOf(c.id).length > 0 && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 6 6 6-6 6" /></svg>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {path[1] && stepThree.length > 0 && (
+            <div>
+              <p className="meta lvl-label">{path[1]?.name}</p>
+              <div className="cat-level">
+                {stepThree.map((c) => (
+                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id} onClick={() => void choose(c)}>
+                    <span className="grow">{c.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_ITEM_DETAILS_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_ITEM_DETAILS_HINT}</p>
+          {attrs.length === 0 ? (
+            <div className="panel" style={{ padding: "18px 20px", background: "var(--surface)", borderStyle: "dashed" }}>
+              <strong style={{ fontWeight: 600 }}>{SELL_ATTR_EMPTY_TITLE}</strong>
+              <p className="hint" style={{ margin: "4px 0 0" }}>{SELL_ATTR_EMPTY_HINT}</p>
+            </div>
+          ) : attrs.map((a) => (
+            <div className="field" key={a.key}>
+              <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
+              {a.values?.length ? (
+                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
+                  <option value="">{SELECT_PLACEHOLDER}</option>
+                  {a.values.map((v) => <option key={v}>{v}</option>)}
+                </select>
+              ) : a.type === "number" ? (
+                <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
+                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+              ) : a.type === "boolean" ? (
+                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
+                  <option value="">{SELECT_PLACEHOLDER}</option>
+                  <option value="true">{FILTERS_YES}</option>
+                  <option value="false">{FILTERS_NO}</option>
+                </select>
+              ) : (
+                <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+              )}
+            </div>
+          ))}
+          <div className="field" style={{ marginTop: 20 }}>
+            <label htmlFor="desc">{SELL_DESC_LABEL}</label>
+            <textarea className="textarea" id="desc" value={description} onChange={(e) => setDescription(e.target.value)}
+                      placeholder={SELL_DESC_PLACEHOLDER} maxLength={2000} />
+            <span className="hint num" style={{ alignSelf: "flex-end" }}>{description.length} / 2000</span>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_LOCATION_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_LOCATION_HINT}</p>
+          <div className="field">
+            <label htmlFor="city">{CITY_LABEL}</label>
+            <select className="select" id="city" value={city} onChange={(e) => void pickCity(e.target.value)}>
+              <option value="">{SELECT_CITY_PLACEHOLDER}</option>
+              {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          {hoods.length > 0 && (
+            <div className="field">
+              <label htmlFor="hood">{NEIGHBOURHOOD_LABEL}</label>
+              <select className="select" id="hood" value={hood} onChange={(e) => setHood(e.target.value)}>
+                <option value="">{NEIGHBOURHOOD_OPTIONAL}</option>
+                {hoods.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+              </select>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="price">{PRICE_LABEL}</label>
+            <input className="input num" id="price" type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)}
+                   placeholder={PRICE_EXAMPLE_PLACEHOLDER} style={{ maxWidth: 180 }} />
+          </div>
+          <div className="seg" style={{ marginBottom: 18 }}>
+            {["new", "used"].map((c) => (
+              <label key={c}>
+                <input type="radio" name="cond" checked={condition === c} onChange={() => setCondition(c)} />
+                {CONDITION_LABELS[c]}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="panel">
+          <h3 style={{ marginBottom: 2 }}>{SELL_REVIEW_TITLE}</h3>
+          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_REVIEW_HINT}</p>
+          <div className="rv-wrap">
+            <div className="lcard">
+              <div className="lcard-media ph">
+                {readyPhotos[0]?.preview ? <img src={readyPhotos[0].preview} alt="" /> : (
+                  <svg className="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
+                )}
+              </div>
+              <div className="lcard-body">
+                <div className="price">{CURRENCY_SYMBOL}{price || "na upit"}</div>
+                <div className="lcard-title">{title || "nije postavljeno"}</div>
+                <div className="lcard-meta"><span>{hood || city ? (hoods.find((h) => h.id === hood)?.name ?? cities.find((c) => c.id === city)?.name ?? "") : ""}</span><span className="num">{readyPhotos.length}</span></div>
+              </div>
+            </div>
+            <dl>
+              <div className="review-row"><dt>{REVIEW_TITLE_LABEL}</dt><dd>{title || "nije postavljeno"}</dd></div>
+              <div className="review-row"><dt>{REVIEW_CATEGORY_LABEL}</dt><dd>{path.map((c) => c.name).join(" › ")}</dd></div>
+              <div className="review-row"><dt>{REVIEW_PRICE_LABEL}</dt><dd>{CURRENCY_SYMBOL}{price || "na upit"} · {CONDITION_LABELS[condition]}</dd></div>
+              <div className="review-row"><dt>{REVIEW_PHOTOS_READY_LABEL}</dt><dd className="num">{readyPhotos.length}</dd></div>
+            </dl>
+          </div>
+        </div>
+      )}
+
+      <div className="row-between" style={{ marginTop: 20 }}>
+        <button type="button" className="btn btn-secondary" disabled={step === 0} onClick={() => setStep(step - 1)}>{BACK_BUTTON}</button>
+        <p className="hint gate-hint" role="status" style={{ flex: 1, textAlign: "right", marginRight: 8 }}>
+          {GATES[step] ? (canContinue ? "" : GATES[step]) : ""}
+        </p>
+        {step < 4 ? (
+          <button type="button" className="btn btn-primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>{CONTINUE_BUTTON}</button>
+        ) : (
+          <button type="button" className="btn btn-primary" disabled={!canContinue || publishing} onClick={() => void publish()}>
+            {publishing ? PUBLISHING_STATUS : PUBLISH_AD_BUTTON}
+          </button>
+        )}
+      </div>
+      {publishFailed && (
+        <p className="err-msg show" role="alert" style={{ marginTop: 12, textAlign: "center" }}>{SOMETHING_WENT_WRONG}</p>
+      )}
+    </div>
+  );
+}

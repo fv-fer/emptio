@@ -2,6 +2,7 @@
   "categories": [
     {
       "id": "motors",
+      "card_attrs": ["brand", "model"],
       "name": "Auto Moto",
       "attributes": [
         {"key": "brand", "label": "Marka / Proizvođač", "type": "string", "required": false, "searchable": true},
@@ -10,15 +11,16 @@
     },
     {
       "id": "motor-vehicles",
+      "card_attrs": ["year", "mileage_km", "fuel"],
       "name": "Vozila i plovila",
       "parent_id": "motors",
       "attributes": [
         {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true},
-        {"key": "mileage_km", "label": "Kilometraža (km)", "type": "number", "required": false, "searchable": true},
+        {"key": "mileage_km", "label": "Kilometraža (km)", "type": "number", "required": false, "searchable": true, "unit": "km"},
         {"key": "fuel", "label": "Gorivo", "type": "string", "required": false, "searchable": true, "values": ["Benzin", "Dizel", "Benzin + Plin (LPG)", "Benzin + CNG", "Etanol (E85)", "Hibridni pogon", "Plug-in hibrid", "Elektro"]},
         {"key": "gearbox", "label": "Mjenjač", "type": "string", "required": false, "searchable": true, "values": ["Ručni", "Automatski", "Poluautomatski"]},
-        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": false, "searchable": true},
-        {"key": "engine_size_cm3", "label": "Radni obujam (cm³)", "type": "number", "required": false, "searchable": true},
+        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": false, "searchable": true, "unit": "KS"},
+        {"key": "engine_size_cm3", "label": "Radni obujam (cm³)", "type": "number", "required": false, "searchable": true, "unit": "cm³"},
         {"key": "drive_type", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["Prednji", "Zadnji", "4x4 / AWD"]},
         {"key": "registration_until", "label": "Registriran do", "type": "string", "required": false, "searchable": false},
         {"key": "accident_free", "label": "Bez havarije", "type": "boolean", "required": false, "searchable": true}
@@ -26,11 +28,12 @@
     },
     {
       "id": "cars",
+      "card_attrs": ["year", "mileage_km", "body_type"],
       "name": "Automobili",
       "parent_id": "motor-vehicles",
+      "search_template": ["brand", "model", "year", "mileage_km", "fuel", "gearbox", "power_hp", "drive_type", "body_type", "color", "owner_count", "accident_free"],
       "attributes": [
         {"key": "body_type", "label": "Karoserija", "type": "string", "required": true, "searchable": true, "values": ["Limuzina", "Hatchback", "Karavan", "SUV", "Coupé", "Cabriolet", "Kombi (MPV)", "Pick-up", "VAN"]},
-        {"key": "vehicle_state", "label": "Status vozila", "type": "string", "required": false, "searchable": true, "values": ["Rabljeno vozilo", "Novo vozilo", "Dnevna registracija", "Demonstracijski model", "Oldtimer"]},
         {"key": "doors_count", "label": "Broj vrata", "type": "number", "required": false, "searchable": true},
         {"key": "seats_count", "label": "Broj sjedala", "type": "number", "required": false, "searchable": true},
         {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
@@ -38,8 +41,8 @@
         {"key": "climate_control", "label": "Klima uređaj", "type": "string", "required": false, "searchable": true, "values": ["Bez klime", "Ručna klima", "Automatska klima", "Dvozonska klima", "Trozonska klima", "Četverozonska klima"]},
         {"key": "upholstery", "label": "Tapacirunak", "type": "string", "required": false, "searchable": true, "values": ["Tkanina", "Polukozna (Teilleder)", "Kožna (Vollleder)", "Alcantara", "Imitacija kože", "Drugo"]},
         {"key": "emission_class", "label": "Emisijski razred", "type": "string", "required": false, "searchable": true, "values": ["Euro 2", "Euro 3", "Euro 4", "Euro 5", "Euro 6", "Euro 6d", "Euro 6e", "Euro 7"]},
-        {"key": "co2_g_km", "label": "CO₂ emisija (g/km)", "type": "number", "required": false, "searchable": false},
-        {"key": "consumption_l100", "label": "Potrošnja (l/100 km)", "type": "number", "required": false, "searchable": false},
+        {"key": "co2_g_km", "label": "CO₂ emisija (g/km)", "type": "number", "required": false, "searchable": false, "unit": "g/km"},
+        {"key": "consumption_l100", "label": "Potrošnja (l/100 km)", "type": "number", "required": false, "searchable": false, "unit": "l/100 km"},
         {"key": "cylinders_count", "label": "Broj cilindara", "type": "number", "required": false, "searchable": false},
         {"key": "owner_count", "label": "Broj vlasnika", "type": "number", "required": false, "searchable": true},
         {"key": "service_book", "label": "Servisna knjižica", "type": "boolean", "required": false, "searchable": true},
@@ -81,6 +84,7 @@
     },
     {
       "id": "motorcycles",
+      "card_attrs": ["year", "mileage_km", "moto_type"],
       "name": "Motocikli",
       "parent_id": "motor-vehicles",
       "attributes": [
@@ -89,9 +93,9 @@
         {"key": "moto_drive", "label": "Prijenos snage", "type": "string", "required": false, "searchable": true, "values": ["Lanac", "Kardan", "Zupčasti remen"]},
         {"key": "starter_type", "label": "Startanje", "type": "string", "required": false, "searchable": false, "values": ["Elektro starte", "Kick starte", "Oboje"]},
         {"key": "cylinders_count", "label": "Broj cilindara", "type": "number", "required": false, "searchable": false},
-        {"key": "tank_liters", "label": "Zapremnina spremnika (L)", "type": "number", "required": false, "searchable": false},
-        {"key": "weight_kg", "label": "Suha masa (kg)", "type": "number", "required": false, "searchable": false},
-        {"key": "seat_height_mm", "label": "Visina sjedala (mm)", "type": "number", "required": false, "searchable": false},
+        {"key": "tank_liters", "label": "Zapremnina spremnika (L)", "type": "number", "required": false, "searchable": false, "unit": "L"},
+        {"key": "weight_kg", "label": "Suha masa (kg)", "type": "number", "required": false, "searchable": false, "unit": "kg"},
+        {"key": "seat_height_mm", "label": "Visina sjedala (mm)", "type": "number", "required": false, "searchable": false, "unit": "mm"},
         {"key": "owner_count", "label": "Broj vlasnika", "type": "number", "required": false, "searchable": false},
         {"key": "ready_to_drive", "label": "Spreman za vožnju", "type": "boolean", "required": false, "searchable": true},
         {"key": "abs_type", "label": "Kočnice (ABS)", "type": "string", "required": false, "searchable": true, "values": ["Bez ABS-a", "ABS", "Kurveni ABS"]},
@@ -111,21 +115,23 @@
     },
     {
       "id": "vans-transporters",
+      "card_attrs": ["cargo_volume_m3", "payload_kg", "year"],
       "name": "Kombiji i transporteri",
       "parent_id": "commercial-vehicles",
       "attributes": [
         {"key": "cargo_volume_m3", "label": "Obujam tereta (m³)", "type": "number", "required": false, "searchable": true},
-        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true},
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true, "unit": "kg"},
         {"key": "sliding_door", "label": "Bočna klizna vrata", "type": "boolean", "required": false, "searchable": true},
         {"key": "refrigerated", "label": "Hladnjača (frigo)", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
       "id": "trucks",
+      "card_attrs": ["payload_kg", "axle_count", "brake_system"],
       "name": "Kamioni",
       "parent_id": "commercial-vehicles",
       "attributes": [
-        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true},
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true, "unit": "kg"},
         {"key": "axle_count", "label": "Broj osovina", "type": "number", "required": false, "searchable": false},
         {"key": "brake_system", "label": "Kočnice", "type": "string", "required": false, "searchable": true, "values": ["Mehaničke", "Pneumatske (zračne)"]},
         {"key": "sleeper_cab", "label": "Spavaća kabina", "type": "boolean", "required": false, "searchable": true},
@@ -135,6 +141,7 @@
     },
     {
       "id": "buses",
+      "card_attrs": ["seats_count", "standing_places", "year"],
       "name": "Autobusi",
       "parent_id": "commercial-vehicles",
       "attributes": [
@@ -146,26 +153,28 @@
     },
     {
       "id": "trailers",
+      "card_attrs": ["trailer_type", "payload_kg", "year"],
       "name": "Prikolice",
       "parent_id": "commercial-vehicles",
       "attributes": [
         {"key": "trailer_type", "label": "Tip prikolice", "type": "string", "required": true, "searchable": true, "values": ["Lagana (do 750 kg)", "Teretna", "Za kamion (poluprikolica)", "Strojska", "Kamper"]},
-        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true},
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true, "unit": "kg"},
         {"key": "braked", "label": "S kočnicama", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
       "id": "boats",
+      "card_attrs": ["length_m", "engine_hours", "boat_type"],
       "name": "Nautika (Brodovi)",
       "parent_id": "motor-vehicles",
       "attributes": [
         {"key": "boat_type", "label": "Vrsta plovila", "type": "string", "required": true, "searchable": true, "values": ["Motorni brod", "Jedrilica", "Katamaran", "RIB (gumenjak)", "Čamac", "Jet ski"]},
         {"key": "hull_material", "label": "Materijal trupa", "type": "string", "required": false, "searchable": true, "values": ["Stakloplastika (GRP)", "Aluminij", "Čelik", "Drvo", "Guma (PVC)"]},
-        {"key": "length_m", "label": "Dužina (m)", "type": "number", "required": false, "searchable": true},
+        {"key": "length_m", "label": "Dužina (m)", "type": "number", "required": false, "searchable": true, "unit": "m"},
         {"key": "boat_engine_type", "label": "Tip pogona", "type": "string", "required": false, "searchable": true, "values": ["Izvanbrodski (outboard)", "Ugrađeni (inboard)", "Bez motora (jedra)"]},
         {"key": "berths_count", "label": "Broj ležajeva", "type": "number", "required": false, "searchable": true},
         {"key": "cabins_count", "label": "Broj kabina", "type": "number", "required": false, "searchable": true},
-        {"key": "engine_hours", "label": "Sati rada motora", "type": "number", "required": false, "searchable": false},
+        {"key": "engine_hours", "label": "Sati rada motora", "type": "number", "required": false, "searchable": false, "unit": "h"},
         {"key": "draft_m", "label": "Gaz (m)", "type": "number", "required": false, "searchable": false},
         {"key": "has_toilet", "label": "WC na plovilu", "type": "boolean", "required": false, "searchable": true}
       ]
@@ -178,6 +187,7 @@
     },
     {
       "id": "tires-rims",
+      "card_attrs": ["tire_season", "tire_dimension", "brand"],
       "name": "Gume i felge",
       "parent_id": "auto-parts",
       "attributes": [
@@ -189,6 +199,7 @@
     },
     {
       "id": "car-parts",
+      "card_attrs": ["car_part_group", "oem_number", "brand"],
       "name": "Auto dijelovi",
       "parent_id": "auto-parts",
       "attributes": [
@@ -204,6 +215,7 @@
     },
     {
       "id": "car-audio-navigation",
+      "card_attrs": ["audio_device_type", "brand", "model"],
       "name": "Auto audio i navigacija",
       "parent_id": "auto-parts",
       "attributes": [
@@ -224,6 +236,7 @@
     },
     {
       "id": "realestate",
+      "card_attrs": ["transaction_type", "area_m2", "energy_certificate"],
       "name": "Nekretnine",
       "attributes": [
         {
@@ -239,7 +252,8 @@
           "label": "Površina (m²)",
           "type": "number",
           "required": true,
-          "searchable": true
+          "searchable": true,
+          "unit": "m²"
         },
         {
           "key": "energy_certificate",
@@ -253,8 +267,10 @@
     },
     {
       "id": "apartments",
+      "card_attrs": ["area_m2", "rooms", "floor"],
       "name": "Stanovi",
       "parent_id": "realestate",
+      "search_template": ["transaction_type", "area_m2", "rooms", "floor", "heating", "bathrooms_count", "year_built", "orientation", "has_elevator", "has_balcony", "parking_included", "furnished"],
       "attributes": [
         {"key": "rooms", "label": "Broj soba", "type": "number", "required": true, "searchable": true},
         {"key": "floor", "label": "Kat", "type": "number", "required": false, "searchable": true},
@@ -275,11 +291,13 @@
     },
     {
       "id": "houses",
+      "card_attrs": ["area_m2", "rooms", "yard_area_m2"],
       "name": "Kuće",
       "parent_id": "realestate",
+      "search_template": ["transaction_type", "area_m2", "rooms", "house_type", "year_built", "heating", "bathrooms_count", "orientation", "has_pool", "garage", "is_new_build", "pets_allowed"],
       "attributes": [
         {"key": "rooms", "label": "Broj soba", "type": "number", "required": true, "searchable": true},
-        {"key": "yard_area_m2", "label": "Površina okućnice (m²)", "type": "number", "required": false, "searchable": true},
+        {"key": "yard_area_m2", "label": "Površina okućnice (m²)", "type": "number", "required": false, "searchable": true, "unit": "m²"},
         {"key": "house_type", "label": "Tip kuće", "type": "string", "required": true, "searchable": true, "values": ["Samostojeća", "Dvojna", "U nizu"]},
         {"key": "floors_total", "label": "Broj etaža", "type": "number", "required": false, "searchable": false},
         {"key": "year_built", "label": "Godina izgradnje", "type": "number", "required": false, "searchable": true},
@@ -297,13 +315,15 @@
     },
     {
       "id": "holiday-homes",
+      "card_attrs": ["area_m2", "max_guests", "bedrooms_count"],
       "name": "Kuće za odmor i turizam",
       "parent_id": "realestate",
+      "search_template": ["transaction_type", "area_m2", "max_guests", "bedrooms_count", "sea_distance_m", "stars", "has_pool", "has_wifi", "has_air_con", "sea_view", "pets_allowed", "has_bbq"],
       "attributes": [
         {"key": "max_guests", "label": "Max. broj gostiju", "type": "number", "required": true, "searchable": true},
         {"key": "bedrooms_count", "label": "Broj spavaćih soba", "type": "number", "required": true, "searchable": true},
         {"key": "bathrooms_count", "label": "Broj kupaonica", "type": "number", "required": false, "searchable": false},
-        {"key": "sea_distance_m", "label": "Udaljenost od mora (m)", "type": "number", "required": false, "searchable": true},
+        {"key": "sea_distance_m", "label": "Udaljenost od mora (m)", "type": "number", "required": false, "searchable": true, "unit": "m"},
         {"key": "has_pool", "label": "Bazen", "type": "boolean", "required": false, "searchable": true},
         {"key": "has_wifi", "label": "Wi-Fi", "type": "boolean", "required": false, "searchable": true},
         {"key": "has_air_con", "label": "Klima uređaj", "type": "boolean", "required": false, "searchable": true},
@@ -317,6 +337,7 @@
     },
     {
       "id": "commercial-realestate",
+      "card_attrs": ["area_m2", "commercial_type", "heating"],
       "name": "Poslovni prostori",
       "parent_id": "realestate",
       "attributes": [
@@ -336,6 +357,7 @@
     },
     {
       "id": "land",
+      "card_attrs": ["land_type", "area_m2", "transaction_type"],
       "name": "Zemljišta",
       "parent_id": "realestate",
       "attributes": [
@@ -354,6 +376,7 @@
     },
     {
       "id": "garages-parking",
+      "card_attrs": ["parking_type", "area_m2", "transaction_type"],
       "name": "Garaže i parking",
       "parent_id": "realestate",
       "attributes": [
@@ -370,6 +393,7 @@
     },
     {
       "id": "electronics",
+      "card_attrs": ["brand", "has_warranty"],
       "name": "Elektronika",
       "attributes": [
         {
@@ -397,15 +421,16 @@
     },
     {
       "id": "phones",
+      "card_attrs": ["brand", "storage_gb", "model"],
       "name": "Mobiteli i tableti",
       "parent_id": "electronics",
       "attributes": [
         {"key": "model", "label": "Model", "type": "string", "required": true, "searchable": true},
-        {"key": "storage_gb", "label": "Pohrana (GB)", "type": "number", "required": true, "searchable": true},
-        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": false, "searchable": true},
+        {"key": "storage_gb", "label": "Pohrana (GB)", "type": "number", "required": true, "searchable": true, "unit": "GB"},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": false, "searchable": true, "unit": "GB"},
         {"key": "color", "label": "Boja", "type": "string", "required": false, "searchable": true},
         {"key": "battery_health", "label": "Zdravlje baterije (%)", "type": "number", "required": false, "searchable": true},
-        {"key": "screen_size_inch", "label": "Veličina ekrana (inča)", "type": "number", "required": false, "searchable": true}
+        {"key": "screen_size_inch", "label": "Veličina ekrana (inča)", "type": "number", "required": false, "searchable": true, "unit": "in"}
       ]
     },
     {
@@ -416,29 +441,32 @@
     },
     {
       "id": "laptops",
+      "card_attrs": ["brand", "ram_gb", "cpu_model"],
       "name": "Laptopi",
       "parent_id": "computers",
       "attributes": [
         {"key": "cpu_model", "label": "Procesor", "type": "string", "required": true, "searchable": true},
-        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": true, "searchable": true, "unit": "GB"},
         {"key": "gpu_model", "label": "Grafička kartica", "type": "string", "required": false, "searchable": true},
-        {"key": "ssd_storage_gb", "label": "SSD kapacitet (GB)", "type": "number", "required": false, "searchable": true},
-        {"key": "screen_size_inch", "label": "Veličina ekrana", "type": "number", "required": false, "searchable": true}
+        {"key": "ssd_storage_gb", "label": "SSD kapacitet (GB)", "type": "number", "required": false, "searchable": true, "unit": "GB"},
+        {"key": "screen_size_inch", "label": "Veličina ekrana", "type": "number", "required": false, "searchable": true, "unit": "in"}
       ]
     },
     {
       "id": "desktop-pcs",
+      "card_attrs": ["brand", "ram_gb", "cpu_model"],
       "name": "Stolna računala",
       "parent_id": "computers",
       "attributes": [
         {"key": "cpu_model", "label": "Procesor", "type": "string", "required": true, "searchable": true},
-        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": true, "searchable": true},
+        {"key": "ram_gb", "label": "RAM (GB)", "type": "number", "required": true, "searchable": true, "unit": "GB"},
         {"key": "gpu_model", "label": "Grafička kartica", "type": "string", "required": true, "searchable": true},
         {"key": "pc_type", "label": "Tip računala", "type": "string", "required": false, "searchable": true, "values": ["Gaming", "Uredsko", "Workstation"]}
       ]
     },
     {
       "id": "computer-components",
+      "card_attrs": ["brand", "component_type"],
       "name": "Računalne komponente",
       "parent_id": "computers",
       "attributes": [
@@ -460,6 +488,7 @@
     },
     {
       "id": "monitors",
+      "card_attrs": ["brand", "screen_size_inch", "refresh_rate_hz"],
       "name": "Monitori",
       "parent_id": "peripherals",
       "attributes": [
@@ -470,8 +499,8 @@
           "required": true,
           "searchable": true
         },
-        {"key": "screen_size_inch", "label": "Dijagonala (inča)", "type": "number", "required": true, "searchable": true},
-        {"key": "refresh_rate_hz", "label": "Učestalost osvježavanja (Hz)", "type": "number", "required": false, "searchable": true},
+        {"key": "screen_size_inch", "label": "Dijagonala (inča)", "type": "number", "required": true, "searchable": true, "unit": "in"},
+        {"key": "refresh_rate_hz", "label": "Učestalost osvježavanja (Hz)", "type": "number", "required": false, "searchable": true, "unit": "Hz"},
         {
           "key": "resolution",
           "label": "Rezolucija",
@@ -492,6 +521,7 @@
     },
     {
       "id": "mice",
+      "card_attrs": ["brand", "connection_type"],
       "name": "Miševi",
       "parent_id": "peripherals",
       "attributes": [
@@ -504,11 +534,12 @@
         },
         {"key": "connection_type", "label": "Povezivanje", "type": "string", "required": true, "searchable": true, "values": ["Bežično (Wireless)", "Žično (USB)"]},
         {"key": "is_gaming", "label": "Gaming miš", "type": "boolean", "required": false, "searchable": true},
-        {"key": "sensor_dpi", "label": "Maksimalni DPI", "type": "number", "required": false, "searchable": false}
+        {"key": "sensor_dpi", "label": "Maksimalni DPI", "type": "number", "required": false, "searchable": false, "unit": "DPI"}
       ]
     },
     {
       "id": "keyboards",
+      "card_attrs": ["brand", "connection_type"],
       "name": "Tipkovnice",
       "parent_id": "peripherals",
       "attributes": [
@@ -524,6 +555,7 @@
     },
     {
       "id": "external-storage",
+      "card_attrs": ["brand", "storage_type", "capacity_gb"],
       "name": "Vanjska pohrana (Diskovi)",
       "parent_id": "peripherals",
       "attributes": [
@@ -541,6 +573,7 @@
     },
     {
       "id": "printers-scanners",
+      "card_attrs": ["brand", "printer_type"],
       "name": "Printeri i skeneri",
       "parent_id": "peripherals",
       "attributes": [
@@ -558,6 +591,7 @@
     },
     {
       "id": "networking",
+      "card_attrs": ["brand", "device_type", "wifi_standard"],
       "name": "Mrežna oprema",
       "parent_id": "peripherals",
       "attributes": [
@@ -580,6 +614,7 @@
     },
     {
       "id": "consoles",
+      "card_attrs": ["platform", "storage_gb", "brand"],
       "name": "Konzole",
       "parent_id": "gaming",
       "attributes": [
@@ -591,11 +626,12 @@
           "searchable": true,
           "values": ["PS5", "PS4", "Xbox Series X/S", "Xbox One", "Nintendo Switch", "PC"]
         },
-        {"key": "storage_gb", "label": "Kapacitet pohrane (GB)", "type": "number", "required": false, "searchable": true}
+        {"key": "storage_gb", "label": "Kapacitet pohrane (GB)", "type": "number", "required": false, "searchable": true, "unit": "GB"}
       ]
     },
     {
       "id": "video-games",
+      "card_attrs": ["game_platform", "physical_copy", "brand"],
       "name": "Igre",
       "parent_id": "gaming",
       "attributes": [
@@ -611,10 +647,11 @@
     },
     {
       "id": "televisions",
+      "card_attrs": ["screen_size_inch", "brand", "resolution"],
       "name": "Televizori",
       "parent_id": "tv-audio",
       "attributes": [
-        {"key": "screen_size_inch", "label": "Dijagonala ekrana (inča)", "type": "number", "required": true, "searchable": true},
+        {"key": "screen_size_inch", "label": "Dijagonala ekrana (inča)", "type": "number", "required": true, "searchable": true, "unit": "in"},
         {"key": "resolution", "label": "Rezolucija", "type": "string", "required": false, "searchable": true, "values": ["4K (UHD)", "Full HD", "8K", "HD Ready"]},
         {"key": "display_tech", "label": "Tehnologija ekrana", "type": "string", "required": false, "searchable": true, "values": ["OLED", "QLED", "LED", "LCD"]},
         {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
@@ -622,6 +659,7 @@
     },
     {
       "id": "audio-equipment",
+      "card_attrs": ["audio_type", "brand"],
       "name": "Audio oprema",
       "parent_id": "tv-audio",
       "attributes": [
@@ -639,6 +677,7 @@
     },
     {
       "id": "photography",
+      "card_attrs": ["camera_type", "brand"],
       "name": "Fotoaparati i kamere",
       "parent_id": "tv-audio",
       "attributes": [
@@ -650,7 +689,7 @@
           "searchable": true,
           "values": ["DSLR", "Mirrorless", "Kompaktni", "Akcijska kamera (GoPro)"]
         },
-        {"key": "megapixels", "label": "Megapikseli", "type": "number", "required": false, "searchable": false},
+        {"key": "megapixels", "label": "Megapikseli", "type": "number", "required": false, "searchable": false, "unit": "MP"},
         {"key": "includes_lens", "label": "Uključuje objektiv", "type": "boolean", "required": false, "searchable": true},
         {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true}
       ]
@@ -662,6 +701,7 @@
     },
     {
       "id": "furniture",
+      "card_attrs": ["material", "condition"],
       "name": "Namještaj",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -671,6 +711,7 @@
     },
     {
       "id": "sofas",
+      "card_attrs": ["seats", "sofa_type", "material"],
       "name": "Sofe i fotelje",
       "parent_id": "furniture",
       "attributes": [
@@ -680,6 +721,7 @@
     },
     {
       "id": "tables",
+      "card_attrs": ["table_type", "material", "condition"],
       "name": "Stolovi",
       "parent_id": "furniture",
       "attributes": [
@@ -694,6 +736,7 @@
     },
     {
       "id": "beds",
+      "card_attrs": ["bed_size", "includes_mattress", "material"],
       "name": "Kreveti",
       "parent_id": "furniture",
       "attributes": [
@@ -703,6 +746,7 @@
     },
     {
       "id": "mattresses",
+      "card_attrs": ["mattress_size", "mattress_type", "material"],
       "name": "Madraci",
       "parent_id": "furniture",
       "attributes": [
@@ -736,6 +780,7 @@
     },
     {
       "id": "garden-furniture",
+      "card_attrs": ["outdoor_material", "material", "condition"],
       "name": "Vrtni namještaj",
       "parent_id": "furniture",
       "attributes": [
@@ -750,6 +795,7 @@
     },
     {
       "id": "tools-diy",
+      "card_attrs": ["condition", "brand"],
       "name": "Alati i DIY oprema",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -759,6 +805,7 @@
     },
     {
       "id": "power-tools",
+      "card_attrs": ["tool_type", "power_source", "condition"],
       "name": "Električni alati",
       "parent_id": "tools-diy",
       "attributes": [
@@ -769,6 +816,7 @@
     },
     {
       "id": "hand-tools",
+      "card_attrs": ["hand_tool_type", "condition", "brand"],
       "name": "Ručni alati",
       "parent_id": "tools-diy",
       "attributes": [
@@ -777,6 +825,7 @@
     },
     {
       "id": "garden-tools",
+      "card_attrs": ["garden_tool_type", "condition", "brand"],
       "name": "Vrtni alati",
       "parent_id": "tools-diy",
       "attributes": [
@@ -785,6 +834,7 @@
     },
     {
       "id": "measuring-tools",
+      "card_attrs": ["measure_type", "condition", "brand"],
       "name": "Mjerni instrumenti",
       "parent_id": "tools-diy",
       "attributes": [
@@ -793,6 +843,7 @@
     },
     {
       "id": "welding",
+      "card_attrs": ["welding_type", "condition", "brand"],
       "name": "Oprema za zavarivanje",
       "parent_id": "tools-diy",
       "attributes": [
@@ -801,18 +852,20 @@
     },
     {
       "id": "compressors",
+      "card_attrs": ["tank_liters", "condition", "brand"],
       "name": "Kompresori",
       "parent_id": "tools-diy",
       "attributes": [
-        {"key": "tank_liters", "label": "Volumen spremnika (L)", "type": "number", "required": false, "searchable": false}
+        {"key": "tank_liters", "label": "Volumen spremnika (L)", "type": "number", "required": false, "searchable": false, "unit": "L"}
       ]
     },
     {
       "id": "generators",
+      "card_attrs": ["power_kw", "fuel_type", "condition"],
       "name": "Agregati i generatori",
       "parent_id": "tools-diy",
       "attributes": [
-        {"key": "power_kw", "label": "Snaga (kW)", "type": "number", "required": true, "searchable": true},
+        {"key": "power_kw", "label": "Snaga (kW)", "type": "number", "required": true, "searchable": true, "unit": "kW"},
         {"key": "fuel_type", "label": "Gorivo", "type": "string", "required": true, "searchable": true, "values": ["Benzin", "Dizel", "Plin (LPG)", "Struja (inverter)"]}
       ]
     },
@@ -848,6 +901,7 @@
     },
     {
       "id": "insulation",
+      "card_attrs": ["insulation_type"],
       "name": "Izolacija",
       "parent_id": "construction-materials",
       "attributes": [
@@ -862,6 +916,7 @@
     },
     {
       "id": "roofing",
+      "card_attrs": ["roof_type"],
       "name": "Krovni materijal",
       "parent_id": "construction-materials",
       "attributes": [
@@ -870,6 +925,7 @@
     },
     {
       "id": "tiles",
+      "card_attrs": ["tile_type", "tile_size_cm"],
       "name": "Keramičke pločice",
       "parent_id": "construction-materials",
       "attributes": [
@@ -879,6 +935,7 @@
     },
     {
       "id": "flooring",
+      "card_attrs": ["floor_type"],
       "name": "Podne obloge",
       "parent_id": "construction-materials",
       "attributes": [
@@ -887,6 +944,7 @@
     },
     {
       "id": "paints",
+      "card_attrs": ["paint_type", "container_liters"],
       "name": "Boje i lakovi",
       "parent_id": "construction-materials",
       "attributes": [
@@ -902,6 +960,7 @@
     },
     {
       "id": "windows-doors",
+      "card_attrs": ["product_type", "material"],
       "name": "Vrata i prozori",
       "parent_id": "construction-materials",
       "attributes": [
@@ -911,6 +970,7 @@
     },
     {
       "id": "plaster-facade",
+      "card_attrs": ["plaster_type"],
       "name": "Žbuka i fasade",
       "parent_id": "construction-materials",
       "attributes": [
@@ -937,6 +997,7 @@
     },
     {
       "id": "bbq",
+      "card_attrs": ["bbq_type"],
       "name": "Roštilji i oprema za roštiljanje",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -945,6 +1006,7 @@
     },
     {
       "id": "lawn-mowers",
+      "card_attrs": ["mower_type", "cutting_width_cm"],
       "name": "Kosilice i trimeri",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -954,6 +1016,7 @@
     },
     {
       "id": "plants-seeds",
+      "card_attrs": ["plant_type"],
       "name": "Biljke i sjeme",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -962,6 +1025,7 @@
     },
     {
       "id": "pools",
+      "card_attrs": ["pool_type"],
       "name": "Bazeni i oprema",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -976,6 +1040,7 @@
     },
     {
       "id": "firewood",
+      "card_attrs": ["wood_type"],
       "name": "Drva za ogrjev",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -984,6 +1049,7 @@
     },
     {
       "id": "irrigation",
+      "card_attrs": ["irrigation_type"],
       "name": "Pumpe i natapanje",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -1004,6 +1070,7 @@
     },
     {
       "id": "fencing",
+      "card_attrs": ["fence_type"],
       "name": "Ograde i ograđivanje",
       "parent_id": "garden-outdoor",
       "attributes": [
@@ -1012,6 +1079,7 @@
     },
     {
       "id": "home-appliances",
+      "card_attrs": ["brand", "energy_class", "condition"],
       "name": "Kućanski aparati",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1022,14 +1090,16 @@
     },
     {
       "id": "washing-machines",
+      "card_attrs": ["brand", "load_kg", "energy_class"],
       "name": "Perilice i sušilice",
       "parent_id": "home-appliances",
       "attributes": [
-        {"key": "load_kg", "label": "Kapacitet (kg)", "type": "number", "required": false, "searchable": true}
+        {"key": "load_kg", "label": "Kapacitet (kg)", "type": "number", "required": false, "searchable": true, "unit": "kg"}
       ]
     },
     {
       "id": "refrigerators",
+      "card_attrs": ["brand", "capacity_liters", "fridge_type"],
       "name": "Hladnjaci i zamrzivači",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1039,6 +1109,7 @@
     },
     {
       "id": "ovens-stoves",
+      "card_attrs": ["brand", "cooker_type", "energy_class"],
       "name": "Štednjaci i pećnice",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1047,6 +1118,7 @@
     },
     {
       "id": "dishwashers",
+      "card_attrs": ["place_settings", "brand", "energy_class"],
       "name": "Perilice posuđa",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1055,6 +1127,7 @@
     },
     {
       "id": "small-appliances",
+      "card_attrs": ["small_appliance_type", "brand", "energy_class"],
       "name": "Mali kućanski aparati",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1063,6 +1136,7 @@
     },
     {
       "id": "vacuum-cleaners",
+      "card_attrs": ["brand", "vacuum_type", "energy_class"],
       "name": "Usisavači",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1071,6 +1145,7 @@
     },
     {
       "id": "coffee-machines",
+      "card_attrs": ["brand", "coffee_type", "energy_class"],
       "name": "Aparati za kavu",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1079,6 +1154,7 @@
     },
     {
       "id": "sewing-machines",
+      "card_attrs": ["sewing_type", "brand", "energy_class"],
       "name": "Šivaći strojevi",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1087,6 +1163,7 @@
     },
     {
       "id": "air-treatment",
+      "card_attrs": ["air_type", "brand", "energy_class"],
       "name": "Pročistači i ovlaživači zraka",
       "parent_id": "home-appliances",
       "attributes": [
@@ -1107,23 +1184,26 @@
     },
     {
       "id": "air-conditioners",
+      "card_attrs": ["power_btu", "heat_pump"],
       "name": "Klima uređaji",
       "parent_id": "heating-cooling",
       "attributes": [
-        {"key": "power_btu", "label": "Snaga (BTU)", "type": "number", "required": true, "searchable": true},
+        {"key": "power_btu", "label": "Snaga (BTU)", "type": "number", "required": true, "searchable": true, "unit": "BTU"},
         {"key": "heat_pump", "label": "Dizalica topline", "type": "boolean", "required": false, "searchable": true}
       ]
     },
     {
       "id": "boilers-water",
+      "card_attrs": ["tank_liters"],
       "name": "Boileri i bojleri",
       "parent_id": "heating-cooling",
       "attributes": [
-        {"key": "tank_liters", "label": "Volumen (L)", "type": "number", "required": true, "searchable": true}
+        {"key": "tank_liters", "label": "Volumen (L)", "type": "number", "required": true, "searchable": true, "unit": "L"}
       ]
     },
     {
       "id": "radiators",
+      "card_attrs": ["radiator_type"],
       "name": "Radijatori",
       "parent_id": "heating-cooling",
       "attributes": [
@@ -1132,6 +1212,7 @@
     },
     {
       "id": "fireplaces-stoves",
+      "card_attrs": ["stove_type"],
       "name": "Kamini i peći na drva",
       "parent_id": "heating-cooling",
       "attributes": [
@@ -1146,15 +1227,17 @@
     },
     {
       "id": "heat-pumps",
+      "card_attrs": ["pump_type", "power_kw"],
       "name": "Dizalice topline",
       "parent_id": "heating-cooling",
       "attributes": [
         {"key": "pump_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Zrak-voda", "Zrak-zrak", "Voda-voda", "Tlo-voda"]},
-        {"key": "power_kw", "label": "Snaga (kW)", "type": "number", "required": false, "searchable": true}
+        {"key": "power_kw", "label": "Snaga (kW)", "type": "number", "required": false, "searchable": true, "unit": "kW"}
       ]
     },
     {
       "id": "kitchenware",
+      "card_attrs": ["kitchen_type"],
       "name": "Kuhinjski pribor i posuđe",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1163,6 +1246,7 @@
     },
     {
       "id": "home-textile",
+      "card_attrs": ["textile_type"],
       "name": "Tekstil, posteljina i zavjese",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1171,6 +1255,7 @@
     },
     {
       "id": "lighting",
+      "card_attrs": ["lighting_type"],
       "name": "Rasvjeta",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1179,6 +1264,7 @@
     },
     {
       "id": "bathroom-sanitary",
+      "card_attrs": ["sanitary_type"],
       "name": "Kupaonica i sanitarije",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1187,6 +1273,7 @@
     },
     {
       "id": "cleaning-supplies",
+      "card_attrs": ["cleaning_type"],
       "name": "Sredstva i oprema za čišćenje",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1195,6 +1282,7 @@
     },
     {
       "id": "home-decor",
+      "card_attrs": ["decor_type"],
       "name": "Dekoracije i ukrasi za dom",
       "parent_id": "house-garden-tools",
       "attributes": [
@@ -1203,6 +1291,7 @@
     },
     {
       "id": "fashion-beauty",
+      "card_attrs": ["condition"],
       "name": "Moda i ljepota",
       "attributes": [
         {"key": "condition", "label": "Stanje", "type": "string", "required": true, "searchable": true, "values": ["Novo", "Kao novo", "Rabljeno"]}
@@ -1210,6 +1299,7 @@
     },
     {
       "id": "clothing",
+      "card_attrs": ["size", "brand", "condition"],
       "name": "Odjeća",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1231,6 +1321,7 @@
     },
     {
       "id": "kids-clothing",
+      "card_attrs": ["age_months", "size", "brand"],
       "name": "Dječja odjeća",
       "parent_id": "clothing",
       "attributes": [
@@ -1239,6 +1330,7 @@
     },
     {
       "id": "jackets-coats",
+      "card_attrs": ["clothing_type", "size", "brand"],
       "name": "Jakne i kaputi",
       "parent_id": "clothing",
       "attributes": [
@@ -1253,6 +1345,7 @@
     },
     {
       "id": "pants-jeans",
+      "card_attrs": ["pants_length", "size", "brand"],
       "name": "Hlače i traperice",
       "parent_id": "clothing",
       "attributes": [
@@ -1291,6 +1384,7 @@
     },
     {
       "id": "shoes",
+      "card_attrs": ["shoe_size", "brand", "condition"],
       "name": "Obuća",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1360,6 +1454,7 @@
     },
     {
       "id": "bags",
+      "card_attrs": ["bag_type", "brand", "condition"],
       "name": "Torbe i torbice",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1369,6 +1464,7 @@
     },
     {
       "id": "beauty-cosmetics",
+      "card_attrs": ["product_type", "condition"],
       "name": "Ljepota i kozmetika",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1377,6 +1473,7 @@
     },
     {
       "id": "fashion-accessories",
+      "card_attrs": ["accessory_type", "condition"],
       "name": "Modni dodaci",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1385,6 +1482,7 @@
     },
     {
       "id": "sunglasses",
+      "card_attrs": ["glasses_type", "lens_tech", "condition"],
       "name": "Naočale",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1394,6 +1492,7 @@
     },
     {
       "id": "workwear",
+      "card_attrs": ["workwear_type", "condition"],
       "name": "Radna odjeća",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1408,6 +1507,7 @@
     },
     {
       "id": "jewelry-watches",
+      "card_attrs": ["material", "condition"],
       "name": "Nakit i satovi",
       "parent_id": "fashion-beauty",
       "attributes": [
@@ -1416,6 +1516,7 @@
     },
     {
       "id": "watches",
+      "card_attrs": ["brand", "movement", "material"],
       "name": "Satovi",
       "parent_id": "jewelry-watches",
       "attributes": [
@@ -1426,11 +1527,12 @@
     },
     {
       "id": "gold-jewelry",
+      "card_attrs": ["karat", "weight_grams", "material"],
       "name": "Zlatni nakit",
       "parent_id": "jewelry-watches",
       "attributes": [
         {"key": "karat", "label": "Karat", "type": "number", "required": false, "searchable": true},
-        {"key": "weight_grams", "label": "Težina (g)", "type": "number", "required": false, "searchable": true}
+        {"key": "weight_grams", "label": "Težina (g)", "type": "number", "required": false, "searchable": true, "unit": "g"}
       ]
     },
     {
@@ -1488,6 +1590,7 @@
     },
     {
       "id": "baby-strollers",
+      "card_attrs": ["stroller_type", "condition"],
       "name": "Kolica za bebe",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1497,6 +1600,7 @@
     },
     {
       "id": "car-seats",
+      "card_attrs": ["age_group", "condition"],
       "name": "Autosjedalice",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1506,6 +1610,7 @@
     },
     {
       "id": "baby-furniture",
+      "card_attrs": ["furniture_type", "condition"],
       "name": "Namještaj za bebe",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1515,6 +1620,7 @@
     },
     {
       "id": "baby-care",
+      "card_attrs": ["care_type"],
       "name": "Oprema za njegu bebe",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1523,6 +1629,7 @@
     },
     {
       "id": "baby-feeding",
+      "card_attrs": ["feeding_type"],
       "name": "Hranjenje bebe",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1531,6 +1638,7 @@
     },
     {
       "id": "toys",
+      "card_attrs": ["age_range"],
       "name": "Igračke",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1545,6 +1653,7 @@
     },
     {
       "id": "lego-building",
+      "card_attrs": ["piece_count", "lego_theme", "age_range"],
       "name": "Lego i kockice",
       "parent_id": "toys",
       "attributes": [
@@ -1554,6 +1663,7 @@
     },
     {
       "id": "remote-models",
+      "card_attrs": ["remote_type", "scale", "age_range"],
       "name": "Daljinski autići i modeli",
       "parent_id": "toys",
       "attributes": [
@@ -1563,6 +1673,7 @@
     },
     {
       "id": "puzzles-games",
+      "card_attrs": ["game_type", "age_range"],
       "name": "Puzzle i društvene igre",
       "parent_id": "toys",
       "attributes": [
@@ -1571,6 +1682,7 @@
     },
     {
       "id": "outdoor-toys",
+      "card_attrs": ["outdoor_type"],
       "name": "Igračke za van (ljuljačke, vrtići)",
       "parent_id": "kids-baby",
       "attributes": [
@@ -1590,18 +1702,20 @@
     },
     {
       "id": "bicycles",
+      "card_attrs": ["bike_type", "year", "frame_size"],
       "name": "Bicikli",
       "parent_id": "sports-hobby",
       "attributes": [
         {"key": "bike_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Gradski", "Brdski (MTB)", "Cestovni", "E-bicikl", "Dječji", "BMX", "Električni"]},
         {"key": "frame_size", "label": "Veličina okvira", "type": "string", "required": false, "searchable": true, "values": ["XS (13-15\")", "S (15-17\")", "M (17-19\")", "L (19-21\")", "XL (21-23\")"]},
-        {"key": "wheel_size_inch", "label": "Veličina kotača (inča)", "type": "number", "required": false, "searchable": true},
+        {"key": "wheel_size_inch", "label": "Veličina kotača (inča)", "type": "number", "required": false, "searchable": true, "unit": "in"},
         {"key": "brand", "label": "Marka", "type": "string", "required": false, "searchable": true},
         {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true}
       ]
     },
     {
       "id": "fitness-sport",
+      "card_attrs": ["equipment_type"],
       "name": "Fitness i sportska oprema",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1610,6 +1724,7 @@
     },
     {
       "id": "music-instruments",
+      "card_attrs": ["instrument_type", "brand"],
       "name": "Glazbeni instrumenti",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1619,6 +1734,7 @@
     },
     {
       "id": "camping",
+      "card_attrs": ["camping_type"],
       "name": "Kamp i planinarenje",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1627,6 +1743,7 @@
     },
     {
       "id": "fishing",
+      "card_attrs": ["fishing_type"],
       "name": "Ribolov",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1635,6 +1752,7 @@
     },
     {
       "id": "hunting",
+      "card_attrs": ["hunting_type"],
       "name": "Lov i oprema",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1643,6 +1761,7 @@
     },
     {
       "id": "team-sports",
+      "card_attrs": ["sport_type", "team_gear"],
       "name": "Timski sportovi (nogomet, košarka)",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1652,6 +1771,7 @@
     },
     {
       "id": "water-sports",
+      "card_attrs": ["water_type"],
       "name": "Vodeni sportovi",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1660,6 +1780,7 @@
     },
     {
       "id": "winter-sports",
+      "card_attrs": ["winter_type"],
       "name": "Zimski sportovi",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1668,6 +1789,7 @@
     },
     {
       "id": "racket-sports",
+      "card_attrs": ["racket_type"],
       "name": "Tenis i sportovi reketom",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1676,6 +1798,7 @@
     },
     {
       "id": "skate-rollers",
+      "card_attrs": ["skate_type"],
       "name": "Rolanje i skateboard",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1684,6 +1807,7 @@
     },
     {
       "id": "tickets-events",
+      "card_attrs": ["event_type", "event_date"],
       "name": "Ulaznice i događaji",
       "parent_id": "sports-hobby",
       "attributes": [
@@ -1698,6 +1822,7 @@
     },
     {
       "id": "jobs",
+      "card_attrs": ["employment_type"],
       "name": "Poslovi (Zapošljavanje)",
       "parent_id": "jobs-services",
       "attributes": [
@@ -1706,6 +1831,7 @@
     },
     {
       "id": "it-jobs",
+      "card_attrs": ["role", "employment_type"],
       "name": "IT i programiranje",
       "parent_id": "jobs",
       "attributes": [
@@ -1714,6 +1840,7 @@
     },
     {
       "id": "construction-jobs",
+      "card_attrs": ["trade", "employment_type"],
       "name": "Građevina i zanati",
       "parent_id": "jobs",
       "attributes": [
@@ -1728,6 +1855,7 @@
     },
     {
       "id": "hospitality-jobs",
+      "card_attrs": ["role", "employment_type"],
       "name": "Ugostiteljstvo i turizam",
       "parent_id": "jobs",
       "attributes": [
@@ -1742,6 +1870,7 @@
     },
     {
       "id": "delivery-jobs",
+      "card_attrs": ["role", "employment_type"],
       "name": "Dostava i logistika",
       "parent_id": "jobs",
       "attributes": [
@@ -1750,6 +1879,7 @@
     },
     {
       "id": "care-jobs",
+      "card_attrs": ["role", "employment_type"],
       "name": "Njega i briga o drugima",
       "parent_id": "jobs",
       "attributes": [
@@ -1764,6 +1894,7 @@
     },
     {
       "id": "education-jobs",
+      "card_attrs": ["role", "employment_type"],
       "name": "Obrazovanje i znanost",
       "parent_id": "jobs",
       "attributes": [
@@ -1772,6 +1903,7 @@
     },
     {
       "id": "medical-jobs",
+      "card_attrs": ["role", "employment_type"],
       "name": "Zdravstvo",
       "parent_id": "jobs",
       "attributes": [
@@ -1798,6 +1930,7 @@
     },
     {
       "id": "home-renovation",
+      "card_attrs": ["service_type"],
       "name": "Majstori za kuću",
       "parent_id": "services",
       "attributes": [
@@ -1806,6 +1939,7 @@
     },
     {
       "id": "cleaning-services",
+      "card_attrs": ["cleaning_kind"],
       "name": "Čišćenje",
       "parent_id": "services",
       "attributes": [
@@ -1814,6 +1948,7 @@
     },
     {
       "id": "transport-services",
+      "card_attrs": ["transport_type"],
       "name": "Prijevoz i dostava",
       "parent_id": "services",
       "attributes": [
@@ -1822,6 +1957,7 @@
     },
     {
       "id": "repair-services",
+      "card_attrs": ["repair_type"],
       "name": "Servisi i popravci",
       "parent_id": "services",
       "attributes": [
@@ -1830,6 +1966,7 @@
     },
     {
       "id": "beauty-services",
+      "card_attrs": ["service_type"],
       "name": "Ljepota i njega",
       "parent_id": "services",
       "attributes": [
@@ -1838,6 +1975,7 @@
     },
     {
       "id": "health-services",
+      "card_attrs": ["service_type"],
       "name": "Zdravstvene usluge",
       "parent_id": "services",
       "attributes": [
@@ -1846,6 +1984,7 @@
     },
     {
       "id": "automotive-services",
+      "card_attrs": ["service_type"],
       "name": "Auto servisi",
       "parent_id": "services",
       "attributes": [
@@ -1854,6 +1993,7 @@
     },
     {
       "id": "event-services",
+      "card_attrs": ["event_kind"],
       "name": "Organizacija događaja",
       "parent_id": "services",
       "attributes": [
@@ -1862,6 +2002,7 @@
     },
     {
       "id": "it-services",
+      "card_attrs": ["service_type"],
       "name": "IT usluge",
       "parent_id": "services",
       "attributes": [
@@ -1870,6 +2011,7 @@
     },
     {
       "id": "consulting-services",
+      "card_attrs": ["service_type"],
       "name": "Konzultacije i pravne usluge",
       "parent_id": "services",
       "attributes": [
@@ -1878,6 +2020,7 @@
     },
     {
       "id": "photo-video-services",
+      "card_attrs": ["service_type"],
       "name": "Foto i video usluge",
       "parent_id": "services",
       "attributes": [
@@ -1897,6 +2040,7 @@
     },
     {
       "id": "agriculture",
+      "card_attrs": ["agri_type"],
       "name": "Poljoprivreda (uklj. traktore)",
       "parent_id": "business-industrial",
       "attributes": [
@@ -1905,10 +2049,11 @@
     },
     {
       "id": "tractors",
+      "card_attrs": ["power_hp", "year", "drive_type"],
       "name": "Traktori",
       "parent_id": "agriculture",
       "attributes": [
-        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": true, "searchable": true},
+        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": true, "searchable": true, "unit": "KS"},
         {"key": "drive_type", "label": "Pogon", "type": "string", "required": false, "searchable": true, "values": ["4x2", "4x4", "Gusjeničar"]},
         {"key": "year", "label": "Godište", "type": "number", "required": false, "searchable": true},
         {"key": "working_hours", "label": "Sati rada", "type": "number", "required": false, "searchable": true}
@@ -1916,6 +2061,7 @@
     },
     {
       "id": "agri-attachments",
+      "card_attrs": ["attachment_type", "agri_type"],
       "name": "Priključci i oruđa",
       "parent_id": "agriculture",
       "attributes": [
@@ -1924,14 +2070,16 @@
     },
     {
       "id": "harvesters",
+      "card_attrs": ["power_hp", "agri_type"],
       "name": "Kombajni i žitne kosilice",
       "parent_id": "agriculture",
       "attributes": [
-        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": false, "searchable": true}
+        {"key": "power_hp", "label": "Snaga (KS)", "type": "number", "required": false, "searchable": true, "unit": "KS"}
       ]
     },
     {
       "id": "machinery",
+      "card_attrs": ["machine_type", "year", "working_hours"],
       "name": "Profesionalni strojevi",
       "parent_id": "business-industrial",
       "attributes": [
@@ -1942,14 +2090,16 @@
     },
     {
       "id": "excavators",
+      "card_attrs": ["weight_tons", "year", "machine_type"],
       "name": "Bageri i utovarivači",
       "parent_id": "machinery",
       "attributes": [
-        {"key": "weight_tons", "label": "Težina (t)", "type": "number", "required": false, "searchable": true}
+        {"key": "weight_tons", "label": "Težina (t)", "type": "number", "required": false, "searchable": true, "unit": "t"}
       ]
     },
     {
       "id": "forklifts",
+      "card_attrs": ["capacity_kg", "power_source", "machine_type"],
       "name": "Viličari",
       "parent_id": "machinery",
       "attributes": [
@@ -1959,14 +2109,16 @@
     },
     {
       "id": "trucks-vans",
+      "card_attrs": ["payload_kg", "machine_type", "year"],
       "name": "Kamioni i kombi vozila",
       "parent_id": "machinery",
       "attributes": [
-        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true}
+        {"key": "payload_kg", "label": "Nosivost (kg)", "type": "number", "required": false, "searchable": true, "unit": "kg"}
       ]
     },
     {
       "id": "industrial-equipment",
+      "card_attrs": ["equipment_type"],
       "name": "Industrijska oprema",
       "parent_id": "business-industrial",
       "attributes": [
@@ -1975,6 +2127,7 @@
     },
     {
       "id": "business-equipment",
+      "card_attrs": ["equipment_type"],
       "name": "Uredska i poslovna oprema",
       "parent_id": "business-industrial",
       "attributes": [
@@ -1983,6 +2136,7 @@
     },
     {
       "id": "restaurant-equipment",
+      "card_attrs": ["equipment_type"],
       "name": "Ugostiteljska oprema",
       "parent_id": "business-industrial",
       "attributes": [
@@ -1991,6 +2145,7 @@
     },
     {
       "id": "shop-equipment",
+      "card_attrs": ["equipment_type"],
       "name": "Trgovačka oprema",
       "parent_id": "business-industrial",
       "attributes": [
@@ -1999,6 +2154,7 @@
     },
     {
       "id": "woodworking",
+      "card_attrs": ["machine_type"],
       "name": "Strojevi za obradu drva",
       "parent_id": "business-industrial",
       "attributes": [
@@ -2007,6 +2163,7 @@
     },
     {
       "id": "metalworking",
+      "card_attrs": ["machine_type"],
       "name": "Strojevi za obradu metala",
       "parent_id": "business-industrial",
       "attributes": [
@@ -2020,6 +2177,7 @@
     },
     {
       "id": "dogs",
+      "card_attrs": ["breed", "age_years", "sex"],
       "name": "Psi",
       "parent_id": "pets",
       "attributes": [
@@ -2033,6 +2191,7 @@
     },
     {
       "id": "cats",
+      "card_attrs": ["breed", "age_years", "sex"],
       "name": "Mačke",
       "parent_id": "pets",
       "attributes": [
@@ -2044,6 +2203,7 @@
     },
     {
       "id": "other-animals",
+      "card_attrs": ["animal_type"],
       "name": "Ptice, ribe i teraristika",
       "parent_id": "pets",
       "attributes": [
@@ -2052,6 +2212,7 @@
     },
     {
       "id": "pet-equipment",
+      "card_attrs": ["item_type"],
       "name": "Oprema za ljubimce",
       "parent_id": "pets",
       "attributes": [
@@ -2060,6 +2221,7 @@
     },
     {
       "id": "animal-feed",
+      "card_attrs": ["animal"],
       "name": "Hrana za životinje",
       "parent_id": "pets",
       "attributes": [
@@ -2073,11 +2235,12 @@
     },
     {
       "id": "campers",
+      "card_attrs": ["length_m", "berths_count", "camper_type"],
       "name": "Kamp kućice i prikolice",
       "parent_id": "motor-vehicles",
       "attributes": [
         {"key": "camper_type", "label": "Tip", "type": "string", "required": true, "searchable": true, "values": ["Kamp kućica (motorhome)", "Kamp prikolica (caravan)", "Kombi kamp vozilo"]},
-        {"key": "length_m", "label": "Dužina (m)", "type": "number", "required": false, "searchable": true},
+        {"key": "length_m", "label": "Dužina (m)", "type": "number", "required": false, "searchable": true, "unit": "m"},
         {"key": "berths_count", "label": "Broj ležajeva", "type": "number", "required": false, "searchable": true},
         {"key": "has_bathroom", "label": "Kupaonica i WC", "type": "boolean", "required": false, "searchable": true},
         {"key": "has_heating", "label": "Grijanje", "type": "boolean", "required": false, "searchable": true}
@@ -2085,6 +2248,7 @@
     },
     {
       "id": "wearables",
+      "card_attrs": ["wearable_type", "model", "connectivity"],
       "name": "Pametni satovi i nosiva elektronika",
       "parent_id": "electronics",
       "attributes": [
@@ -2095,6 +2259,7 @@
     },
     {
       "id": "phone-accessories",
+      "card_attrs": ["accessory_type", "compatible_brand", "model"],
       "name": "Dodaci za mobitele",
       "parent_id": "phones",
       "attributes": [
@@ -2104,11 +2269,12 @@
     },
     {
       "id": "drones",
+      "card_attrs": ["drone_type", "flight_time_min", "camera_type"],
       "name": "Dronovi",
       "parent_id": "photography",
       "attributes": [
         {"key": "drone_type", "label": "Vrsta", "type": "string", "required": true, "searchable": true, "values": ["Hobi dron", "Dron s kamerom", "FPV dron", "Mini / kompaktni dron", "Dijelovi i oprema"]},
-        {"key": "flight_time_min", "label": "Vrijeme leta (min)", "type": "number", "required": false, "searchable": false},
+        {"key": "flight_time_min", "label": "Vrijeme leta (min)", "type": "number", "required": false, "searchable": false, "unit": "min"},
         {"key": "camera_included", "label": "Uključena kamera", "type": "boolean", "required": false, "searchable": true}
       ]
     }

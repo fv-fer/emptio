@@ -47,6 +47,7 @@ type Publisher interface {
 type Storage interface {
 	EnsureBucket(ctx context.Context, bucket string) error
 	Put(ctx context.Context, bucket, key string, r io.Reader, size int64, contentType string) error
+	Get(ctx context.Context, bucket, key string) ([]byte, error)
 	PresignedURL(ctx context.Context, bucket, key string, ttl time.Duration) (string, error)
 }
 
@@ -310,6 +311,33 @@ func (s *Service) AttachmentURL(ctx context.Context, userID, conversationID, att
 		return "", sharederrors.ErrInvalidInput("unknown attachment size")
 	}
 	return s.storage.PresignedURL(ctx, bucketChat, key, presignTTL)
+}
+
+// AttachmentBytes streams one attachment size as raw bytes. Browsers cannot
+// attach JWT headers to a presigned MinIO URL (minio:9000 is docker-network
+// only anyway), so the web UI fetches bytes through the gateway instead.
+// Same participant/ownership checks as AttachmentURL.
+func (s *Service) AttachmentBytes(ctx context.Context, userID, conversationID, attID, size string) ([]byte, string, error) {
+	ok, err := s.repo.IsParticipant(ctx, conversationID, userID)
+	if err != nil {
+		return nil, "", err
+	}
+	if !ok {
+		return nil, "", sharederrors.ErrNotFound
+	}
+	att, err := s.loadAttachmentFor(ctx, conversationID, attID)
+	if err != nil {
+		return nil, "", err
+	}
+	key, ok := att.Keys[size]
+	if !ok {
+		return nil, "", sharederrors.ErrInvalidInput("unknown attachment size")
+	}
+	body, err := s.storage.Get(ctx, bucketChat, key)
+	if err != nil {
+		return nil, "", err
+	}
+	return body, att.ContentType, nil
 }
 
 // contentTypeFor maps a processed file extension to its MIME type.

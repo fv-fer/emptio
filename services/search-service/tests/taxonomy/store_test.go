@@ -108,3 +108,31 @@ func TestStoreApplyReplacesSnapshot(t *testing.T) {
 		t.Fatalf("Roots = %v, want [new]", got)
 	}
 }
+
+func TestStoreCardAttrsCuratedAndDerived(t *testing.T) {
+	s := taxonomy.NewStore()
+	s.Apply([]taxonomy.Category{
+		{ID: "root", Name: "Root", Attributes: []taxonomy.AttrDef{
+			{Key: "brand", Label: "Brand", Type: taxonomy.TypeString, Searchable: true},
+			{Key: "has_warranty", Label: "Warranty", Type: taxonomy.TypeBoolean, Searchable: true},
+		}},
+		{ID: "cars", Name: "Cars", ParentID: ptr("root"), CardAttrs: []string{"year", "mileage_km", "color"}, Attributes: []taxonomy.AttrDef{
+			{Key: "year", Label: "Godište", Type: taxonomy.TypeNumber, Searchable: true},
+			{Key: "mileage_km", Label: "Kilometraža", Type: taxonomy.TypeNumber, Searchable: true},
+			{Key: "color", Label: "Boja", Type: taxonomy.TypeString, Searchable: true},
+		}},
+		// No curated card attrs: derived from the resolved (inherited)
+		// schema — non-boolean searchable first, booleans as padding.
+		{ID: "leaf", Name: "Leaf", ParentID: ptr("root")},
+	})
+
+	if got := s.CardAttrs("cars"); len(got) != 3 || got[0] != "year" || got[1] != "mileage_km" || got[2] != "color" {
+		t.Fatalf("CardAttrs(cars) = %v, want [year mileage_km color]", got)
+	}
+	if got := s.CardAttrs("leaf"); len(got) != 2 || got[0] != "brand" || got[1] != "has_warranty" {
+		t.Fatalf("CardAttrs(leaf) = %v, want [brand has_warranty] (only two searchable keys exist)", got)
+	}
+	if got := s.CardAttrs("nope"); len(got) != 0 {
+		t.Fatalf("CardAttrs(nope) = %v, want empty", got)
+	}
+}

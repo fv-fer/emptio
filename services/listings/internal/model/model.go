@@ -7,6 +7,8 @@ const (
 	StatusSold     = "sold"
 	StatusArchived = "archived"
 
+	LocationTypeCountry       = "country"
+	LocationTypeCounty        = "county"
 	LocationTypeCity          = "city"
 	LocationTypeNeighbourhood = "neighbourhood"
 
@@ -101,12 +103,20 @@ type AttributeDef struct {
 	Type       AttributeType `json:"type"`
 	Required   bool          `json:"required"`
 	Searchable bool          `json:"searchable"`
-	Values     []string      `json:"values,omitempty"`
+	// InSearch marks attributes exposed in search UIs. For a category with a
+	// curated search_template only the listed keys are true; every other
+	// category exposes all its searchable attributes.
+	InSearch bool     `json:"in_search"`
+	Values   []string `json:"values,omitempty"`
+	// Unit is the display unit appended to the value on cards, e.g. "km"
+	// for mileage_km or "GB" for storage_gb. Empty means no unit.
+	Unit string `json:"unit"`
 }
 
-// Location is a single row of the unified locations table: type is "city" or
-// "neighbourhood"; a neighbourhood's ParentID points at its city. Both carry
-// their own lat/lon (small cities simply have no neighbourhood rows).
+// Location is a single row of the unified locations table. The hierarchy is
+// country -> county (županija) -> city -> neighbourhood; a row's ParentID
+// points at its parent in the same table. All rows carry their own lat/lon
+// (small cities simply have no neighbourhood rows).
 type Location struct {
 	ID       string   `json:"id"`
 	Type     string   `json:"type"`

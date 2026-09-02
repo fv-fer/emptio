@@ -36,14 +36,25 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			name TEXT NOT NULL,
 			parent_id TEXT REFERENCES categories(id)
 		)`,
+		// Curated "show for search" templates: a non-null, non-empty list
+		// restricts which attribute keys search UIs expose for this category
+		// (in_search=true only for listed keys); NULL/empty = all searchable.
+		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS search_template TEXT[]`,
+		// Curated "show on listing card" attribute keys (two per category).
+		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS card_attrs TEXT[] DEFAULT '{}'`,
 		`CREATE TABLE IF NOT EXISTS locations (
 			id TEXT PRIMARY KEY,
-			type TEXT NOT NULL CHECK (type IN ('city', 'neighbourhood')),
+			type TEXT NOT NULL CHECK (type IN ('country', 'county', 'city', 'neighbourhood')),
 			name TEXT NOT NULL,
 			parent_id TEXT REFERENCES locations(id),
 			lat DOUBLE PRECISION NOT NULL,
 			lon DOUBLE PRECISION NOT NULL
 		)`,
+		// Widen the type check for databases created before country/county
+		// seeding existed (CREATE TABLE IF NOT EXISTS never touches it).
+		`ALTER TABLE locations DROP CONSTRAINT IF EXISTS locations_type_check,
+			ADD CONSTRAINT locations_type_check
+			CHECK (type IN ('country', 'county', 'city', 'neighbourhood'))`,
 		`CREATE TABLE IF NOT EXISTS listings (
 			id TEXT PRIMARY KEY,
 			seller_id TEXT NOT NULL,
@@ -70,6 +81,7 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			PRIMARY KEY (category_id, key)
 		)`,
 		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS values TEXT[]`,
+		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT ''`,
 		`CREATE TABLE IF NOT EXISTS reports (
 			id TEXT PRIMARY KEY,
 			listing_id TEXT NOT NULL REFERENCES listings(id),

@@ -115,6 +115,7 @@ func listingEvent(evtType, status string) map[string]interface{} {
 		"location_id": "loc-vienna", "lat": nil, "lon": nil,
 		"attributes": "{}", "status": status, "created_at": int64(1700000000),
 		"updated_at": int64(1700000000),
+		"image_urls": []interface{}{"http://localhost:8080/api/v1/media/med-1"},
 	}
 }
 
@@ -179,6 +180,10 @@ func TestRunCreatedUpsertsDocument(t *testing.T) {
 	}
 	if doc["condition"] != "used" {
 		t.Fatalf("condition = %v, want used", doc["condition"])
+	}
+	imgs, ok := doc["image_urls"].([]string)
+	if !ok || len(imgs) != 1 || imgs[0] != "http://localhost:8080/api/v1/media/med-1" {
+		t.Fatalf("image_urls = %v, want one media URL", doc["image_urls"])
 	}
 	// lat/lon were nil in the event: no plain lat/lon fields and no _geo
 	// object (Meilisearch geo filters match on _geo only).
@@ -313,7 +318,7 @@ func TestEnsureIndexConfiguresAttributes(t *testing.T) {
 			t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
 		}
 	}
-	wantSortable := []string{"price_cents", "created_at"}
+	wantSortable := []string{"price_cents", "created_at", "views"}
 	if len(ms.sortable) != len(wantSortable) {
 		t.Fatalf("sortable = %v, want %v", ms.sortable, wantSortable)
 	}
@@ -357,6 +362,12 @@ func catDef(id, name string, parent *string, attrs []map[string]interface{}) map
 func attrDef(key, label, typ string, required, searchable bool) map[string]interface{} {
 	return map[string]interface{}{
 		"key": key, "label": label, "type": typ, "required": required, "searchable": searchable,
+	}
+}
+
+func attrDefUnit(key, label, typ string, required, searchable bool, unit string) map[string]interface{} {
+	return map[string]interface{}{
+		"key": key, "label": label, "type": typ, "required": required, "searchable": searchable, "unit": unit,
 	}
 }
 
@@ -520,3 +531,64 @@ func contains(hay []string, needle string) bool {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// catDefCard builds a category def with a curated card_attrs list.
+func catDefCard(id, name string, parent *string, attrs []map[string]interface{}, card []string) map[string]interface{} {
+	m := catDef(id, name, parent, attrs)
+	items := make([]interface{}, 0, len(card))
+	for _, k := range card {
+		items = append(items, k)
+	}
+	m["card_attrs"] = items
+	return m
+}
+
+// listingEventWithAttrs is listingEvent with a custom attributes payload and
+// the category id replaced.
+func listingEventWithAttrs(evtType, status, attrs string) map[string]interface{} {
+	m := listingEvent(evtType, status)
+	m["category_id"] = "cars"
+	m["attributes"] = attrs
+	return m
+}
+
+func TestRunCreatedUpsertsCardAttrs(t *testing.T) {
+	store := taxonomy.NewStore()
+	mr := &mockReader{messages: []kafka.Message{
+		wrappedTaxonomy(t, taxonomyEvent([]map[string]interface{}{
+			catDef("vehicles", "Vehicles", nil, nil),
+			catDefCard("cars", "Cars", ptr("vehicles"), []map[string]interface{}{
+				attrDef("year", "Godište", "number", true, true),
+				attrDefUnit("mileage_km", "Kilometraža (km)", "number", false, true, "km"),
+				attrDefUnit("power_hp", "Snaga (KS)", "number", false, true, "KS"),
+			}, []string{"year", "mileage_km", "power_hp"}),
+		})),
+		wrappedMessage(t, listingEventWithAttrs("created", "active", `{"year":"2015","mileage_km":"132000","power_hp":"140","brand":"Ford"}`)),
+	}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) > 0 })
+	if len(ms.upserts) != 1 {
+		t.Fatalf("upserts = %d, want 1", len(ms.upserts))
+	}
+	doc := ms.upserts[0]
+	cards, ok := doc["card_attrs"].([]map[string]any)
+	if !ok || len(cards) != 3 {
+		t.Fatalf("card_attrs = %#v, want three label/value pairs", doc["card_attrs"])
+	}
+	if cards[0]["key"] != "year" || cards[0]["label"] != "Godište" || cards[0]["value"] != "2015" || cards[0]["unit"] != "" {
+		t.Fatalf("card_attrs[0] = %v, want year/Godište/2015 with empty unit", cards[0])
+	}
+	if cards[1]["key"] != "mileage_km" || cards[1]["label"] != "Kilometraža (km)" || cards[1]["value"] != "132000" || cards[1]["unit"] != "km" {
+		t.Fatalf("card_attrs[1] = %v, want mileage_km/Kilometraža (km)/132000 with unit km", cards[1])
+	}
+	if cards[2]["key"] != "power_hp" || cards[2]["label"] != "Snaga (KS)" || cards[2]["value"] != "140" || cards[2]["unit"] != "KS" {
+		t.Fatalf("card_attrs[2] = %v, want power_hp/Snaga (KS)/140 with unit KS", cards[2])
+	}
+	// Raw attrs stay available for filtering.
+	if _, ok := doc["attrs"]; !ok {
+		t.Fatalf("attrs missing from doc: %#v", doc)
+	}
+}
