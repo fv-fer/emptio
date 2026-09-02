@@ -2,7 +2,7 @@ COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
 TOPICS := listings.created listings.updated listings.status_changed listings.reported user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq
 
-.PHONY: up down ps logs topics db seed-taxonomy clean setup test test-repo tidy gen-schemas build run
+.PHONY: up down ps logs topics db seed-taxonomy seed-data clean setup test test-repo tidy gen-schemas build run
 
 up: ## start all infra + services, then create databases + topics
 	$(COMPOSE) up -d --wait --build
@@ -35,8 +35,11 @@ db: ## create per-service databases (idempotent)
 			|| docker compose exec -T postgres psql -U emptio -d postgres -c "CREATE DATABASE $$db"; \
 	done
 
-seed-taxonomy: ## load canonical category + attribute schemas, publish taxonomy.changed (requires make up)
-	$(COMPOSE) run --rm seedtaxonomy -schemas /schemas/category_attributes.json
+seed-taxonomy: ## load canonical categories + locations into PG, publish taxonomy.changed (requires make up)
+	$(COMPOSE) run --rm seed-taxonomy -schemas /schemas/category_attributes.json -locations /schemas/locations.json
+
+seed-data: ## generate demo listings with photos via the gateway — 250 by default, override with COUNT= (requires make up)
+	python3 services/listings/scripts/seed-data/seed-demo-data.py --gateway http://localhost:8080 --total $(or $(COUNT),250)
 
 test: ## unit + black-box tests (no infra needed)
 	@cd internal/go && go test ./... -count=1

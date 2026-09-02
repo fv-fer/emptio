@@ -22,12 +22,28 @@ import (
 
 // CategoryDef is one category in the canonical file. Attributes are the
 // category's own definitions; children inherit ancestors' attributes (the
-// repository resolves inheritance at query time).
+// repository resolves inheritance at query time). SearchTemplate, when
+// non-empty, is the curated "show for search" attribute list for this
+// category (search UIs only expose the listed keys). CardAttrs, when
+// non-empty, is the curated pair of attribute keys shown on listing cards.
 type CategoryDef struct {
-	ID         string               `json:"id"`
-	Name       string               `json:"name"`
-	ParentID   *string              `json:"parent_id"`
-	Attributes []model.AttributeDef `json:"attributes"`
+	ID             string               `json:"id"`
+	Name           string               `json:"name"`
+	ParentID       *string              `json:"parent_id"`
+	SearchTemplate []string             `json:"search_template"`
+	CardAttrs      []string             `json:"card_attrs"`
+	Attributes     []model.AttributeDef `json:"attributes"`
+}
+
+// LocationDef is one row of the canonical locations file: country → county →
+// city → neighbourhood hierarchy, each with its own lat/lon.
+type LocationDef struct {
+	ID       string   `json:"id"`
+	Type     string   `json:"type"`
+	Name     string   `json:"name"`
+	ParentID *string  `json:"parent_id"`
+	Lat      *float64 `json:"lat"`
+	Lon      *float64 `json:"lon"`
 }
 
 // Load reads and parses the canonical category attributes JSON.
@@ -48,26 +64,80 @@ func Load(path string) ([]CategoryDef, error) {
 	return file.Categories, nil
 }
 
+// LoadLocations reads and parses the canonical locations JSON.
+func LoadLocations(path string) ([]LocationDef, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	var file struct {
+		Locations []LocationDef `json:"locations"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if len(file.Locations) == 0 {
+		return nil, fmt.Errorf("no locations in %s", path)
+	}
+	return file.Locations, nil
+}
+
 // Upsert inserts/updates categories and their attribute definitions
 // idempotently (safe to re-run after editing the canonical file).
 func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 	for _, c := range cats {
 		if _, err := pool.Exec(ctx,
-			`INSERT INTO categories (id, name, parent_id) VALUES ($1, $2, $3)
-			 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, parent_id = EXCLUDED.parent_id`,
-			c.ID, c.Name, c.ParentID); err != nil {
+			`INSERT INTO categories (id, name, parent_id, search_template, card_attrs) VALUES ($1, $2, $3, $4, $5)
+			 ON CONFLICT (id) DO UPDATE SET
+			   name = EXCLUDED.name, parent_id = EXCLUDED.parent_id,
+			   search_template = EXCLUDED.search_template,
+			   card_attrs = EXCLUDED.card_attrs`,
+			c.ID, c.Name, c.ParentID, c.SearchTemplate, c.CardAttrs); err != nil {
 			return fmt.Errorf("upsert category %s: %w", c.ID, err)
 		}
 		for _, a := range c.Attributes {
 			if _, err := pool.Exec(ctx,
-				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable, values)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7)
+				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable, values, unit)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				 ON CONFLICT (category_id, key) DO UPDATE SET
 				   label = EXCLUDED.label, type = EXCLUDED.type,
 				   required = EXCLUDED.required, searchable = EXCLUDED.searchable,
-				   values = EXCLUDED.values`,
-				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values); err != nil {
+				   values = EXCLUDED.values, unit = EXCLUDED.unit`,
+				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values, a.Unit); err != nil {
 				return fmt.Errorf("upsert attribute %s/%s: %w", c.ID, a.Key, err)
+			}
+		}
+	}
+	return nil
+}
+
+// UpsertLocations inserts/updates the unified locations table idempotently.
+// Parents (country/county) are written before their children so the self-FK
+// always resolves regardless of file order.
+func UpsertLocations(ctx context.Context, pool *pgxpool.Pool, locs []LocationDef) error {
+	insert := func(l LocationDef) error {
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO locations (id, type, name, parent_id, lat, lon)
+			 VALUES ($1, $2, $3, $4, $5, $6)
+			 ON CONFLICT (id) DO UPDATE SET
+			   type = EXCLUDED.type, name = EXCLUDED.name,
+			   parent_id = EXCLUDED.parent_id, lat = EXCLUDED.lat, lon = EXCLUDED.lon`,
+			l.ID, l.Type, l.Name, l.ParentID, l.Lat, l.Lon); err != nil {
+			return fmt.Errorf("upsert location %s: %w", l.ID, err)
+		}
+		return nil
+	}
+	for _, l := range locs {
+		if l.ParentID == nil {
+			if err := insert(l); err != nil {
+				return err
+			}
+		}
+	}
+	for _, l := range locs {
+		if l.ParentID != nil {
+			if err := insert(l); err != nil {
+				return err
 			}
 		}
 	}
@@ -100,11 +170,12 @@ func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef) err
 			attrs = append(attrs, map[string]interface{}{
 				"key": a.Key, "label": a.Label, "type": string(a.Type),
 				"required": a.Required, "searchable": a.Searchable,
-				"values": vals,
+				"values": vals, "unit": a.Unit,
 			})
 		}
 		catMaps = append(catMaps, map[string]interface{}{
 			"id": c.ID, "name": c.Name, "parent_id": c.ParentID, "attributes": attrs,
+			"card_attrs": c.CardAttrs,
 		})
 	}
 	evt := map[string]interface{}{

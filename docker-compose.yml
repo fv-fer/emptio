@@ -1,6 +1,6 @@
 # Root compose file — connects the two split files:
 #   docker/infrastructure.yml  (postgres, redpanda, console, redis, minio, meilisearch)
-#   docker/services.yml        (auth, listings, api-gateway, search, media, seedtaxonomy)
+#   docker/services.yml        (auth, listings, api-gateway, search, media, seed-taxonomy)
 #
 # `include:` merges both into one project, so every `docker compose` command
 # sees everything. Passwords come from .env (gitignored) with dev fallbacks.

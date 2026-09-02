@@ -1,0 +1,18 @@
+:root {
+  --bg:      oklch(0.982 0.008 245);
+  --surface: oklch(1 0 0);
+  --fg:      oklch(0.24 0.03 260);
+  --muted:   oklch(0.50 0.02 255);
+  --border:  oklch(0.912 0.01 255);
+  --accent:  oklch(0.55 0.16 252);
+  --accent-strong: oklch(0.47 0.17 253);
+  --sun:     oklch(0.88 0.13 95);
+  --sun-deep: oklch(0.47 0.12 72);
+  --success: oklch(0.54 0.13 152);
+  --danger:  oklch(0.52 0.19 27);
+  --sky:     oklch(0.82 0.075 230);
+  --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+  --sun-soft:    color-mix(in oklch, var(--sun) 34%, transparent);
+  --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
+  --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
+}

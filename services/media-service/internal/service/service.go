@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -32,6 +33,7 @@ type Repository interface {
 type Storage interface {
 	EnsureBucket(ctx context.Context, bucket string) error
 	Put(ctx context.Context, bucket, key string, r io.Reader, size int64, contentType string) error
+	Get(ctx context.Context, bucket, key string) ([]byte, error)
 	PresignedURL(ctx context.Context, bucket, key string, ttl time.Duration) (string, error)
 }
 
@@ -161,6 +163,49 @@ func (s *Service) Get(ctx context.Context, id string) (*model.Media, error) {
 		return nil, sharederrors.ErrNotFound
 	}
 	return m, nil
+}
+
+// Content serves the stored bytes for a media asset: the processed WebP
+// variants (thumb/web/hd), the 720p mp4 ("video"), or the untouched upload
+// ("original", images only). Empty size defaults to "web" — listing photos
+// are public marketplace content, so no auth check happens here.
+func (s *Service) Content(ctx context.Context, id, size string) ([]byte, string, error) {
+	m, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if m == nil {
+		return nil, "", sharederrors.ErrNotFound
+	}
+
+	switch size {
+	case "", "thumb", "web", "hd":
+		if size == "" {
+			size = "web"
+		}
+		data, err := s.storage.Get(ctx, bucketMedia, "proc/"+id+"/"+size+".webp")
+		if err != nil {
+			return nil, "", sharederrors.ErrNotFound
+		}
+		return data, "image/webp", nil
+	case "video":
+		data, err := s.storage.Get(ctx, bucketMedia, "proc/"+id+"/video.mp4")
+		if err != nil {
+			return nil, "", sharederrors.ErrNotFound
+		}
+		return data, "video/mp4", nil
+	case "original":
+		if m.OrigKey == "" {
+			return nil, "", sharederrors.ErrNotFound
+		}
+		data, err := s.storage.Get(ctx, bucketMedia, m.OrigKey)
+		if err != nil {
+			return nil, "", sharederrors.ErrNotFound
+		}
+		return data, http.DetectContentType(data), nil
+	default:
+		return nil, "", sharederrors.ErrInvalidInput("size must be thumb, web, hd, video or original")
+	}
 }
 
 func (s *Service) writeTemp(path string, src io.Reader) (int64, error) {

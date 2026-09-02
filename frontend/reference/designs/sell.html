@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Post an ad · emptio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  /* ── tokens · market direction (plan §9) ─────────────────────────────── */
+  :root {
+    --bg:      oklch(0.982 0.008 245);
+    --surface: oklch(1 0 0);
+    --fg:      oklch(0.24 0.03 260);
+    --muted:   oklch(0.50 0.02 255);
+    --border:  oklch(0.912 0.01 255);
+    --accent:  oklch(0.55 0.16 252);
+    --accent-strong: oklch(0.47 0.17 253);
+    --sun:     oklch(0.88 0.13 95);
+    --sun-deep: oklch(0.47 0.12 72);
+    --success: oklch(0.54 0.13 152);
+    --danger:  oklch(0.52 0.19 27);
+    --sky:     oklch(0.82 0.075 230);
+    --accent-soft: color-mix(in oklch, var(--accent) 11%, transparent);
+    --sun-soft:    color-mix(in oklch, var(--sun) 34%, transparent);
+    --fg-soft:     color-mix(in oklch, var(--fg) 5%, transparent);
+    --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
+    --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
+    --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+    --font-body:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono:    'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --fs-h1: clamp(22px, 2.8vw, 30px);
+    --gap-xs: 8px; --gap-sm: 12px; --gap-md: 20px; --gap-lg: 32px;
+    --container: 820px; --gutter: 24px;
+    --radius: 12px; --radius-lg: 18px;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.55; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  img, svg { display: block; max-width: 100%; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; padding: 0; }
+  p { text-wrap: pretty; } h1, h2, h3 { text-wrap: balance; margin: 0; font-family: var(--font-display); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  .container { max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); }
+  h1 { font-family: var(--font-display); font-size: var(--fs-h1); letter-spacing: -0.02em; font-weight: 800; }
+  h3 { font-size: 16px; font-weight: 700; }
+  .meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; gap: var(--gap-md); }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 20px; min-height: 46px; border-radius: 999px; border: 0; font-size: 15px; font-weight: 600; transition: transform 0.15s cubic-bezier(0.23,1,0.32,1), box-shadow 0.2s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+  .btn-primary { background: var(--accent); color: var(--surface); box-shadow: 0 8px 22px color-mix(in oklch, var(--accent) 30%, transparent), 3px 3px 0 var(--accent-strong); }
+  .btn-primary:hover { background: var(--accent-strong); transform: translate(-2px, -2px); box-shadow: 0 12px 26px color-mix(in oklch, var(--accent) 38%, transparent), 5px 5px 0 var(--accent-strong); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { background: color-mix(in oklch, var(--accent) 38%, var(--bg)); box-shadow: none; border-color: transparent; color: var(--surface); cursor: not-allowed; transform: none; }
+  .btn-secondary { background: var(--glass-surface); color: var(--fg); border: 1px solid var(--glass-border); backdrop-filter: blur(8px); }
+  .btn-secondary:hover { border-color: var(--muted); transform: translateY(-2px); }
+
+  .topnav { position: sticky; top: 0; z-index: 30; background: color-mix(in oklch, var(--surface) 58%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--glass-border); }
+  .topnav-inner { display: flex; align-items: center; gap: var(--gap-md); padding-block: 12px; }
+  .nav-search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 9px; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 999px; padding: 9px 16px; color: var(--muted); transition: border-color .15s ease; backdrop-filter: blur(8px); }
+  .nav-search:focus-within { border-color: var(--accent); }
+  .nav-search input { flex: 1; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--fg); min-width: 0; }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--gap-sm); }
+  .nav-links a.nav-item { font-size: 14px; font-weight: 500; color: var(--muted); padding: 8px 12px; border-radius: 999px; }
+  .nav-links a.nav-item:hover { color: var(--fg); background: var(--fg-soft); }
+  @media (max-width: 920px) { .nav-search, .nav-links a.nav-item.hide-m { display: none; } }
+
+  .logo { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.015em; display: inline-flex; align-items: baseline; }
+  .logo em { font-style: normal; color: var(--accent); }
+  .avatar { width: 37px; height: 37px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; }
+  @media (max-width: 920px) { .topnav .meta { display: none; } }
+
+  .tabbar { display: none; }
+  @media (max-width: 920px) {
+    body { padding-bottom: 66px; }
+    .tabbar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: flex; background: color-mix(in oklch, var(--surface) 66%, transparent); backdrop-filter: blur(16px) saturate(1.4); border-top: 1px solid var(--glass-border); padding-bottom: env(safe-area-inset-bottom); }
+    .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 10px; font-size: 10.5px; font-weight: 500; color: var(--muted); }
+    .tabbar a svg { width: 22px; height: 22px; }
+    .tabbar a[aria-current] { color: var(--accent-strong); }
+  }
+  .pagefoot { padding-block: var(--gap-lg); color: var(--muted); font-size: 13px; border-top: 1px solid var(--glass-border); }
+
+  /* stepper · five stops */
+  .stepper { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0; margin: 26px 0 30px; }
+  .stepper li { position: relative; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--muted); min-width: 0; }
+  .stepper li .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stepper li:not(:last-child)::after { content: ''; flex: 1; height: 1px; background: var(--border); order: 3; margin-right: 2px; }
+  .step-dot { width: 27px; height: 27px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--border); font-family: var(--font-mono); font-size: 11.5px; background: var(--surface); transition: all .18s cubic-bezier(0.23, 1, 0.32, 1); }
+  .stepper li.current { color: var(--fg); }
+  .stepper li.current .step-dot { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .stepper li.done .step-dot { background: var(--sun-deep); border-color: var(--sun-deep); color: var(--surface); }
+  @media (max-width: 700px) { .stepper li span.lbl { display: none; } .stepper li { justify-content: flex-start; } }
+
+  .panel { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 28px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
+  .field > label { font-size: 13.5px; font-weight: 500; }
+  .input, .textarea, .select { width: 100%; padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit; font-size: 15px; }
+  .textarea { min-height: 110px; resize: vertical; line-height: 1.55; }
+  .input:focus, .textarea:focus, .select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .err-msg { display: none; font-size: 12.5px; color: var(--danger); }
+  .err-msg.show { display: block; }
+  .input.err, .textarea.err { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 13%, transparent); }
+  .checkline { display: flex; align-items: center; gap: 9px; font-size: 14px; margin: -4px 0 18px; cursor: pointer; }
+  .checkline input { width: 17px; height: 17px; accent-color: var(--accent); }
+  .gate-hint { margin: 0; min-height: 19px; }
+
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+  .seg label { padding: 7px 16px; border-radius: 999px; font-size: 13.5px; font-weight: 500; color: var(--muted); cursor: pointer; transition: all .15s ease; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(input:checked) { background: var(--fg); color: var(--surface); }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* step 2 · category tree */
+  .suggest { display: none; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid color-mix(in oklch, var(--sun-deep) 45%, var(--border)); background: var(--sun-soft); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 18px; animation: rise .22s cubic-bezier(0.23, 1, 0.32, 1); }
+  .suggest.show { display: flex; }
+  @keyframes rise { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .suggest { animation: none; } .pbar { transition: none; } }
+  .crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+  .crumb { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--border); background: var(--surface); padding: 4px 10px; border-radius: 999px; color: var(--muted); }
+  .crumb.leaf { background: var(--sun-soft); border-color: transparent; color: var(--fg); font-weight: 600; }
+  .crumb-sep { color: var(--muted); font-size: 12px; }
+  .cat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .cat-tile { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: 12px 13px; font-size: 13.5px; font-weight: 500; color: var(--fg); text-align: left; transition: border-color .15s ease, transform .15s cubic-bezier(.23,1,.32,1); }
+  .cat-tile:hover { border-color: var(--muted); transform: translateY(-1px); }
+  .cat-tile.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .cat-tile svg { width: 19px; height: 19px; color: var(--accent-strong); flex: none; }
+  .lvl-label { margin: 0 0 7px; }
+  .cat-level { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 16px; background: var(--surface); }
+  .cat-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; font-size: 14px; border-bottom: 1px solid var(--border); text-align: left; transition: background .15s ease; }
+  .cat-item:last-child { border-bottom: 0; }
+  .cat-item:hover { background: var(--fg-soft); }
+  .cat-item[aria-current="true"] { background: var(--accent-soft); font-weight: 600; }
+  .cat-item .grow { flex: 1; }
+  .cat-item svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
+  .cat-item[aria-current="true"] svg { color: var(--accent-strong); }
+
+  /* step 3 · dynamic attributes */
+
+  /* step 4 · photo management */
+  .dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius-lg); padding: 26px 20px; text-align: center; color: var(--muted); transition: border-color .15s ease, background .15s ease; cursor: pointer; }
+  .dropzone:hover, .dropzone.over { border-color: var(--sun-deep); background: color-mix(in oklch, var(--sun) 12%, transparent); color: var(--fg); }
+  .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; margin-top: 16px; }
+  .pcell { position: relative; aspect-ratio: 1 / 1; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); display: grid; place-items: center; }
+  .pcell > svg.g { width: 34%; max-width: 44px; color: color-mix(in oklch, var(--fg) 40%, transparent); }
+  .pcell > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pcell.cover { outline: 2px solid var(--sun-deep); outline-offset: -2px; }
+  .pcell.failed { border: 1.5px dashed color-mix(in oklch, var(--danger) 55%, var(--border)); }
+  .pcover-chip { position: absolute; top: 6px; left: 6px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; background: var(--sun); color: var(--fg); padding: 3px 8px; border-radius: 999px; font-weight: 600; }
+  .ppct { position: absolute; top: 6px; right: 6px; font-family: var(--font-mono); font-size: 9.5px; color: var(--fg); background: color-mix(in oklch, var(--surface) 92%, transparent); padding: 2px 7px; border-radius: 999px; }
+  .pbar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width .5s cubic-bezier(.23,1,.32,1); }
+  .pretry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--danger); background: color-mix(in oklch, var(--surface) 93%, transparent); border: 1px solid color-mix(in oklch, var(--danger) 35%, var(--border)); padding: 7px 13px; border-radius: 999px; }
+  .pretry:hover { border-color: var(--danger); }
+  .ptools { position: absolute; inset-inline: 0; bottom: 0; display: flex; justify-content: center; gap: 6px; padding: 7px; background: color-mix(in oklch, var(--surface) 82%, transparent); opacity: 0; transition: opacity .15s ease; }
+  .pcell:hover .ptools, .pcell:focus-within .ptools { opacity: 1; }
+  .ptool { width: 32px; height: 32px; border-radius: 50%; background: color-mix(in oklch, var(--surface) 94%, transparent); border: 1px solid var(--border); display: grid; place-items: center; color: var(--fg); transition: border-color .15s ease; }
+  .ptool:hover { border-color: var(--muted); }
+  .ptool:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* step 6 · review */
+  .chip { display: inline-block; font-size: 12px; font-weight: 500; border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 4px 11px; }
+  .rv-wrap { display: grid; grid-template-columns: minmax(230px, 290px) 1fr; gap: 26px; align-items: start; margin-bottom: 22px; }
+  @media (max-width: 680px) { .rv-wrap { grid-template-columns: 1fr; } }
+  .lcard { background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; }
+  .lcard-media { aspect-ratio: 4 / 3; }
+  .ph { position: relative; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 3.5%, var(--surface)); }
+  .ph > svg.ph-glyph { width: 32%; max-width: 68px; color: color-mix(in oklch, var(--fg) 40%, transparent); }
+  .ph-cap { position: absolute; left: 11px; bottom: 8px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+  .lcard-body { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 5px; }
+  .price { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17.5px; letter-spacing: -0.01em; }
+  .lcard-title { font-size: 14.5px; font-weight: 500; line-height: 1.35; }
+  .lcard-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12.5px; }
+  .review-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14.5px; }
+  .review-row dt { color: var(--muted); flex: none; }
+  .review-row dd { margin: 0; font-weight: 500; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .edit-link { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .04em; color: var(--accent-strong); flex: none; padding: 2px 4px; }
+  .edit-link:hover { text-decoration: underline; }
+
+  .done-panel { text-align: center; padding: 44px 24px; }
+  /* ── market system · ambient blobs ──────────────────────────────── */
+  .blob { position: fixed; z-index: -1; border-radius: 50%; filter: blur(72px); pointer-events: none; }
+  .b1 { width: 480px; height: 480px; left: -140px; top: -110px; background: radial-gradient(circle, color-mix(in oklch, var(--accent) 20%, transparent), transparent 68%); }
+  .b2 { width: 540px; height: 540px; right: -170px; top: 190px; background: radial-gradient(circle, color-mix(in oklch, var(--sky) 36%, transparent), transparent 68%); }
+  main, header, footer, .tabbar { position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+
+<header class="topnav" data-od-id="topnav">
+  <div class="container topnav-inner">
+    <a class="logo" href="home-market.html">emptio<em>.</em></a>
+    <form class="nav-search" action="search.html" role="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" placeholder="Search listings…" aria-label="Search listings" />
+    </form>
+    <div class="nav-links">
+      <a class="nav-item hide-m" href="messages.html">Messages</a>
+      <a class="btn btn-secondary" href="sell.html" style="min-height:38px; padding: 7px 15px;">Sell</a>
+      <a class="avatar" href="account.html" aria-label="Account (demo user)">AK</a>
+    </div>
+  </div>
+</header>
+
+<div class="blob b1" aria-hidden="true"></div>
+<div class="blob b2" aria-hidden="true"></div>
+
+<main id="content">
+<section class="section" data-od-id="sell-wizard">
+  <div class="container">
+    <h1>Post an ad</h1>
+
+    <ol class="stepper" id="stepper" data-od-id="wizard-stepper" aria-label="Progress">
+      <li class="current" data-step="1"><span class="step-dot num">1</span><span class="lbl">Basics</span></li>
+      <li data-step="2"><span class="step-dot num">2</span><span class="lbl">Category</span></li>
+      <li data-step="3"><span class="step-dot num">3</span><span class="lbl">Details</span></li>
+      <li data-step="4"><span class="step-dot num">4</span><span class="lbl">Location</span></li>
+      <li data-step="5"><span class="step-dot num">5</span><span class="lbl">Review</span></li>
+    </ol>
+
+    <!-- STEP 1 · BASICS -->
+    <form class="panel" id="panel1" data-od-id="step-basics">
+      <div class="field">
+        <label for="title">What are you selling?</label>
+        <input class="input" id="title" placeholder="e.g. Hardtail mountain bike, frame M" maxlength="80" autocomplete="off" />
+        <span class="err-msg" id="titleErr">Give it at least 5 characters: brand, model, size.</span>
+        <span class="hint">A clear title sells faster.</span>
+      </div>
+      <h3 style="margin: 8px 0 2px;">Photos</h3>
+      <p class="hint" style="margin: 0 0 14px;"><span class="num">POST /media</span> · WebP variants generated automatically · up to 10 files.</p>
+      <div class="dropzone" id="drop" role="button" tabindex="0" aria-label="Add photos" data-od-id="photo-dropzone">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" style="margin: 0 auto 10px;"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/></svg>
+        <strong style="color: var(--fg); font-weight: 500;">Tap to add photos</strong><br />
+        or drag them here
+      </div>
+      <div class="pgrid" id="pgrid" data-od-id="photo-grid"></div>
+      <p class="hint" id="photoCount" style="margin-top: 10px;" aria-live="polite"></p>
+      <div class="row-between">
+        <p class="hint gate-hint" id="gate1" role="status">Give your ad a title to continue.</p>
+        <button type="button" class="btn btn-primary" id="next1" data-od-id="continue-basics" disabled>Continue</button>
+      </div>
+    </form>
+
+    <!-- STEP 2 · CATEGORY -->
+    <form class="panel" id="panel2" data-od-id="step-category" hidden>
+      <h3 style="margin-bottom: 2px;">Pick a category</h3>
+      <p class="hint" style="margin: 0 0 14px;">Three levels, same taxonomy as search · <span class="num">GET /categories</span></p>
+      <div class="suggest" id="suggest" role="status" data-od-id="category-suggest">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="color: var(--accent-strong);"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+        <span style="font-size: 14.5px;">Your title looks like <strong>Sports &amp; Outdoors → Bicycles</strong></span>
+        <button type="button" class="btn btn-secondary" id="applySuggest" style="min-height: 36px; padding: 6px 14px;">Use suggestion</button>
+      </div>
+      <div class="crumbs" id="crumbs" aria-live="polite"></div>
+      <div class="cat-tiles" id="lv1" data-od-id="category-tree"></div>
+      <div id="lvBlock2" hidden>
+        <p class="meta lvl-label" id="lvLabel2"></p>
+        <div class="cat-level" id="lv2"></div>
+      </div>
+      <div id="lvBlock3" hidden>
+        <p class="meta lvl-label" id="lvLabel3"></p>
+        <div class="cat-level" id="lv3"></div>
+      </div>
+      <div class="row-between">
+        <button type="button" class="btn btn-secondary" id="back2">Back</button>
+        <p class="hint gate-hint" id="gate2" role="status" style="flex:1; text-align:right; margin-right:8px;">Choose down to the last level.</p>
+        <button type="button" class="btn btn-primary" id="next2" data-od-id="continue-category" disabled>Continue</button>
+      </div>
+    </form>
+
+    <!-- STEP 3 · ATTRIBUTES -->
+    <form class="panel" id="panel3" data-od-id="step-attributes" hidden>
+      <h3 style="margin-bottom: 2px;" id="attrHeadline">Item details</h3>
+      <p class="hint" style="margin: 0 0 18px;">Fields adapt to your category · <span class="num">GET /categories/{id}/attributes</span></p>
+      <div id="attrEmpty" class="panel" style="padding: 18px 20px; background: var(--surface); border-style: dashed;" hidden>
+        <strong style="font-weight: 600;">Nothing extra needed here.</strong>
+        <p class="hint" style="margin: 4px 0 0;">This category has no attribute fields, so continue below.</p>
+      </div>
+      <div id="attrHost"></div>
+      <div class="field" style="margin-top: 20px;">
+        <label for="desc">Description <span class="hint">· optional</span></label>
+        <textarea class="textarea" id="desc" placeholder="Condition, age, flaws, what's included, why you're selling…" maxlength="2000"></textarea>
+        <span class="hint num" id="descCount" style="align-self:flex-end;">0 / 2000</span>
+      </div>
+      <div class="row-between">
+        <button type="button" class="btn btn-secondary" id="back3">Back</button>
+        <p class="hint gate-hint" id="gate3" role="status" style="flex:1; text-align:right; margin-right:8px;"></p>
+        <button type="button" class="btn btn-primary" id="next3" data-od-id="continue-attributes" disabled>Continue</button>
+      </div>
+    </form>
+
+    <!-- STEP 4 · LOCATION & PRICE -->
+    <form class="panel" id="panel4" data-od-id="step-location" hidden>
+      <div class="field">
+        <label for="city">City</label>
+        <select class="input" id="city"><option value="">Select city…</option><option>Riverside</option><option>Old Town</option><option>Harbor District</option></select>
+      </div>
+      <div class="field">
+        <label for="hood">Neighbourhood <span class="hint">· GET /locations/{id}/children</span></label>
+        <select class="input" id="hood" disabled><option>Select city first…</option></select>
+      </div>
+      <div class="field">
+        <label for="price">Price · $</label>
+        <input class="input num" id="price" type="number" min="0" placeholder="340" style="max-width: 200px;" />
+        <span class="err-msg" id="priceErr">Set a price above $0; buyers see it first.</span>
+        <span class="hint">Buyers pay in person, no fees right now.</span>
+      </div>
+      <label class="checkline"><input type="checkbox" id="nego" /> Price negotiable</label>
+      <div class="field">
+        <label>Condition</label>
+        <div class="seg" role="radiogroup" aria-label="Condition">
+          <label><input type="radio" name="cond" value="New" /> New</label>
+          <label><input type="radio" name="cond" value="Like new" /> Like new</label>
+          <label><input type="radio" name="cond" value="Used · good" checked /> Used · good</label>
+          <label><input type="radio" name="cond" value="For parts" /> For parts</label>
+        </div>
+      </div>
+      <div class="row-between">
+        <button type="button" class="btn btn-secondary" id="back4">Back</button>
+        <p class="hint gate-hint" id="gate4" role="status" style="flex:1; text-align:right; margin-right:8px;"></p>
+        <button type="button" class="btn btn-primary" id="next4" data-od-id="continue-location" disabled>Review ad</button>
+      </div>
+    </form>
+
+    <!-- STEP 5 · REVIEW -->
+    <form class="panel" id="panel5" data-od-id="step-review" hidden>
+      <h3 style="margin-bottom: 14px;">Review your ad</h3>
+      <div class="rv-wrap">
+        <div class="lcard" data-od-id="review-card">
+          <div class="lcard-media ph">
+            <svg class="ph-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" id="rvArt"></svg>
+            <span class="ph-cap">sample photo</span>
+          </div>
+          <div class="lcard-body">
+            <div class="price" id="rvPrice">Price pending</div>
+            <div class="lcard-title" id="rvTitle">Untitled draft</div>
+            <div class="lcard-meta"><span id="rvLoc">Location pending</span><span class="num">just now</span></div>
+          </div>
+        </div>
+        <dl style="margin: 0;">
+          <div class="review-row"><dt>Title</dt><dd id="rvTitleRow">Not set</dd><button type="button" class="edit-link" data-go="1">EDIT</button></div>
+          <div class="review-row"><dt>Photos</dt><dd id="rvPhotos">None ready</dd><button type="button" class="edit-link" data-go="1">EDIT</button></div>
+          <div class="review-row"><dt>Category</dt><dd id="rvCat">Not set</dd><button type="button" class="edit-link" data-go="2">EDIT</button></div>
+          <div class="review-row"><dt>Description</dt><dd id="rvDesc">Not written</dd><button type="button" class="edit-link" data-go="3">EDIT</button></div>
+          <div class="review-row"><dt>Details</dt><dd id="rvAttrs">None</dd><button type="button" class="edit-link" data-go="3">EDIT</button></div>
+          <div class="review-row"><dt>Condition</dt><dd id="rvCond">Not set</dd><button type="button" class="edit-link" data-go="4">EDIT</button></div>
+          <div class="review-row" style="border-bottom: 0;"><dt>Price</dt><dd id="rvPriceRow">Not set</dd><button type="button" class="edit-link" data-go="4">EDIT</button></div>
+        </dl>
+      </div>
+      <div id="rvChips" style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom: 22px;"></div>
+      <div class="row-between">
+        <button type="button" class="btn btn-secondary" id="back5">Back</button>
+        <button type="submit" class="btn btn-primary" id="publish" data-od-id="publish-button">Publish ad</button>
+      </div>
+    </form>
+
+    <!-- SUCCESS -->
+    <div class="panel done-panel" id="panelDone" data-od-id="publish-success" hidden>
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="1.6" style="margin: 0 auto 16px;"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.3 2.3 4.7-5"/></svg>
+      <h2 style="font-family: var(--font-display); font-size: 24px;">Your ad is live</h2>
+      <p class="meta" style="margin: 10px 0 4px;">listing id <span class="num">lst_7c21qe</span> · event listings.created published</p>
+      <p class="hint" style="max-width: 40ch; margin: 8px auto 24px;">It may take a few seconds to appear in search while the index catches up.</p>
+      <div class="row" style="justify-content:center; flex-wrap: wrap;">
+        <a class="btn btn-primary" href="listing.html" style="width:auto;">View listing</a>
+        <button type="button" class="btn btn-secondary" id="againBtn" style="width:auto;">Post another</button>
+      </div>
+    </div>
+
+  </div>
+</section>
+</main>
+
+<footer class="pagefoot" data-od-id="footer">
+  <div class="container row-between">
+    <span>© emptio · prototype</span>
+    <span class="meta">drafts stay on this device until you publish · no payments in-app</span>
+  </div>
+</footer>
+
+<nav class="tabbar" data-od-id="mobile-tabbar" aria-label="Primary">
+  <a href="home-market.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></svg>Home</a>
+  <a href="search.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</a>
+  <a href="sell.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Sell</a>
+  <a href="messages.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg>Chats</a>
+  <a href="account.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Account</a>
+</nav>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ── state ─────────────────────────────────────────────────────── */
+  var state = {
+    title: '', desc: '',
+    path: [], leafName: null, schema: null,
+    attrs: {},
+    photos: [],
+    city: '', hood: '', price: '', nego: false, cond: 'Used · good'
+  };
+
+  /* ── data · mirrors GET /categories and GET /categories/{id}/attributes ── */
+  var IC = {
+    tag: '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.5" cy="8.5" r="1.6"/>',
+    bike: '<circle cx="6" cy="16.5" r="3.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M6 16.5 9.5 9h4.5l4 7.5M9.5 9 8 6.5H6"/>',
+    shirt: '<path d="M8.5 4 12 6l3.5-2 4 3-2 3-1.5-.8V20h-8V9.2L6.5 10l-2-3z"/>',
+    car: '<path d="M5 16v2.5M19 16v2.5M3.5 15.5v-3l2-5h13l2 5v3z"/><circle cx="8" cy="15.5" r="1.4"/><circle cx="16" cy="15.5" r="1.4"/>',
+    paw: '<circle cx="7" cy="9" r="1.8"/><circle cx="12" cy="7.5" r="1.8"/><circle cx="17" cy="9" r="1.8"/><path d="M12 12c-2.6 0-4.5 2-4.5 4 0 1.4 1 2.5 2.3 2.5 1 0 1.5-.5 2.2-.5s1.2.5 2.2.5c1.3 0 2.3-1.1 2.3-2.5 0-2-1.9-4-4.5-4z"/>',
+    gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M4 13h16M12 9v11M8.5 9C7 9 6 8 6 6.8 6 5.6 7 5 8 5c1.8 0 3 1.8 4 4 1-2.2 2.2-4 4-4 1 0 2 .6 2 1.8C18 8 17 9 15.5 9z"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>',
+    check: '<path d="m5 13 4 4L19 7"/>'
+  };
+  var TREE = [
+    { name: 'For Sale', icon: IC.tag, children: [
+      { name: 'Electronics', children: [{ name: 'Phones', attrs: 'phone' }, { name: 'Laptops' }, { name: 'Audio' }] },
+      { name: 'Home & Garden', children: [{ name: 'Furniture', attrs: 'furn' }, { name: 'Tools' }] }
+    ]},
+    { name: 'Sports & Outdoors', icon: IC.bike, children: [
+      { name: 'Bicycles', children: [{ name: 'Mountain bikes', attrs: 'mtb' }, { name: 'Road bikes', attrs: 'road' }, { name: 'Kids\u2019 bikes' }] },
+      { name: 'Camping', children: [{ name: 'Tents' }, { name: 'Backpacks' }] }
+    ]},
+    { name: 'Fashion', icon: IC.shirt, children: [
+      { name: 'Men', children: [{ name: 'Shoes' }, { name: 'Jackets' }] },
+      { name: 'Women', children: [{ name: 'Dresses' }] }
+    ]},
+    { name: 'Vehicles', icon: IC.car, children: [
+      { name: 'Cars', children: [{ name: 'Hatchbacks' }, { name: 'SUVs' }] },
+      { name: 'Motorbikes', children: [{ name: 'Enduro' }] }
+    ]},
+    { name: 'Pets', icon: IC.paw, children: [
+      { name: 'Dog accessories' }, { name: 'Cat accessories' }
+    ]},
+    { name: 'Free stuff', icon: IC.gift, leaf: true }
+  ];
+  var ATTRS = {
+    mtb: [
+      { id: 'frame', label: 'Frame size', type: 'seg', options: ['S', 'M', 'L'], required: true },
+      { id: 'wheel', label: 'Wheel size', type: 'select', options: ['27.5\u2033', '29\u2033'], required: true },
+      { id: 'brakes', label: 'Brakes', type: 'select', options: ['Disc', 'Rim'], required: false },
+      { id: 'gears', label: 'Gearing', type: 'select', options: ['1\u00d711', '2\u00d79', '3\u00d77'], required: false }
+    ],
+    road: [
+      { id: 'frame', label: 'Frame size', type: 'seg', options: ['S', 'M', 'L'], required: true },
+      { id: 'gears', label: 'Gearing', type: 'select', options: ['11-speed', '21-speed'], required: true }
+    ],
+    phone: [
+      { id: 'storage', label: 'Storage', type: 'seg', options: ['64 GB', '128 GB', '256 GB'], required: true },
+      { id: 'warranty', label: 'Warranty', type: 'select', options: ['None left', 'Under warranty'], required: false }
+    ],
+    furn: [
+      { id: 'material', label: 'Material', type: 'select', options: ['Solid wood', 'Particle board', 'Metal'], required: true },
+      { id: 'dims', label: 'Dimensions (W\u00d7D\u00d7H)', type: 'text', placeholder: 'e.g. 160 \u00d7 80 \u00d7 75 cm', required: false }
+    ]
+  };
+  var ART = {
+    bike: IC.bike,
+    phone: '<rect x="8" y="3.5" width="8" height="17" rx="2"/><path d="M11 17.5h2"/>',
+    furn: '<path d="M3.5 8.5h17M5.5 8.5V19M18.5 8.5V19M5.5 13h13"/>',
+    gift: IC.gift,
+    camera: '<rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/>'
+  };
+
+  /* ── stepper / navigation ──────────────────────────────────────── */
+  var panels = [$('panel1'), $('panel2'), $('panel3'), $('panel4'), $('panel5')];
+  var steps = document.querySelectorAll('#stepper li');
+  var CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg>';
+
+  function show(n) {
+    panels.forEach(function (p, i) { p.hidden = i !== n - 1; });
+    $('panelDone').hidden = true;
+    steps.forEach(function (li) {
+      var s = +li.dataset.step;
+      li.classList.toggle('current', s === n);
+      li.classList.toggle('done', s < n);
+      li.querySelector('.step-dot').innerHTML = s < n ? CHECK : String(s);
+    });
+    if (n === 2 && /bik|velo|mtb/i.test(state.title)) $('suggest').classList.add('show');
+    if (n === 5) renderReview();
+    updateGate();
+    window.scrollTo({ top: 0 });
+  }
+
+  /* ── step 1 · basics ───────────────────────────────────────────── */
+  var titleEl = $('title');
+  titleEl.addEventListener('input', function () {
+    state.title = titleEl.value.trim();
+    titleEl.classList.remove('err'); $('titleErr').classList.remove('show');
+    updateGate();
+  });
+  titleEl.addEventListener('blur', function () {
+    if (state.title && state.title.length < 5) { titleEl.classList.add('err'); $('titleErr').classList.add('show'); }
+  });
+  $('desc').addEventListener('input', function () {
+    state.desc = this.value.trim();
+    $('descCount').textContent = this.value.length + ' / 2000';
+    updateGate();
+  });
+
+  /* ── step 2 · category tree ────────────────────────────────────── */
+  function topLevel(name) {
+    return TREE.filter(function (t) { return t.name === name; })[0];
+  }
+  function catItem(label, current, cb, leafDone) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cat-item';
+    b.setAttribute('aria-current', current ? 'true' : 'false');
+    b.innerHTML = '<span class="grow">' + label + '</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (leafDone ? '2.6' : '1.7') + '">' + (leafDone ? IC.check : IC.chev) + '</svg>';
+    b.addEventListener('click', cb);
+    return b;
+  }
+  function renderCats() {
+    var g = $('lv1'); g.innerHTML = '';
+    TREE.forEach(function (top) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cat-tile' + (state.path[0] === top.name ? ' sel' : '');
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">' + top.icon + '</svg><span>' + top.name + '</span>';
+      b.addEventListener('click', function () {
+        state.path = [top.name]; state.leafName = null; state.schema = null; state.attrs = {};
+        if (top.leaf) { state.leafName = top.name; state.schema = null; }
+        renderAttrs();
+        renderCats();
+      });
+      g.appendChild(b);
+    });
+    /* crumbs */
+    var cr = $('crumbs'); cr.innerHTML = '';
+    if (!state.path.length) {
+      cr.innerHTML = '<span class="hint">No category yet: pick one below.</span>';
+    } else {
+      var seq = state.path.slice(); if (state.leafName) seq.push(state.leafName);
+      seq.forEach(function (seg, i) {
+        var s = document.createElement('span');
+        s.className = 'crumb' + (state.leafName && i === seq.length - 1 ? ' leaf' : '');
+        s.textContent = seg;
+        cr.appendChild(s);
+        if (i < seq.length - 1) {
+          var sep = document.createElement('span'); sep.className = 'crumb-sep'; sep.textContent = '\u203a';
+          cr.appendChild(sep);
+        }
+      });
+      if (!state.leafName) {
+        var more = document.createElement('span'); more.className = 'hint'; more.textContent = 'keep going\u2026';
+        cr.appendChild(more);
+      }
+    }
+    /* level 2 */
+    var lv2 = $('lv2'), blk2 = $('lvBlock2'), lv3 = $('lv3'), blk3 = $('lvBlock3');
+    lv2.innerHTML = ''; lv3.innerHTML = '';
+    blk2.hidden = !state.path.length;
+    blk3.hidden = true;
+    if (state.path.length) {
+      var top = topLevel(state.path[0]);
+      if (!top.leaf) {
+        $('lvLabel2').textContent = 'Level 2 · ' + top.name.toLowerCase();
+        (top.children || []).forEach(function (sub) {
+          lv2.appendChild(catItem(sub.name, state.path[1] === sub.name, function () {
+            state.path = [top.name, sub.name]; state.leafName = null; state.schema = null; state.attrs = {};
+            renderAttrs();
+            renderCats();
+          }, false));
+        });
+      }
+    }
+    /* level 3 */
+    if (state.path.length > 1 && !state.leafName) {
+      var sub = topLevel(state.path[0]).children.filter(function (s) { return s.name === state.path[1]; })[0];
+      if (sub.children) {
+        blk3.hidden = false;
+        $('lvLabel3').textContent = 'Level 3 · ' + sub.name.toLowerCase();
+        sub.children.forEach(function (leaf) {
+          lv3.appendChild(catItem(leaf.name, state.leafName === leaf.name, function () {
+            pickLeaf(leaf.name, leaf.attrs ? ATTRS[leaf.attrs] : null);
+          }, state.leafName === leaf.name));
+        });
+      } else {
+        pickLeaf(sub.name, null); /* two-level branch ends here */
+      }
+    }
+    updateGate();
+  }
+  function pickLeaf(name, schema) {
+    state.leafName = name; state.schema = schema; state.attrs = {};
+    renderAttrs();
+    renderCats();
+  }
+  $('applySuggest').addEventListener('click', function () {
+    state.path = ['Sports & Outdoors', 'Bicycles']; state.leafName = 'Mountain bikes'; state.schema = ATTRS.mtb; state.attrs = {};
+    this.textContent = 'Applied \u2713'; this.disabled = true;
+    renderAttrs(); renderCats();
+  });
+
+  /* ── step 3 · dynamic attributes ───────────────────────────────── */
+  function renderAttrs() {
+    var host = $('attrHost'), empty = $('attrEmpty');
+    host.innerHTML = '';
+    var schema = state.schema;
+    var has = !!(schema && schema.length);
+    empty.hidden = has;
+    host.hidden = !has;
+    if (!has) return;
+    schema.forEach(function (f) {
+      var wrap = document.createElement('div'); wrap.className = 'field';
+      var lab = document.createElement('label');
+      lab.textContent = f.label + (f.required ? '' : ' \u00b7 optional');
+      wrap.appendChild(lab);
+      if (f.type === 'seg') {
+        var seg = document.createElement('div'); seg.className = 'seg'; seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', f.label);
+        f.options.forEach(function (o) {
+          var l = document.createElement('label');
+          var inp = document.createElement('input'); inp.type = 'radio'; inp.name = 'attr_' + f.id; inp.value = o;
+          inp.addEventListener('change', function () { state.attrs[f.id] = o; updateGate(); });
+          l.appendChild(inp); l.appendChild(document.createTextNode(o));
+          seg.appendChild(l);
+        });
+        wrap.appendChild(seg);
+      } else if (f.type === 'select') {
+        var sel = document.createElement('select'); sel.className = 'input';
+        sel.innerHTML = '<option value="">Select\u2026</option>' + f.options.map(function (o) { return '<option>' + o + '</option>'; }).join('');
+        sel.addEventListener('change', function () { state.attrs[f.id] = sel.value; updateGate(); });
+        wrap.appendChild(sel);
+      } else {
+        var inp = document.createElement('input'); inp.className = 'input'; inp.placeholder = f.placeholder || '';
+        inp.addEventListener('input', function () { state.attrs[f.id] = inp.value.trim(); });
+        wrap.appendChild(inp);
+      }
+      host.appendChild(wrap);
+    });
+    updateGate();
+  }
+
+  /* ── step 4 · photo management ─────────────────────────────────── */
+  var PG = ['<rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="M9 7l1.2-2h3.6L15 7"/><circle cx="12" cy="13" r="3.2"/>',
+            '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v3.5M12 16.5V20M4 12h3.5M16.5 12H20"/>',
+            '<circle cx="9" cy="13" r="4"/><circle cx="17.5" cy="8.5" r="2.6"/><path d="M9 13l8.5-4.5"/>'];
+  function pushPhoto(status, pct, cover) {
+    state.photos.push({
+      id: 'p' + Math.random().toString(36).slice(2, 7),
+      status: status, pct: pct || (status === 'uploading' ? 8 : 100),
+      cover: !!cover, glyph: PG[state.photos.length % PG.length], src: '', alt: ''
+    });
+  }
+  pushPhoto('uploading', 64, false);
+  pushPhoto('ready', 100, true);
+  pushPhoto('failed', 0, false);
+
+  function ensureCover() {
+    var hasReady = state.photos.some(function (p) { return p.status === 'ready'; });
+    var hasCover = state.photos.some(function (p) { return p.cover && p.status === 'ready'; });
+    if (hasReady && !hasCover) {
+      state.photos.some(function (p) { if (p.status === 'ready') { p.cover = true; return true; } return false; });
+    }
+    if (!hasReady) state.photos.forEach(function (p) { p.cover = false; });
+  }
+  setInterval(function () {
+    var busy = false;
+    state.photos.forEach(function (p) {
+      if (p.status === 'uploading') {
+        busy = true;
+        p.pct = Math.min(100, p.pct + 7 + Math.round(Math.random() * 9));
+        if (p.pct >= 100) { p.status = 'ready'; p.pct = 100; }
+      }
+    });
+    if (busy) { ensureCover(); renderPhotos(); updateGate(); }
+  }, 650);
+
+  function renderPhotos() {
+    var g = $('pgrid'); g.innerHTML = '';
+    state.photos.forEach(function (p, i) {
+      var cell = document.createElement('div');
+      cell.className = 'pcell' + (p.cover ? ' cover' : '') + (p.status === 'failed' ? ' failed' : '');
+      cell.dataset.idx = i;
+      var html = p.src
+        ? '<img src="' + p.src + '" alt="' + p.alt + '" loading="lazy" />'
+        : '<svg class="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">' + p.glyph + '</svg>';
+      if (p.status === 'uploading') html += '<span class="ppct">' + p.pct + '%</span><span class="pbar" style="width:' + p.pct + '%;"></span>';
+      if (p.cover && p.status === 'ready') html += '<span class="pcover-chip">Cover</span>';
+      if (p.status === 'failed') html += '<button type="button" class="pretry" data-act="retry" aria-label="Retry upload"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0 .4 4M20 4v5h-5"/></svg>Retry</button>';
+      html += '<span class="ptools">' +
+        '<button type="button" class="ptool" data-act="left" title="Move earlier"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move photo earlier"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 6-6 6 6 6"/></svg></button>' +
+        '<button type="button" class="ptool" data-act="cover" title="Set as cover"' + (p.status !== 'ready' || p.cover ? ' disabled' : '') + ' aria-label="Set as cover"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.5 5.4 5.5.6-4.1 3.9 1.1 5.6L12 15.8l-5 2.7 1.1-5.6L4 9l5.5-.6z"/></svg></button>' +
+        '<button type="button" class="ptool" data-act="right" title="Move later"' + (i === state.photos.length - 1 ? ' disabled' : '') + ' aria-label="Move photo later"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m10 6 6 6-6 6"/></svg></button>' +
+        '<button type="button" class="ptool" data-act="rm" title="Remove" aria-label="Remove photo"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 5l14 14M19 5 5 19"/></svg></button>' +
+        '</span>';
+      cell.innerHTML = html;
+      g.appendChild(cell);
+    });
+    var ready = state.photos.filter(function (p) { return p.status === 'ready'; }).length;
+    var up = state.photos.filter(function (p) { return p.status === 'uploading'; }).length;
+    var fail = state.photos.filter(function (p) { return p.status === 'failed'; }).length;
+    $('photoCount').textContent = state.photos.length + ' / 10 added \u00b7 ' + ready + ' ready' +
+      (up ? ' \u00b7 ' + up + ' uploading' : '') + (fail ? ' \u00b7 ' + fail + ' failed' : '') + ' \u00b7 starred photo becomes the cover.';
+  }
+  $('pgrid').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    var cell = btn.closest('.pcell');
+    var i = +cell.dataset.idx;
+    var act = btn.dataset.act;
+    if (act === 'rm') { state.photos.splice(i, 1); ensureCover(); }
+    if (act === 'left' && i > 0) { var a = state.photos.splice(i, 1)[0]; state.photos.splice(i - 1, 0, a); }
+    if (act === 'right' && i < state.photos.length - 1) { var b = state.photos.splice(i, 1)[0]; state.photos.splice(i + 1, 0, b); }
+    if (act === 'cover' && state.photos[i].status === 'ready') { state.photos.forEach(function (p) { p.cover = false; }); state.photos[i].cover = true; }
+    if (act === 'retry') { state.photos[i].status = 'uploading'; state.photos[i].pct = 8; }
+    renderPhotos(); updateGate();
+  });
+  function addFromDrop() {
+    if (state.photos.length >= 10) return;
+    pushPhoto('uploading', 8, false);
+    renderPhotos(); updateGate();
+  }
+  var drop = $('drop');
+  drop.addEventListener('click', addFromDrop);
+  drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addFromDrop(); } });
+  ['dragover', 'dragleave', 'drop'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) {
+      e.preventDefault();
+      drop.classList.toggle('over', ev === 'dragover');
+      if (ev === 'drop') addFromDrop();
+    });
+  });
+
+  /* ── step 4 · location & price ─────────────────────────────────── */
+  var HOODS = { 'Riverside': ['Riverside East', 'Canal Quarter'], 'Old Town': ['Market Square', 'Cathedral Hill'], 'Harbor District': ['North Docks', 'Marina'] };
+  var cityEl = $('city'), hoodEl = $('hood'), priceEl = $('price');
+  cityEl.addEventListener('change', function () {
+    state.city = cityEl.value;
+    hoodEl.innerHTML = '';
+    (HOODS[state.city] || []).forEach(function (h) { var o = document.createElement('option'); o.textContent = h; hoodEl.appendChild(o); });
+    hoodEl.disabled = !state.city;
+    if (!state.city) hoodEl.innerHTML = '<option>Select city first…</option>';
+    else state.hood = hoodEl.value;
+    updateGate();
+  });
+  hoodEl.addEventListener('change', function () { state.hood = hoodEl.value; });
+  priceEl.addEventListener('input', function () {
+    state.price = priceEl.value;
+    priceEl.classList.remove('err'); $('priceErr').classList.remove('show');
+    updateGate();
+  });
+  priceEl.addEventListener('blur', function () {
+    if (priceEl.value && !(Number(priceEl.value) > 0)) { priceEl.classList.add('err'); $('priceErr').classList.add('show'); }
+  });
+  $('nego').addEventListener('change', function () { state.nego = this.checked; });
+  document.querySelectorAll('input[name="cond"]').forEach(function (r) {
+    r.addEventListener('change', function () { if (r.checked) state.cond = r.value; });
+  });
+
+  /* ── gates ─────────────────────────────────────────────────────── */
+  function attrsComplete() {
+    if (!state.schema || !state.schema.length) return true;
+    return state.schema.every(function (f) {
+      return !f.required || (state.attrs[f.id] && String(state.attrs[f.id]).length);
+    });
+  }
+  function updateGate() {
+    var ready = state.photos.some(function (p) { return p.status === 'ready'; });
+    var msg1;
+    if (state.title.length < 5) msg1 = 'Give your ad a title to continue.';
+    else if (!ready) msg1 = 'Wait for a photo to finish uploading, or retry the failed one.';
+    else msg1 = '';
+    var rules = {
+      1: [state.title.length >= 5 && ready, msg1],
+      2: [!!state.leafName, 'Choose a category down to the last level.'],
+      3: [attrsComplete(), 'Fill the required details for this category.'],
+      4: [!!state.city && Number(state.price) > 0, 'Pick a city and set a price above $0.'],
+      5: [true, '']
+    };
+    for (var n = 1; n <= 5; n++) {
+      var btn = $('next' + n);
+      if (!btn) continue;
+      var ok = rules[n][0];
+      btn.disabled = !ok;
+      var hint = $('gate' + n);
+      if (hint) hint.textContent = ok ? '' : rules[n][1];
+    }
+  }
+
+  /* ── step 5 · review ───────────────────────────────────────────── */
+  function money(v) { return '$' + Number(v).toLocaleString('en-US'); }
+  function artKey() {
+    var k = (state.leafName || '') + ' ' + state.path.join(' ');
+    if (/mountain|road|bike/i.test(k)) return 'bike';
+    if (/phone/i.test(k)) return 'phone';
+    if (/furniture|home & garden/i.test(k)) return 'furn';
+    if (/free/i.test(k)) return 'gift';
+    return 'camera';
+  }
+  function attrSummary() {
+    if (!state.schema || !state.schema.length) return 'None needed';
+    var parts = [];
+    state.schema.forEach(function (f) {
+      if (state.attrs[f.id]) parts.push(state.attrs[f.id]);
+    });
+    return parts.length ? parts.join(' \u00b7 ') : 'Not filled yet';
+  }
+  function renderReview() {
+    var key = artKey();
+    $('rvArt').innerHTML = ART[key];
+    $('rvArt').style.maxWidth = '96px';
+    $('rvPrice').textContent = state.price ? money(state.price) : 'Price pending';
+    $('rvTitle').textContent = state.title || 'Untitled draft';
+    $('rvLoc').textContent = [state.hood, state.city].filter(Boolean).join(', ') || 'Location pending';
+    $('rvTitleRow').textContent = state.title || 'Not set';
+    $('rvDesc').textContent = state.desc || 'Not provided';
+    $('rvCat').textContent = state.path.concat(state.leafName ? [state.leafName] : []).join(' \u203a ') || 'Not set';
+    $('rvAttrs').textContent = attrSummary();
+    var readyN = state.photos.filter(function (p) { return p.status === 'ready'; }).length;
+    $('rvPhotos').textContent = readyN + ' photo' + (readyN === 1 ? '' : 's');
+    $('rvCond').textContent = state.cond;
+    $('rvPriceRow').textContent = (state.price ? money(state.price) : 'Price pending') + (state.nego ? ' \u00b7 negotiable' : '');
+    var chips = $('rvChips'); chips.innerHTML = '';
+    if (state.schema) {
+      state.schema.forEach(function (f) {
+        if (state.attrs[f.id]) {
+          var c = document.createElement('span'); c.className = 'chip';
+          c.textContent = f.label.replace(/\s*\(.*\)/, '') + ': ' + state.attrs[f.id];
+          chips.appendChild(c);
+        }
+      });
+    }
+    if (state.nego) { var n = document.createElement('span'); n.className = 'chip'; n.textContent = 'Negotiable'; chips.appendChild(n); }
+  }
+  document.querySelectorAll('.edit-link').forEach(function (b) {
+    b.addEventListener('click', function () { show(+b.dataset.go); });
+  });
+
+  /* ── wiring ────────────────────────────────────────────────────── */
+  $('next1').addEventListener('click', function () { show(2); });
+  $('back2').addEventListener('click', function () { show(1); });
+  $('next2').addEventListener('click', function () { renderAttrs(); show(3); });
+  $('back3').addEventListener('click', function () { show(2); });
+  $('next3').addEventListener('click', function () { show(4); });
+  $('back4').addEventListener('click', function () { show(3); });
+  $('next4').addEventListener('click', function () { show(5); });
+  $('back5').addEventListener('click', function () { show(4); });
+
+  $('panel5').addEventListener('submit', function (e) {
+    e.preventDefault();
+    panels.forEach(function (p) { p.hidden = true; });
+    $('panelDone').hidden = false;
+    $('stepper').style.opacity = '0.45';
+    window.scrollTo({ top: 0 });
+  });
+  $('againBtn').addEventListener('click', function () { location.reload(); });
+
+  /* ── init ──────────────────────────────────────────────────────── */
+  renderCats();
+  renderAttrs();
+  renderPhotos();
+  updateGate();
+  show(1);
+})();
+</script>
+
+</body>
+</html>

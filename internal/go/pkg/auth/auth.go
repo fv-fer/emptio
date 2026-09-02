@@ -137,6 +137,22 @@ func AuthMiddleware(secret string) func(http.Handler) http.Handler {
 	}
 }
 
+// OptionalAuthMiddleware validates the Bearer access token when present and
+// injects the identity into the request context. Requests without a token —
+// or with an invalid one — pass through unauthenticated instead of 401, so
+// handlers can serve public fallbacks (e.g. trending recommendations).
+func OptionalAuthMiddleware(secret string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if u, err := userFromHeader(secret, r); err == nil {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // AdminMiddleware requires a valid access token whose role is admin. Must be
 // composed AFTER AuthMiddleware (it reads the identity from context). Rejects
 // with 403 when the user is not an admin.

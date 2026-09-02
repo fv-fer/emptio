@@ -186,7 +186,7 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 			UNION ALL
 			SELECT c.id, c.parent_id, ch.depth + 1 FROM categories c JOIN chain ch ON c.id = ch.parent_id
 		)
-		SELECT DISTINCT ON (key) key, label, type, required, searchable, values
+		SELECT DISTINCT ON (key) key, label, type, required, searchable, values, unit
 		FROM category_attributes ca
 		JOIN chain ON chain.id = ca.category_id
 		ORDER BY key, depth ASC`, categoryID)
@@ -198,7 +198,7 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 	var out []model.AttributeDef
 	for rows.Next() {
 		var a model.AttributeDef
-		if err := rows.Scan(&a.Key, &a.Label, &a.Type, &a.Required, &a.Searchable, &a.Values); err != nil {
+		if err := rows.Scan(&a.Key, &a.Label, &a.Type, &a.Required, &a.Searchable, &a.Values, &a.Unit); err != nil {
 			return nil, fmt.Errorf("scan attribute: %w", err)
 		}
 		out = append(out, a)
@@ -209,7 +209,49 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 	if len(out) == 0 {
 		return nil, nil
 	}
+
+	// Curated search template: a category with a non-empty search_template
+	// only exposes the listed attribute keys to search UIs (in_search=true);
+	// every other category exposes all its searchable attributes.
+	var template []string
+	err = r.pool.QueryRow(ctx,
+		`SELECT search_template FROM categories WHERE id = $1`, categoryID).Scan(&template)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("category search template: %w", err)
+	}
+	inTemplate := make(map[string]bool, len(template))
+	for _, k := range template {
+		inTemplate[k] = true
+	}
+	for i := range out {
+		if len(template) > 0 {
+			out[i].InSearch = inTemplate[out[i].Key]
+		} else {
+			out[i].InSearch = out[i].Searchable
+		}
+	}
 	return out, nil
+}
+
+// ListCounties returns the county rows (first level of the location drill).
+func (r *PostgresRepository) ListCounties(ctx context.Context) ([]model.Location, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, type, name, parent_id, lat, lon FROM locations
+		 WHERE type = 'county' ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list counties: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Location
+	for rows.Next() {
+		var l model.Location
+		if err := rows.Scan(&l.ID, &l.Type, &l.Name, &l.ParentID, &l.Lat, &l.Lon); err != nil {
+			return nil, fmt.Errorf("scan county: %w", err)
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 // ListCities returns the top-level location rows (cities).

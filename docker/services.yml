@@ -81,11 +81,11 @@ services:
 
   # One-shot seeder: make seed-taxonomy. Gated behind a profile so
   # `make up`/`docker compose up` never starts it as a daemon.
-  seedtaxonomy:
+  seed-taxonomy:
     build:
       context: ..
       dockerfile: services/listings/Dockerfile
-      target: seedtaxonomy
+      target: seed-taxonomy
     profiles: ["seed"]
     environment:
       DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
@@ -195,3 +195,32 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+
+  # Web client (Next.js, frontend/apps/web) — http://localhost:3000.
+  # The Expo mobile app stays a local dev tool and is not containerized.
+  frontend:
+    build:
+      # Context is the frontend workspace itself (unlike the Go services,
+      # nothing outside frontend/ is needed to build it).
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        # Baked into the browser bundle at build time; browsers reach the
+        # gateway through the host-mapped :8080 port.
+        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:8080}
+    environment:
+      # Server components resolve the gateway inside the compose network.
+      GATEWAY_URL: http://api-gateway:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      # App services define no healthchecks in this repo, so "started" is the
+      # strongest gate available for the gateway.
+      api-gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

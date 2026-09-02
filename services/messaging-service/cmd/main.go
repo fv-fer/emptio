@@ -85,6 +85,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("GET /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.ListMessages)))
 	mux.Handle("POST /api/v1/conversations/{id}/attachments", protected(http.HandlerFunc(h.UploadAttachment)))
 	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}", protected(http.HandlerFunc(h.AttachmentURL)))
+	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}/raw", protected(http.HandlerFunc(h.AttachmentBytes)))
 	mux.Handle("GET /api/v1/ws", wsH) // token passed via query param (WS cannot set headers)
 }
 

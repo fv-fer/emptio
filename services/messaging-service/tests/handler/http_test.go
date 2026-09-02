@@ -26,6 +26,8 @@ type mockService struct {
 	msgs        []*model.Message
 	att         *model.Attachment
 	attURL      string
+	attBytes    []byte
+	attCT       string
 	err         error
 	gotUserID   string
 	gotConvID   string
@@ -104,6 +106,17 @@ func (m *mockService) AttachmentURL(_ context.Context, userID, conversationID, a
 	return m.attURL, nil
 }
 
+func (m *mockService) AttachmentBytes(_ context.Context, userID, conversationID, attID, size string) ([]byte, string, error) {
+	if m.err != nil {
+		return nil, "", m.err
+	}
+	m.gotUserID = userID
+	m.gotConvID = conversationID
+	m.gotAttID = attID
+	m.gotSize = size
+	return m.attBytes, m.attCT, nil
+}
+
 func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	protected := sharedauth.AuthMiddleware("test-secret")
@@ -113,6 +126,7 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("GET /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.ListMessages)))
 	mux.Handle("POST /api/v1/conversations/{id}/attachments", protected(http.HandlerFunc(h.UploadAttachment)))
 	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}", protected(http.HandlerFunc(h.AttachmentURL)))
+	mux.Handle("GET /api/v1/conversations/{id}/attachments/{attID}/{size}/raw", protected(http.HandlerFunc(h.AttachmentBytes)))
 	return mux
 }
 
@@ -340,6 +354,24 @@ func TestAttachmentURLNotFound(t *testing.T) {
 	rec := doJSON(t, mux, "GET", "/api/v1/conversations/c-1/attachments/nope/thumb", "", true)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestAttachmentBytesRaw(t *testing.T) {
+	svc := &mockService{attBytes: []byte("WEBPBYTES"), attCT: "image/webp"}
+	mux := newMux(handler.New(svc))
+	rec := doJSON(t, mux, "GET", "/api/v1/conversations/c-1/attachments/att-1/thumb/raw", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if svc.gotAttID != "att-1" || svc.gotSize != "thumb" || svc.gotConvID != "c-1" {
+		t.Fatalf("got att=%q size=%q conv=%q", svc.gotAttID, svc.gotSize, svc.gotConvID)
+	}
+	if rec.Body.String() != "WEBPBYTES" {
+		t.Fatalf("body = %q", rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/webp" {
+		t.Fatalf("content-type = %q", ct)
 	}
 }
 

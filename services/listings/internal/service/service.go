@@ -27,6 +27,7 @@ type Repository interface {
 	CategoryRoot(ctx context.Context, id string) (string, error)
 	GetCategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
 	ListCities(ctx context.Context) ([]model.Location, error)
+	ListCounties(ctx context.Context) ([]model.Location, error)
 	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
 	LocationExists(ctx context.Context, id string) (bool, error)
 	CreateReport(ctx context.Context, rep *model.Report) error
@@ -276,6 +277,11 @@ func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) 
 
 func (s *Service) ListCities(ctx context.Context) ([]model.Location, error) {
 	return s.repo.ListCities(ctx)
+}
+
+// ListCounties returns the county rows (first level of the location drill).
+func (s *Service) ListCounties(ctx context.Context) ([]model.Location, error) {
+	return s.repo.ListCounties(ctx)
 }
 
 // ListNeighbourhoods returns the children of a location (a city's
