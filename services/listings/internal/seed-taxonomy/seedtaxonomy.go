@@ -46,38 +46,48 @@ type LocationDef struct {
 	Lon      *float64 `json:"lon"`
 }
 
-// Load reads and parses the canonical category attributes JSON.
+// Load reads and parses a canonical category attributes file (plaintext).
 func Load(path string) ([]CategoryDef, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	return ParseCategories(data)
+}
+
+// ParseCategories parses the canonical category attributes JSON.
+func ParseCategories(data []byte) ([]CategoryDef, error) {
 	var file struct {
 		Categories []CategoryDef `json:"categories"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse category attributes: %w", err)
 	}
 	if len(file.Categories) == 0 {
-		return nil, fmt.Errorf("no categories in %s", path)
+		return nil, fmt.Errorf("no categories in file")
 	}
 	return file.Categories, nil
 }
 
-// LoadLocations reads and parses the canonical locations JSON.
+// LoadLocations reads and parses a canonical locations JSON (plaintext).
 func LoadLocations(path string) ([]LocationDef, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	return ParseLocations(data)
+}
+
+// ParseLocations parses the canonical locations JSON.
+func ParseLocations(data []byte) ([]LocationDef, error) {
 	var file struct {
 		Locations []LocationDef `json:"locations"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse locations: %w", err)
 	}
 	if len(file.Locations) == 0 {
-		return nil, fmt.Errorf("no locations in %s", path)
+		return nil, fmt.Errorf("no locations in file")
 	}
 	return file.Locations, nil
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/fv-fer/emptio/services/listings/internal/model"
@@ -29,16 +28,120 @@ func TestSplitCSV(t *testing.T) {
 	}
 }
 
-// loadCanonical parses the canonical file, rewriting ids into the test
-// namespace so these tests never touch the shared canonical categories the
-// repo tests seed (self-FK deletions would corrupt that state).
-func loadCanonical(t *testing.T) []seedtaxonomy.CategoryDef {
-	t.Helper()
-	path := filepath.Join("..", "..", "..", "..", "schemas", "category_attributes.json")
-	cats, err := seedtaxonomy.Load(path)
-	if err != nil {
-		t.Fatalf("load canonical: %v", err)
+// str builds a *string (fixture helper).
+func str(s string) *string { return &s }
+
+// attrs builds a compact attribute definition.
+func attrs(key, label, typ string, required, searchable bool, values []string) model.AttributeDef {
+	return model.AttributeDef{Key: key, Label: label, Type: model.AttributeType(typ), Required: required, Searchable: searchable, Values: values}
+}
+
+// vehicleFixture is a small, self-contained stand-in for the (encrypted)
+// canonical category_attributes.json: the motors branch with its vehicles
+// subtree, the realestate branch, and auto-parts. It mirrors the properties
+// the real canonical data asserts on (inheritance, enum values, curated
+// search templates, card attrs).
+func vehicleFixture() []seedtaxonomy.CategoryDef {
+	def := func(categoryID, name string, parent *string, searchTemplate, cardAttrs []string, attributes []model.AttributeDef) seedtaxonomy.CategoryDef {
+		return seedtaxonomy.CategoryDef{ID: categoryID, Name: name, ParentID: parent, SearchTemplate: searchTemplate, CardAttrs: cardAttrs, Attributes: attributes}
 	}
+	mvAttrs := []model.AttributeDef{
+		attrs("year", "Godište", "number", false, true, nil),
+		attrs("mileage_km", "Kilometraža (km)", "number", false, true, nil),
+		attrs("fuel", "Gorivo", "string", false, true, []string{"Benzin", "Dizel", "Benzin + Plin (LPG)", "Benzin + CNG", "Etanol (E85)", "Hibridni pogon", "Plug-in hibrid", "Elektro"}),
+		attrs("gearbox", "Mjenjač", "string", false, true, []string{"Ručni", "Automatski", "Poluautomatski"}),
+		attrs("power_hp", "Snaga (KS)", "number", false, true, nil),
+		attrs("torque_nm", "Okretni moment (Nm)", "number", false, false, nil),
+		attrs("engine_size_cm3", "Radni obujam (cm³)", "number", false, true, nil),
+		attrs("drive_type", "Pogon", "string", false, true, []string{"Prednji", "Zadnji", "4x4 / AWD"}),
+		attrs("registration_until", "Registriran do", "string", false, false, nil),
+		attrs("accident_free", "Bez havarije", "boolean", false, true, nil),
+	}
+	return []seedtaxonomy.CategoryDef{
+		def("motors", "Auto Moto", nil, nil, []string{"brand", "model"}, []model.AttributeDef{
+			attrs("brand", "Marka / Proizvođač", "string", false, true, nil),
+			attrs("model", "Model", "string", false, true, nil),
+		}),
+		def("motor-vehicles", "Vozila i plovila", str("motors"), nil, []string{"year", "mileage_km", "fuel"}, mvAttrs),
+		def("cars", "Automobili", str("motor-vehicles"),
+			[]string{"brand", "model", "year", "mileage_km", "fuel", "gearbox", "power_hp", "drive_type", "body_type", "color", "owner_count", "accident_free"},
+			[]string{"year", "mileage_km", "body_type"},
+			[]model.AttributeDef{
+				attrs("body_type", "Karoserija", "string", true, true, []string{"Limuzina", "Hatchback", "Karavan", "SUV", "Coupé", "Cabriolet", "Kombi (MPV)", "Pick-up", "VAN"}),
+				attrs("seats_count", "Broj sjedala", "number", false, false, nil),
+				attrs("emission_class", "Euro klasa", "string", false, true, []string{"Euro 5", "Euro 6", "Euro 6d"}),
+				attrs("upholstery", "Presvlake", "string", false, false, []string{"Tkanina", "Kožna"}),
+				attrs("owner_count", "Broj vlasnika", "number", false, true, nil),
+				attrs("parking_sensors", "Parking senzori", "string", false, false, []string{"Bez", "Stražnji", "Kamera"}),
+				attrs("towing_hitch", "Kuka", "boolean", false, false, nil),
+				attrs("headlights", "Svjetla", "string", false, false, []string{"Halogenska", "LED"}),
+				attrs("roof_type", "Krov", "string", false, false, []string{"Bez", "Panoramski"}),
+				attrs("cruise_control", "Tempomat", "string", false, false, []string{"Bez", "Klasični"}),
+				attrs("has_navigation", "Navigacija", "boolean", false, false, nil),
+				attrs("isofix", "Isofix", "boolean", false, false, nil),
+				attrs("seat_heating", "Grijanje sjedala", "boolean", false, false, nil),
+				attrs("stability_control", "ESP", "boolean", false, false, nil),
+				attrs("stand_heating", "Webasto", "boolean", false, false, nil),
+				attrs("airbags_count", "Broj zračnih jastuka", "number", false, false, nil),
+				attrs("blind_spot_monitor", "Blind spot", "boolean", false, false, nil),
+				attrs("lane_assist", "Lane assist", "boolean", false, false, nil),
+				attrs("electric_seats", "Električna sjedala", "boolean", false, false, nil),
+				attrs("tires_included", "Gume", "string", false, false, []string{"Ljetne", "Zimske"}),
+				attrs("has_warranty", "Jamstvo", "boolean", false, false, nil),
+				attrs("used_as_taxi", "Taxi", "boolean", false, false, nil),
+				attrs("accepts_exchange", "Zamjena", "boolean", false, false, nil),
+				attrs("has_carplay", "CarPlay", "boolean", false, false, nil),
+				attrs("alloy_wheels", "Alu felge", "boolean", false, false, nil),
+				attrs("emergency_brake_assist", "Autonomno kočenje", "boolean", false, false, nil),
+			}),
+		def("motorcycles", "Motocikli", str("motor-vehicles"), nil, []string{"year", "mileage_km", "moto_type"},
+			[]model.AttributeDef{
+				attrs("moto_type", "Vrsta", "string", false, true, []string{"Skuter", "Naked bike", "Sport", "Turistički (Tourer)", "Moped do 45 km/h", "Quad / ATV"}),
+				attrs("moto_drive", "Prijenos", "string", false, true, []string{"Lanac", "Kardan", "Zupčasti remen"}),
+				attrs("seat_height_mm", "Visina sjedala (mm)", "number", false, false, nil),
+				attrs("weight_kg", "Masa (kg)", "number", false, false, nil),
+				attrs("abs_type", "ABS", "string", false, true, []string{"Bez ABS-a", "ABS", "Kurveni ABS"}),
+				attrs("quickshifter", "Quickshifter", "boolean", false, false, nil),
+				attrs("traction_control", "Traction control", "boolean", false, false, nil),
+				attrs("luggage_included", "Prtljaga", "boolean", false, false, nil),
+			}),
+		def("trucks", "Kamioni", str("motor-vehicles"), nil, []string{"year", "mileage_km", "payload_kg"},
+			[]model.AttributeDef{
+				attrs("payload_kg", "Nosivost (kg)", "number", false, true, nil),
+				attrs("brake_system", "Kočnice", "string", false, false, []string{"Pneumatske", "Hidraulične"}),
+				attrs("sleeper_cab", "Spavaća kabina", "boolean", false, false, nil),
+				attrs("fifth_wheel", "Sedlo", "boolean", false, false, nil),
+			}),
+		def("campers", "Kamp vozila", str("motor-vehicles"), nil, []string{"year", "mileage_km", "camper_type"},
+			[]model.AttributeDef{
+				attrs("camper_type", "Tip kamp vozila", "string", false, true, []string{"Kombi", "Integralni"}),
+				attrs("berths_count", "Broj ležaja", "number", false, false, nil),
+			}),
+		def("auto-parts", "Auto dijelovi", str("motors"), nil, []string{"brand", "model"}, nil),
+		def("realestate", "Nekretnine", nil, nil, []string{"price", "size_m2"}, nil),
+		def("apartments", "Stanovi", str("realestate"), nil, []string{"price", "size_m2"},
+			[]model.AttributeDef{
+				attrs("rooms", "Broj soba", "number", true, true, nil),
+				attrs("floor", "Kat", "number", false, true, nil),
+				attrs("heating", "Grijanje", "string", false, true, []string{"Gradska toplana", "Etažno plinsko", "Struja", "Dizalica topline", "Drva/Peleti"}),
+				attrs("has_elevator", "Lift", "boolean", false, true, nil),
+				attrs("furnished", "Namješten", "boolean", false, false, nil),
+				attrs("orientation", "Orijentacija", "string", false, false, []string{"Sjever", "Jug", "Istok", "Zapad"}),
+				attrs("is_new_build", "Novogradnja", "boolean", false, false, nil),
+			}),
+		def("houses", "Kuće", str("realestate"), nil, []string{"price", "size_m2"},
+			[]model.AttributeDef{
+				attrs("house_type", "Tip kuće", "string", false, true, []string{"Samostojeća", "Dvojna", "U nizu"}),
+			}),
+	}
+}
+
+// loadFixture returns the fixture with ids rewritten into the test namespace
+// (seedtest-*) so these tests never touch the real canonical categories the
+// repo tests seed (self-FK deletions would corrupt that state).
+func loadFixture(t *testing.T) []seedtaxonomy.CategoryDef {
+	t.Helper()
+	cats := vehicleFixture()
 	for i := range cats {
 		cats[i].ID = "seedtest-" + cats[i].ID
 		if cats[i].ParentID != nil {
@@ -63,9 +166,9 @@ func testPool(t *testing.T) (*pgxpool.Pool, string) {
 	return pool, dsn
 }
 
-// cleanupCanonical removes the seedtest-* categories and attributes. Children
+// cleanupFixture removes the seedtest-* categories and attributes. Children
 // are deleted before parents (self-FK), bottom-up.
-func cleanupCanonical(t *testing.T, pool *pgxpool.Pool, cats []seedtaxonomy.CategoryDef) {
+func cleanupFixture(t *testing.T, pool *pgxpool.Pool, cats []seedtaxonomy.CategoryDef) {
 	t.Helper()
 	t.Cleanup(func() {
 		ctx := context.Background()
@@ -78,10 +181,10 @@ func cleanupCanonical(t *testing.T, pool *pgxpool.Pool, cats []seedtaxonomy.Cate
 	})
 }
 
-// catID returns the test-namespace id for a canonical category.
+// catID returns the test-namespace id for a fixture category.
 func catID(name string) string { return "seedtest-" + name }
 
-func TestUpsertCanonicalThenReadBack(t *testing.T) {
+func TestUpsertFixtureThenReadBack(t *testing.T) {
 	pool, dsn := testPool(t)
 	ctx := context.Background()
 	// initSchema first (fresh-DB friendly), exactly like the real command flow
@@ -92,10 +195,10 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	}
 	defer repo.Close()
 
-	cats := loadCanonical(t)
-	cleanupCanonical(t, pool, cats)
+	cats := loadFixture(t)
+	cleanupFixture(t, pool, cats)
 	if err := seedtaxonomy.Upsert(ctx, pool, cats); err != nil {
-		t.Fatalf("upsert canonical: %v", err)
+		t.Fatalf("upsert fixture: %v", err)
 	}
 
 	// apartments (Stanovi): rooms + floor + heating (with allowed values).
@@ -167,6 +270,11 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 	if ec := carByKey["emission_class"]; len(ec.Values) == 0 || !ec.Searchable {
 		t.Fatalf("emission_class def = %+v", ec)
 	}
+	// torque_nm is a non-searchable number on motor-vehicles (engine
+	// auto-fill target; not exposed in search UIs).
+	if tn := carByKey["torque_nm"]; tn.Type != model.AttrTypeNumber || tn.Searchable {
+		t.Fatalf("torque_nm def = %+v", tn)
+	}
 	// cars has a curated search_template: in_search only for the listed keys
 	// (mileage_km is in it, seats_count is not), regardless of searchability.
 	if !carByKey["mileage_km"].InSearch || carByKey["seats_count"].InSearch ||
@@ -229,9 +337,7 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 		}
 	}
 
-	// New reference-aligned categories (willhaben/Njuškalo/Kleinanzeigen):
-	// campers resolves its own + inherited attrs like any other leaf, and the
-	// attribute additions to existing categories are present.
+	// campers resolves its own + inherited attrs like any other leaf.
 	for _, tc := range []struct {
 		id    string
 		attrs []string
@@ -254,7 +360,7 @@ func TestUpsertCanonicalThenReadBack(t *testing.T) {
 			}
 		}
 	}
-	// motorcycles' moto_type covers the Njuškalo moped/quad branches.
+	// motorcycles' moto_type covers the moped/quad branches.
 	contains := func(vals []string, want string) bool {
 		for _, v := range vals {
 			if v == want {
@@ -287,8 +393,8 @@ func TestUpsertIdempotent(t *testing.T) {
 	}
 	defer repo.Close()
 
-	cats := loadCanonical(t)
-	cleanupCanonical(t, pool, cats)
+	cats := loadFixture(t)
+	cleanupFixture(t, pool, cats)
 	if err := seedtaxonomy.Upsert(ctx, pool, cats); err != nil {
 		t.Fatalf("first upsert: %v", err)
 	}
@@ -312,7 +418,7 @@ func TestUpsertIdempotent(t *testing.T) {
 	}
 }
 
-// TestUpsertRequiresKnownCategory verifies the upsert rejects categories whose
+// TestUpsertRejectsUnknownParent verifies the upsert rejects categories whose
 // attributes reference an unknown parent (FK enforcement at the DB).
 func TestUpsertRejectsUnknownParent(t *testing.T) {
 	pool, _ := testPool(t)
