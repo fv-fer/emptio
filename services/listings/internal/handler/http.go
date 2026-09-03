@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -24,6 +25,9 @@ type Service interface {
 	View(ctx context.Context, userID, listingID string) error
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
+	CategoryManufacturers(ctx context.Context, categoryID string) ([]model.Manufacturer, error)
+	ManufacturerModels(ctx context.Context, categoryID string, manufacturerID int64) ([]model.VehicleModel, error)
+	ModelEngines(ctx context.Context, modelID int64) ([]model.VehicleEngine, error)
 	ListCities(ctx context.Context) ([]model.Location, error)
 	ListCounties(ctx context.Context) ([]model.Location, error)
 	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
@@ -190,6 +194,53 @@ func (h *Handler) CategoryAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = httphelper.EncodeJSON(w, map[string][]model.AttributeDef{"attributes": defs})
+}
+
+// CategoryManufacturers is a public vehicle-catalog endpoint: the
+// manufacturers offered for one category (via category_manufacturers).
+// Unknown categories → 404; known categories without a mapping → empty list.
+func (h *Handler) CategoryManufacturers(w http.ResponseWriter, r *http.Request) {
+	ms, err := h.svc.CategoryManufacturers(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.Manufacturer{"manufacturers": ms})
+}
+
+// ManufacturerModels is a public vehicle-catalog endpoint: the models of one
+// manufacturer inside one category (GET
+// /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models). A
+// manufacturer can span several categories, so the category is part of the
+// route. Unknown categories/manufacturers → 404.
+func (h *Handler) ManufacturerModels(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("manufacturerId"), 10, 64)
+	if err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "manufacturer id must be an integer", http.StatusBadRequest)
+		return
+	}
+	ms, err := h.svc.ManufacturerModels(r.Context(), r.PathValue("categoryId"), id)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.VehicleModel{"models": ms})
+}
+
+// ModelEngines is a public vehicle-catalog endpoint: the engine variants of
+// one model. Unknown models → 404.
+func (h *Handler) ModelEngines(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "model id must be an integer", http.StatusBadRequest)
+		return
+	}
+	es, err := h.svc.ModelEngines(r.Context(), id)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.VehicleEngine{"engines": es})
 }
 
 // ListCounties is a public taxonomy endpoint (first level of the location

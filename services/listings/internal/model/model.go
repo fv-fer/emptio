@@ -126,6 +126,53 @@ type Location struct {
 	Lon      *float64 `json:"lon"`
 }
 
+// Manufacturer is one vehicle make in the seeded vehicle catalog (e.g.
+// "Toyota"). GroupName is the upstream dataset's grouping key (e.g.
+// "toyota"), kept for provenance and refresh runs. category_manufacturers
+// decides which manufacturers apply to which marketplace category.
+type Manufacturer struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	GroupName string `json:"group_name"`
+}
+
+// VehicleModel is one model of a manufacturer within one marketplace
+// category (e.g. "Corolla" under cars). CategoryID pins the model to its
+// category because a manufacturer can span several categories (Apple makes
+// phones AND laptops) — model lists are always resolved per category.
+// YearStart/YearEnd come from the catalog (nil when unknown).
+type VehicleModel struct {
+	ID             int64  `json:"id"`
+	CategoryID     string `json:"category_id"`
+	ManufacturerID int64  `json:"manufacturer_id"`
+	Name           string `json:"name"`
+	YearStart      *int   `json:"year_start"`
+	YearEnd        *int   `json:"year_end"`
+}
+
+// VehicleEngine is one engine variant of a model. Column names mirror the
+// category_attributes keys where an attribute exists (fuel, gearbox,
+// drive_type, engine_size_cm3, power_hp, cylinders_count, consumption_l100,
+// torque_nm) so the sell flow can copy a row straight into listing
+// attributes; fuel/gearbox/drive_type hold the normalized Croatian enum
+// values (nil when unmappable). Label/Generation are display fields — the
+// "line" (e.g. "Corolla Sedan (2022)") is flattened onto the engine row
+// instead of being a separate table.
+type VehicleEngine struct {
+	ID              int64    `json:"id"`
+	ModelID         int64    `json:"model_id"`
+	Label           string   `json:"label"`
+	Generation      string   `json:"generation"`
+	Fuel            *string  `json:"fuel"`
+	Gearbox         *string  `json:"gearbox"`
+	DriveType       *string  `json:"drive_type"`
+	EngineSizeCm3   *int     `json:"engine_size_cm3"`
+	PowerHp         *int     `json:"power_hp"`
+	CylindersCount  *int     `json:"cylinders_count"`
+	ConsumptionL100 *float64 `json:"consumption_l100"`
+	TorqueNm        *int     `json:"torque_nm"`
+}
+
 // UserViewedEvent is the user.viewed Kafka event payload (no DB write in
 // listings — history/profile lives in search-service). Attributes are the
 // listing's category attributes (make/model/property_type/...), used by the
