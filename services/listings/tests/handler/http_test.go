@@ -34,12 +34,16 @@ type mockService struct {
 	listings       []model.Listing
 	categories     []model.Category
 	attrDefs       []model.AttributeDef
+	manufacturers  []model.Manufacturer
+	vehicleModels  []model.VehicleModel
+	vehicleEngines []model.VehicleEngine
 	cities         []model.Location
 	counties       []model.Location
 	neighbourhoods []model.Location
 	err            error
 	gotUserID      string
 	gotID          string
+	gotInt64       int64
 	gotLocationID  string
 	gotCategoryID  string
 	gotStatus      string
@@ -141,6 +145,40 @@ func (m *mockService) CategoryAttributes(_ context.Context, categoryID string) (
 	return m.attrDefs, nil
 }
 
+func (m *mockService) CategoryManufacturers(_ context.Context, categoryID string) ([]model.Manufacturer, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotID = categoryID
+	if m.manufacturers == nil {
+		return []model.Manufacturer{}, nil
+	}
+	return m.manufacturers, nil
+}
+
+func (m *mockService) ManufacturerModels(_ context.Context, categoryID string, manufacturerID int64) ([]model.VehicleModel, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotCategoryID = categoryID
+	m.gotInt64 = manufacturerID
+	if m.vehicleModels == nil {
+		return []model.VehicleModel{}, nil
+	}
+	return m.vehicleModels, nil
+}
+
+func (m *mockService) ModelEngines(_ context.Context, modelID int64) ([]model.VehicleEngine, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotInt64 = modelID
+	if m.vehicleEngines == nil {
+		return []model.VehicleEngine{}, nil
+	}
+	return m.vehicleEngines, nil
+}
+
 func (m *mockService) ListCities(_ context.Context) ([]model.Location, error) {
 	if m.err != nil {
 		return nil, m.err
@@ -175,6 +213,9 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
 	mux.Handle("GET /api/v1/categories/{id}/attributes", http.HandlerFunc(h.CategoryAttributes))
+	mux.Handle("GET /api/v1/categories/{id}/manufacturers", http.HandlerFunc(h.CategoryManufacturers))
+	mux.Handle("GET /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models", http.HandlerFunc(h.ManufacturerModels))
+	mux.Handle("GET /api/v1/models/{id}/engines", http.HandlerFunc(h.ModelEngines))
 	mux.Handle("GET /api/v1/locations", http.HandlerFunc(h.ListCities))
 	mux.Handle("GET /api/v1/locations/counties", http.HandlerFunc(h.ListCounties))
 	mux.Handle("GET /api/v1/locations/{id}/children", http.HandlerFunc(h.ListNeighbourhoods))
@@ -708,5 +749,47 @@ func TestViewErrorMapping(t *testing.T) {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.code)
 			}
 		})
+	}
+}
+
+// ── vehicle catalog routes ──────────────────────────────────────────────────
+
+func TestManufacturerModelsRoute(t *testing.T) {
+	m := &mockService{vehicleModels: []model.VehicleModel{
+		{ID: 1, CategoryID: "cars", ManufacturerID: 9, Name: "Corolla"},
+	}}
+	mux := newMux(handler.New(m))
+
+	rec := doJSON(t, mux, "GET", "/api/v1/categories/cars/manufacturers/9/models", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Models []model.VehicleModel `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.Models) != 1 || body.Models[0].Name != "Corolla" {
+		t.Fatalf("models = %+v", body.Models)
+	}
+	if m.gotCategoryID != "cars" || m.gotInt64 != 9 {
+		t.Fatalf("service got category=%q manufacturer=%d", m.gotCategoryID, m.gotInt64)
+	}
+}
+
+func TestManufacturerModelsRouteInvalidID(t *testing.T) {
+	mux := newMux(handler.New(&mockService{}))
+	rec := doJSON(t, mux, "GET", "/api/v1/categories/cars/manufacturers/abc/models", "", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestManufacturerModelsRouteNotFound(t *testing.T) {
+	mux := newMux(handler.New(&mockService{err: sharederrors.ErrNotFound}))
+	rec := doJSON(t, mux, "GET", "/api/v1/categories/cars/manufacturers/9/models", "", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
 	}
 }

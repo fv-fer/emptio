@@ -70,9 +70,12 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
 	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 
-	// Public taxonomy endpoints (no auth).
+	// Public taxonomy endpoints (no auth) + public vehicle catalog.
 	mux.HandleFunc("GET /api/v1/categories", h.ListCategories)
 	mux.HandleFunc("GET /api/v1/categories/{id}/attributes", h.CategoryAttributes)
+	mux.HandleFunc("GET /api/v1/categories/{id}/manufacturers", h.CategoryManufacturers)
+	mux.HandleFunc("GET /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models", h.ManufacturerModels)
+	mux.HandleFunc("GET /api/v1/models/{id}/engines", h.ModelEngines)
 	mux.HandleFunc("GET /api/v1/locations", h.ListCities)
 	mux.HandleFunc("GET /api/v1/locations/counties", h.ListCounties)
 	mux.HandleFunc("GET /api/v1/locations/{id}/children", h.ListNeighbourhoods)
