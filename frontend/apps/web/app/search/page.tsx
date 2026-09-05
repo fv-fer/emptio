@@ -58,6 +58,15 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     href: href({ [key]: "", page: "" }),
   });
 
+  // The vehicle-catalog cascade pairs brand/model — a model filter without
+  // its manufacturer is meaningless, so removing either chip clears both.
+  const pairDrop = (key: string): Record<string, string> => {
+    const drop: Record<string, string> = { [key]: "", page: "" };
+    if (key === "attr_brand_eq") drop["attr_model_eq"] = "";
+    if (key === "attr_model_eq") drop["attr_brand_eq"] = "";
+    return drop;
+  };
+
   const chips = [
     sp.q ? chip(sp.q, "q") : null,
     sp.category_ids
@@ -72,8 +81,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       const eq = sp["attr_" + d.key + "_eq"];
       const lo = sp["attr_" + d.key + "_min"];
       const hi = sp["attr_" + d.key + "_max"];
+      const eqKey = "attr_" + d.key + "_eq";
       return [
-        eq ? chip(d.label + ": " + eq, "attr_" + d.key + "_eq") : null,
+        eq ? { label: d.label + ": " + eq, href: href(d.key === "brand" || d.key === "model" ? pairDrop(eqKey) : { [eqKey]: "", page: "" }) } : null,
         lo ? chip(d.label + " ≥ " + lo, "attr_" + d.key + "_min") : null,
         hi ? chip(d.label + " ≤ " + hi, "attr_" + d.key + "_max") : null,
       ];

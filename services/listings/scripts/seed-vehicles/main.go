@@ -1,13 +1,18 @@
-// Command seed-vehicles loads the encrypted vehicle catalog into the
-// listings database: manufacturers → models → engines (from
-// seed/vehicle-makes/*.json.enc) plus the curated category_manufacturers
-// mapping (seed/category_manufacturers.json.enc). Run via `make seed-vehicles`
+// Command seed-vehicles loads the encrypted manufacturer/model catalogs into
+// the listings database: manufacturers → models → engines from
+// seed/catalogs/<categoryId>/*.json.enc (cars, phones, laptops), plus the
+// curated category_manufacturers mapping
+// (seed/category_manufacturers.json.enc). Run via `make seed-vehicles`
 // (requires make up + SEED_PASSPHRASE in .env). Idempotent — safe to re-run.
 //
-// The mapping file is also the source of each model's category: a model row
-// is pinned to the (single) category its make is mapped to, so databases
-// created before models.category_id existed get backfilled on the first run
-// and the column is finally set NOT NULL once every row carries a category.
+// A catalog file's DIRECTORY pins its category, so a manufacturer spanning
+// several categories (Apple → phones + laptops) ships one model file per
+// category; engine rows are created whenever a file carries generations —
+// today only cars files do. Brand-only categories (no model files at all)
+// are covered by the mapping file alone — UpsertCategoryManufacturers
+// registers their manufacturers. Databases created before models.category_id
+// existed get backfilled on the first run and the column is finally set NOT
+// NULL once every row carries a category.
 package main
 
 import (
@@ -18,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/fv-fer/emptio/internal/pkg/seedencrypt"
 	"github.com/fv-fer/emptio/services/listings/internal/seed-vehicles"
@@ -26,7 +30,7 @@ import (
 )
 
 func main() {
-	dir := flag.String("dir", "/seed/vehicle-makes", "directory of encrypted per-make JSON files")
+	catalogs := flag.String("catalogs", "/seed/catalogs", "directory of per-category catalog files (subdir = category id)")
 	categoryMap := flag.String("category-map", "/seed/category_manufacturers.json.enc", "encrypted category → manufacturers mapping")
 	dsn := flag.String("dsn", envOr("DATABASE_URL", "postgres://emptio:emptio@localhost:5432/listings?sslmode=disable"), "postgres DSN")
 	flag.Parse()
@@ -43,8 +47,8 @@ func main() {
 	defer pool.Close()
 	ctx := context.Background()
 
-	// The mapping file (category → manufacturer names) is required: it
-	// resolves each model's category and drives the backfill below.
+	// The mapping file (category → manufacturer names) drives the brand-only
+	// categories and the legacy backfill below.
 	mappingData, err := seedencrypt.ReadFile(*categoryMap, passphrase)
 	if err != nil {
 		log.Fatalf("read %s: %v", *categoryMap, err)
@@ -67,105 +71,93 @@ func main() {
 		}
 	}
 
-	// Invert the mapping (make → its categories). A make mapped to several
-	// categories cannot be resolved per model without per-category model
-	// files — refuse loudly instead of guessing.
+	// Legacy databases (models existed before category_id): backfill every
+	// NULL row from its make's single mapped category, then require a clean
+	// slate — leftover NULLs mean a make dropped from the mapping.
 	catsOf := map[string][]string{}
 	for categoryID, names := range cm.Categories {
 		for _, name := range names {
 			catsOf[name] = append(catsOf[name], categoryID)
 		}
 	}
-	var multi []string
-	for name, cats := range catsOf {
-		if len(cats) > 1 {
-			multi = append(multi, name)
-		}
-	}
-	if len(multi) > 0 {
-		sort.Strings(multi)
-		log.Fatalf("makes mapped to multiple categories (%s) need per-category model files", strings.Join(multi, ", "))
-	}
-
-	// Legacy databases (models existed before category_id): backfill every
-	// NULL row from its make's single mapped category, then require a clean
-	// slate — leftover NULLs mean a make dropped from the mapping.
 	if err := backfillModelCategories(ctx, pool, catsOf); err != nil {
 		log.Fatalf("backfill model categories: %v", err)
 	}
 
-	entries, err := os.ReadDir(*dir)
-	if err != nil {
-		log.Fatalf("read %s: %v", *dir, err)
+	// Categories that currently have model files — rows outside this set are
+	// stale (a category demoted to brand-only, a dropped make) and pruned at
+	// the end so re-runs converge to the seed files' content.
+	modelCategories := map[string]bool{}
+
+	// ── per-category model catalogs: subdir name = category id ───────────
+	if stat, err := os.Stat(*catalogs); err != nil || !stat.IsDir() {
+		log.Fatalf("catalogs dir %s not found (seed layout: seed/catalogs/<categoryId>/*.json.enc)", *catalogs)
 	}
-	// Pick one file per catalog entry: the encrypted *.json.enc is canonical;
-	// a plaintext *.json next to it is only an editing leftover and must not
-	// be processed twice (decrypting it would double every stat and could
-	// diverge from the committed ciphertext).
-	pathsByBase := map[string]string{}
-	for _, e := range entries {
-		if e.IsDir() {
+	catDirs, err := os.ReadDir(*catalogs)
+	if err != nil {
+		log.Fatalf("read %s: %v", *catalogs, err)
+	}
+	var catNames []string
+	for _, e := range catDirs {
+		if !e.IsDir() {
+			log.Printf("catalogs: ignoring non-directory %s/%s", *catalogs, e.Name())
 			continue
 		}
-		name := e.Name()
-		switch {
-		case strings.HasSuffix(name, ".json.enc"):
-			pathsByBase[strings.TrimSuffix(name, ".enc")] = filepath.Join(*dir, name)
-		case strings.HasSuffix(name, ".json"):
-			if _, ok := pathsByBase[name]; !ok {
-				pathsByBase[name] = filepath.Join(*dir, name)
-			}
-		}
+		catNames = append(catNames, e.Name())
 	}
-	paths := make([]string, 0, len(pathsByBase))
-	for base := range pathsByBase {
-		paths = append(paths, pathsByBase[base])
-	}
-	sort.Strings(paths)
-	if len(paths) == 0 {
-		log.Fatalf("no *.json files in %s", *dir)
-	}
-
-	// Every make in every file must resolve to exactly one category.
-	fileCategories := func(file seedvehicles.EngineFile) (map[string]string, error) {
-		out := map[string]string{}
-		for _, mk := range file.Makes {
-			if mk.Name == "" {
-				continue
-			}
-			cats := catsOf[mk.Name]
-			if len(cats) != 1 {
-				return nil, fmt.Errorf("make %q maps to %d categories (want exactly 1)", mk.Name, len(cats))
-			}
-			out[mk.Name] = cats[0]
-		}
-		return out, nil
-	}
+	sort.Strings(catNames)
 
 	var total seedvehicles.Stats
-	for _, p := range paths {
-		data, err := seedencrypt.ReadFile(p, passphrase)
-		if err != nil {
-			log.Fatalf("read %s: %v", p, err)
+	var nCats int
+	for _, cat := range catNames {
+		var known bool
+		if err := pool.QueryRow(ctx,
+			`SELECT EXISTS(SELECT 1 FROM categories WHERE id = $1)`, cat).Scan(&known); err != nil {
+			log.Fatalf("check category %s: %v", cat, err)
 		}
-		file, err := seedvehicles.ParseFile(data)
-		if err != nil {
-			log.Fatalf("parse %s: %v", p, err)
+		if !known {
+			log.Fatalf("catalog dir %q is not a known category (run `make seed-taxonomy` first)", cat)
 		}
-		makeCategories, err := fileCategories(file)
+		catPaths, err := seedvehicles.SeedPaths(filepath.Join(*catalogs, cat))
 		if err != nil {
-			log.Fatalf("categorize %s: %v", p, err)
+			log.Fatalf("read %s: %v", filepath.Join(*catalogs, cat), err)
 		}
-		stats, err := seedvehicles.Upsert(ctx, pool, file, makeCategories)
-		if err != nil {
-			log.Fatalf("upsert %s: %v", p, err)
+		if len(catPaths) == 0 {
+			continue
 		}
-		total.Manufacturers += stats.Manufacturers
-		total.Models += stats.Models
-		total.Engines += stats.Engines
+		for _, p := range catPaths {
+			data, err := seedencrypt.ReadFile(p, passphrase)
+			if err != nil {
+				log.Fatalf("read %s: %v", p, err)
+			}
+			file, err := seedvehicles.ParseFile(data)
+			if err != nil {
+				log.Fatalf("parse %s: %v", p, err)
+			}
+			stats, err := seedvehicles.UpsertForCategory(ctx, pool, file, cat)
+			if err != nil {
+				log.Fatalf("upsert %s: %v", p, err)
+			}
+			total.Manufacturers += stats.Manufacturers
+			total.Models += stats.Models
+			total.Engines += stats.Engines
+		}
+		modelCategories[cat] = true
+		nCats++
 	}
-	fmt.Printf("seeded vehicle catalog: %d manufacturers, %d models, %d engines\n",
-		total.Manufacturers, total.Models, total.Engines)
+	if len(modelCategories) == 0 {
+		log.Fatalf("no model catalog files found under %s — nothing to seed", *catalogs)
+	}
+	fmt.Printf("seeded %d category catalogs: %d manufacturers, %d models, %d engines\n",
+		nCats, total.Manufacturers, total.Models, total.Engines)
+
+	prunedEng, prunedModels, err := pruneStaleModels(ctx, pool, modelCategories)
+	if err != nil {
+		log.Fatalf("prune stale models: %v", err)
+	}
+	if prunedEng+prunedModels > 0 {
+		fmt.Printf("pruned stale catalog rows: %d engines, %d models (no model file for their category)\n", prunedEng, prunedModels)
+	}
 
 	if err := seedvehicles.UpsertCategoryManufacturers(ctx, pool, cm); err != nil {
 		log.Fatalf("upsert category manufacturers: %v", err)
@@ -177,6 +169,36 @@ func main() {
 		log.Fatalf("set models.category_id NOT NULL: %v", err)
 	}
 	fmt.Println("models.category_id: NOT NULL enforced")
+}
+
+// pruneStaleModels converges models/engines to the seed files: rows whose
+// category currently ships no model file (demoted to brand-only, dropped
+// from a catalog) are deleted. Manufacturers are kept — the curated mapping
+// may still reference them.
+func pruneStaleModels(ctx context.Context, pool *pgxpool.Pool, keep map[string]bool) (engines, models int64, err error) {
+	keepIDs := make([]string, 0, len(keep))
+	for id := range keep {
+		keepIDs = append(keepIDs, id)
+	}
+	sort.Strings(keepIDs)
+	if len(keepIDs) == 0 {
+		return 0, 0, fmt.Errorf("no category has model files — refusing to prune the whole catalog")
+	}
+	// Engines first: they FK to models.
+	ct, err := pool.Exec(ctx,
+		`DELETE FROM engines WHERE model_id IN
+		   (SELECT id FROM models WHERE NOT (category_id = ANY($1)))`, keepIDs)
+	if err != nil {
+		return 0, 0, fmt.Errorf("prune engines: %w", err)
+	}
+	engines = ct.RowsAffected()
+	ct, err = pool.Exec(ctx,
+		`DELETE FROM models WHERE NOT (category_id = ANY($1))`, keepIDs)
+	if err != nil {
+		return 0, 0, fmt.Errorf("prune models: %w", err)
+	}
+	models = ct.RowsAffected()
+	return engines, models, nil
 }
 
 // backfillModelCategories assigns category_id to legacy model rows (NULL)

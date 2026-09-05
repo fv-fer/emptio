@@ -12,6 +12,10 @@ bin/
 *.log
 graphify-out/
 
+# encrypted seed data — plaintext seed files must never be committed
+# (ciphertext *.enc files are tracked; see seed/README.md)
+seed/**/*.json
+
 # playwright MCP browser-tool artifacts (console logs, page snapshots)
 .playwright-mcp/
 .buildx/

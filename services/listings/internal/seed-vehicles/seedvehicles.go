@@ -1,31 +1,46 @@
-// Package seedvehicles loads the vehicle catalog seed files
-// (seed/vehicle-makes/*.json.enc + seed/category_manufacturers.json.enc)
-// into the listings database: manufacturers → models → engines plus the
-// category_manufacturers mapping (which manufacturers apply to which
-// category). Every model row carries its category_id (resolved from that
-// mapping — a make must map to exactly one category per model file), so a
-// manufacturer spanning several categories keeps per-category model lists.
-// It is a SEPARATE seeder from seed-taxonomy (locations + categories +
-// attributes) and is invoked by scripts/seed-vehicles via `make seed-vehicles`.
+// Package seedvehicles loads the manufacturer/model catalogs into the
+// listings database (manufacturers → models → engines + the
+// category_manufacturers mapping that decides which manufacturers apply to
+// which category). All seed files are per-category model catalogs, both
+// idempotent:
 //
-// The seed files are trimmed per-make JSONs from the vehicle-makes-models
-// dataset (tier-3 shape minus the raw specs maps), decrypted on the fly with
-// the SEED_PASSPHRASE passphrase. Everything is idempotent: re-running the
-// seeder after a data refresh upserts in place.
+//   - seed/catalogs/<categoryId>/*.json.enc — one file per manufacturer per
+//     category, for categories whose sellers pick a model (cars, phones,
+//     laptops). The file's DIRECTORY pins the category (UpsertForCategory),
+//     so a manufacturer spanning several categories — Apple → phones +
+//     laptops — simply ships one model file per category. Engine rows are
+//     created whenever a file carries generations/engines, which today only
+//     cars files do; models-only files create none.
+//
+// Categories that only need a brand/manufacturer picker (televisions, tools,
+// white goods, ...) ship NO model files: the curated
+// category_manufacturers mapping alone registers their manufacturers
+// (UpsertCategoryManufacturers creates rows for brands without files).
+//
+// Every model row carries its category_id, so model lists always resolve per
+// category. The seed files are decrypted on the fly with the SEED_PASSPHRASE
+// passphrase; run via `make seed-vehicles` (scripts/seed-vehicles), a
+// SEPARATE seeder from seed-taxonomy (locations + categories + attributes).
 package seedvehicles
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ── tier-3 seed shapes (trimmed vehicle-makes-models files) ────────────────
+// ── seed file shapes ────────────────────────────────────────────────────────
 
-// EngineFile is one per-make seed file: a group holding one or more makes.
+// EngineFile is one seed file: a group holding one or more makes. Per-make
+// car files trimmed from the ODbL vehicle-makes-models dataset (see
+// seed/README.md) carry generations/engines; the curated phones/laptops
+// catalogs carry models only.
 type EngineFile struct {
 	Group string       `json:"group"`
 	Makes []SourceMake `json:"makes"`
@@ -104,18 +119,52 @@ func ParseCategoryManufacturers(data []byte) (CategoryManufacturers, error) {
 	return cm, nil
 }
 
-// Upsert loads one EngineFile into the catalog idempotently (one transaction
-// per file). Every model row is pinned to the category its make belongs to:
-// makeCategories maps a make name to the marketplace category id (e.g.
-// "Toyota" → "cars"), derived from the curated category_manufacturers
-// mapping — a make must map to EXACTLY one category so its model file is
-// unambiguous (a make spanning several categories — Apple → phones +
-// laptops — must be seeded from per-category model files). Engine column
+// SeedPaths lists the canonical files of one seed directory (e.g.
+// seed/catalogs/cars): one path per catalog entry. The encrypted
+// *.json.enc is canonical; a plaintext *.json next to it is only an editing
+// leftover and must not be processed twice (decrypting it would double every
+// stat and could diverge from the committed ciphertext). Sorted for
+// deterministic seeding.
+func SeedPaths(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+	pathsByBase := map[string]string{}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		switch {
+		case strings.HasSuffix(name, ".json.enc"):
+			pathsByBase[strings.TrimSuffix(name, ".enc")] = filepath.Join(dir, name)
+		case strings.HasSuffix(name, ".json"):
+			if _, ok := pathsByBase[name]; !ok {
+				pathsByBase[name] = filepath.Join(dir, name)
+			}
+		}
+	}
+	paths := make([]string, 0, len(pathsByBase))
+	for base := range pathsByBase {
+		paths = append(paths, pathsByBase[base])
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+// UpsertForCategory loads one catalog file idempotently (one transaction per
+// file). Every model row is pinned to the given marketplace category, which
+// mirrors the seed directories (seed/catalogs/<categoryId>/*.json.enc) where
+// the directory IS the category — manufacturers spanning several categories
+// (Apple → phones + laptops) simply ship one model file per category. Engine
+// rows are created whenever the file carries generations/engines (today only
+// cars files do); models-only entries create no engine rows. Engine column
 // values are normalized: fuel/gearbox/drive_type hold the Croatian enum
 // strings from category_attributes (empty when the source value cannot be
 // mapped — the seller then picks manually), numbers are rounded to integers
 // where the attribute is integer-typed.
-func Upsert(ctx context.Context, pool *pgxpool.Pool, file EngineFile, makeCategories map[string]string) (Stats, error) {
+func UpsertForCategory(ctx context.Context, pool *pgxpool.Pool, file EngineFile, categoryID string) (Stats, error) {
 	var stats Stats
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -126,10 +175,6 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, file EngineFile, makeCatego
 	for _, mk := range file.Makes {
 		if mk.Name == "" {
 			continue
-		}
-		categoryID, ok := makeCategories[mk.Name]
-		if !ok || categoryID == "" {
-			return stats, fmt.Errorf("make %q has no category mapping (add it to category_manufacturers.json)", mk.Name)
 		}
 		stats.Manufacturers++
 		var makeID int64
@@ -202,8 +247,12 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, file EngineFile, makeCatego
 
 // UpsertCategoryManufacturers (re)loads the curated category mapping. For
 // every listed category the existing mapping is replaced by the file's list
-// (the file is the single source of truth); unknown categories or
-// manufacturer names are hard errors. The whole load runs in one transaction.
+// (the file is the single source of truth); unknown categories are hard
+// errors. A listed manufacturer WITHOUT a model file anywhere (brand-only
+// categories — televisions, tools, white goods, ...) is registered here as a
+// manufacturers row on its own (group_name = category id); brands that came
+// from model files keep their file's group_name. The whole load runs in one
+// transaction.
 func UpsertCategoryManufacturers(ctx context.Context, pool *pgxpool.Pool, cm CategoryManufacturers) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -225,10 +274,18 @@ func UpsertCategoryManufacturers(ctx context.Context, pool *pgxpool.Pool, cm Cat
 			return fmt.Errorf("clear mapping %s: %w", categoryID, err)
 		}
 		for _, name := range names {
+			// Register brands that have no model file anywhere (brand-only
+			// categories); model-file brands already exist and keep their
+			// group_name.
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO manufacturers (name, group_name) VALUES ($1, $2)
+				 ON CONFLICT (name) DO NOTHING`, name, categoryID); err != nil {
+				return fmt.Errorf("register manufacturer %q (for %s): %w", name, categoryID, err)
+			}
 			var id int64
 			if err := tx.QueryRow(ctx,
 				`SELECT id FROM manufacturers WHERE name = $1`, name).Scan(&id); err != nil {
-				return fmt.Errorf("category_manufacturers: unknown manufacturer %q (for %s)", name, categoryID)
+				return fmt.Errorf("category_manufacturers: manufacturer %q (for %s) missing after register", name, categoryID)
 			}
 			if _, err := tx.Exec(ctx,
 				`INSERT INTO category_manufacturers (category_id, manufacturer_id) VALUES ($1, $2)

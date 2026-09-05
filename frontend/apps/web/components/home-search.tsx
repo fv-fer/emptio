@@ -6,7 +6,7 @@
 // attribute fields. Everything maps onto GET /api/v1/search params.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { AttributeField, Category, LocationNode } from "@emptio/api";
+import type { AttributeField, Category, LocationNode, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import { useDismiss } from "@/lib/use-dismiss";
 import { CHEVRON_GLYPH, categoryGlyph } from "@/components/category-glyph";
@@ -16,7 +16,7 @@ import { PRICE_PRESETS } from "@/components/num-presets";
 import { childrenMap, subtreeIds } from "@/lib/taxonomy";
 import { applyLocation } from "@/lib/search-params";
 import {
-  CONDITION_LABELS, FILTERS_FROM, FILTERS_PRICE_LABEL, FILTERS_TO,
+  CONDITION_LABELS, FILTERS_ANY_OPTION, FILTERS_FROM, FILTERS_PRICE_LABEL, FILTERS_TO,
   FILTERS_REMOVE_ARIA, FILTERS_YES, HOME_ATTRS_ADD,
   HOME_ATTRS_ADD_POOL, HOME_ATTRS_COUNT, HOME_ATTRS_HEADING,
   HOME_ATTRS_NONE, HOME_ATTRS_SUBCAT_HINT,
@@ -64,6 +64,12 @@ export function HomeSearch({ categories, cities, counties }: Props) {
   // Extras always filter on true — there is no value picker for them.
   const [extraBools, setExtraBools] = useState<string[]>([]);
   const [poolOpen, setPoolOpen] = useState(false);
+  // Vehicle-catalog cascade (manufacturer → model): when the chosen category
+  // has a catalog (leaf vehicle categories such as cars), the free-text
+  // brand/model filters become selects fed by the catalog. Values land in
+  // attr_brand_eq / attr_model_eq — the exact-match listing attributes.
+  const [vehMakes, setVehMakes] = useState<VehicleManufacturer[]>([]);
+  const [vehModels, setVehModels] = useState<VehicleModel[]>([]);
 
   const childrenOf = useMemo(() => childrenMap(categories), [categories]);
 
@@ -75,6 +81,19 @@ export function HomeSearch({ categories, cities, counties }: Props) {
     gw.current.categoryAttributes(catId)
       .then((a) => { if (alive) { setAttrs(a.filter((f) => f.searchable !== false)); setAttrsLoading(false); } })
       .catch(() => { if (alive) { setAttrs([]); setAttrsLoading(false); } });
+    return () => { alive = false; };
+  }, [catId]);
+
+  // Manufacturers mapped to the chosen category (empty for categories
+  // without a catalog — the plain brand/model text inputs stay then).
+  useEffect(() => {
+    setVehMakes([]);
+    setVehModels([]);
+    if (!catId) return;
+    let alive = true;
+    gw.current.categoryManufacturers(catId)
+      .then((ms) => { if (alive) setVehMakes(ms); })
+      .catch(() => { if (alive) setVehMakes([]); });
     return () => { alive = false; };
   }, [catId]);
 
@@ -95,13 +114,59 @@ export function HomeSearch({ categories, cities, counties }: Props) {
     setLocHoods(cityHoods);
   }
 
+  // The model select follows the selected manufacturer. Matching is by name:
+  // the URL stores the listing attribute values (attr_brand_eq = "Volvo"),
+  // which are the catalog's manufacturer/model names.
+  const brandSel = attrVals["attr_brand_eq"] ?? "";
+  useEffect(() => {
+    setVehModels([]);
+    if (!catId || !brandSel) return;
+    const man = vehMakes.find((m) => m.name === brandSel);
+    if (!man) return; // brand restored before makes loaded
+    let alive = true;
+    gw.current.manufacturerModels(catId, man.id)
+      .then((ms) => { if (alive) setVehModels(ms); })
+      .catch(() => { if (alive) setVehModels([]); });
+    return () => { alive = false; };
+  }, [catId, brandSel, vehMakes]);
+
+  // Cascade handlers: values land in attr_<key>_eq params. Picking a new
+  // manufacturer clears the model (it belonged to the old one).
+  function pickFilterBrand(v: string) {
+    setAttrVals((prev) => {
+      const next = { ...prev };
+      if (v) next["attr_brand_eq"] = v;
+      else delete next["attr_brand_eq"];
+      delete next["attr_model_eq"];
+      return next;
+    });
+  }
+
+  function pickFilterModel(v: string) {
+    setAttrVals((prev) => {
+      const next = { ...prev };
+      if (v) next["attr_model_eq"] = v;
+      else delete next["attr_model_eq"];
+      return next;
+    });
+  }
+
   // The widget shows the category's curated search template (in_search), not
   // every searchable attribute; the backend can only filter searchable ones.
   const template = attrs.filter((a) => a.in_search !== false);
-  const strings = template.filter((a) => a.type === "string" && !a.values?.length);
-  const valued = template.filter((a) => a.values?.length);
-  const booleans = template.filter((a) => a.type === "boolean");
-  const numbers = template.filter((a) => a.type === "number");
+  const brandDef = template.find((a) => a.key === "brand");
+  const modelDef = template.find((a) => a.key === "model");
+  // When the category has a vehicle catalog, the brand/model free-text fields
+  // are replaced by the manufacturer → model cascade below (the catalog
+  // values are exactly what listings carry in those attributes).
+  const cascade = vehMakes.length > 0 && !!brandDef && !!modelDef;
+  const fieldDefs = cascade
+    ? template.filter((a) => a.key !== "brand" && a.key !== "model")
+    : template;
+  const strings = fieldDefs.filter((a) => a.type === "string" && !a.values?.length);
+  const valued = fieldDefs.filter((a) => a.values?.length);
+  const booleans = fieldDefs.filter((a) => a.type === "boolean");
+  const numbers = fieldDefs.filter((a) => a.type === "number");
   const attrCount = strings.length + valued.length + booleans.length + numbers.length;
   // "+" pool: searchable booleans the template omits.
   const extraPool = attrs.filter((a) => a.type === "boolean" && a.in_search === false);
@@ -133,7 +198,13 @@ export function HomeSearch({ categories, cities, counties }: Props) {
     // Location contract shared with the search sidebar: radius → geo filter,
     // city → city + neighbourhoods, county → its cities, neighbourhood exact.
     applyLocation(p, locNode, radius, cities, locHoods);
-    for (const [k, v] of Object.entries(attrVals)) if (v) p.set(k, v);
+    for (const [k, v] of Object.entries(attrVals)) {
+      if (!v) continue;
+      // A model filter without its manufacturer makes no sense (model names
+      // repeat across manufacturers) — drop it.
+      if (k === "attr_model_eq" && !attrVals["attr_brand_eq"]) continue;
+      p.set(k, v);
+    }
     for (const k of extraBools) p.set("attr_" + k + "_eq", "true");
     router.push("/search?" + p.toString());
   }
@@ -183,7 +254,9 @@ export function HomeSearch({ categories, cities, counties }: Props) {
       </form>
 
       {catId && (
-        <div className="search-card hs-card">
+        // The options card is its own form: both the hero pill and this
+        // card submit the same handler (state-driven URL building).
+        <form className="search-card hs-card" onSubmit={submit}>
           <div className="sc-defaults">
             <p className="sc-heading">{HOME_DEFAULTS_HEADING}</p>
             <div className="sc-defaults-grid">
@@ -229,15 +302,40 @@ export function HomeSearch({ categories, cities, counties }: Props) {
               <strong>{HOME_ATTRS_HEADING} · {catName}</strong>
             </div>
             {attrsLoading && <p className="hint" style={{ padding: 12 }}>…</p>}
-            {!attrsLoading && attrCount === 0 && (
+            {!attrsLoading && attrCount === 0 && !cascade && (
               <p className="hint" style={{ padding: 12 }}>{catHasChildren ? HOME_ATTRS_SUBCAT_HINT : HOME_ATTRS_NONE}</p>
             )}
-            {!attrsLoading && attrCount > 0 && (
+            {!attrsLoading && (attrCount > 0 || cascade) && (
               <>
                 <div className="attr-grid">
-                  <AttrFields defs={template} values={attrVals} idPrefix="hs" layout="home" onChange={setAttr} />
+                  {cascade && brandDef && modelDef && (
+                    <>
+                      <label className="attr-field">
+                        <span className="sc-label">{brandDef.label}</span>
+                        <select className="input" value={brandSel} aria-label={brandDef.label}
+                                onChange={(e) => pickFilterBrand(e.target.value)}>
+                          <option value="">{FILTERS_ANY_OPTION}</option>
+                          {vehMakes.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+                        </select>
+                      </label>
+                      <label className="attr-field">
+                        <span className="sc-label">{modelDef.label}</span>
+                        <select className="input" value={brandSel ? (attrVals["attr_model_eq"] ?? "") : ""}
+                                aria-label={modelDef.label} disabled={!brandSel}
+                                onChange={(e) => pickFilterModel(e.target.value)}>
+                          <option value="">{FILTERS_ANY_OPTION}</option>
+                          {vehModels.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  {attrCount > 0 && (
+                    <AttrFields defs={fieldDefs} values={attrVals} idPrefix="hs" layout="home" onChange={setAttr} />
+                  )}
                 </div>
-                <p className="meta" style={{ marginTop: 10 }}>{HOME_ATTRS_COUNT(attrCount)}</p>
+                {attrCount > 0 && (
+                  <p className="meta" style={{ marginTop: 10 }}>{HOME_ATTRS_COUNT(attrCount)}</p>
+                )}
               </>
             )}
 
@@ -288,7 +386,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
             <span className="meta">{HOME_SEARCH_MAPS_TO}</span>
             <button type="submit" className="btn btn-search">{HOME_SEARCH_SUBMIT}</button>
           </div>
-        </div>
+        </form>
       )}
     </div>
   );

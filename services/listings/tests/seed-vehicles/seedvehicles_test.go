@@ -3,6 +3,7 @@ package seedvehicles_test
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/fv-fer/emptio/services/listings/internal/repository"
@@ -188,16 +189,18 @@ func cleanupCatalog(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	t.Cleanup(func() {
 		ctx := context.Background()
-		_, _ = pool.Exec(ctx, `DELETE FROM engines WHERE model_id IN (SELECT id FROM models WHERE manufacturer_id IN (SELECT id FROM manufacturers WHERE name = 'TestBrand'))`)
-		_, _ = pool.Exec(ctx, `DELETE FROM models WHERE manufacturer_id IN (SELECT id FROM manufacturers WHERE name = 'TestBrand')`)
-		_, _ = pool.Exec(ctx, `DELETE FROM category_manufacturers WHERE manufacturer_id IN (SELECT id FROM manufacturers WHERE name = 'TestBrand')`)
-		_, _ = pool.Exec(ctx, `DELETE FROM manufacturers WHERE name = 'TestBrand'`)
+		for _, name := range []string{"TestBrand", "BrandOnly"} {
+			_, _ = pool.Exec(ctx, `DELETE FROM engines WHERE model_id IN (SELECT id FROM models WHERE manufacturer_id IN (SELECT id FROM manufacturers WHERE name = $1))`, name)
+			_, _ = pool.Exec(ctx, `DELETE FROM models WHERE manufacturer_id IN (SELECT id FROM manufacturers WHERE name = $1)`, name)
+			_, _ = pool.Exec(ctx, `DELETE FROM category_manufacturers WHERE manufacturer_id IN (SELECT id FROM manufacturers WHERE name = $1)`, name)
+			_, _ = pool.Exec(ctx, `DELETE FROM manufacturers WHERE name = $1`, name)
+		}
 		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE id IN ('seedtest-moto-cat', 'seedtest-other-cat')`)
 		_, _ = pool.Exec(ctx, `DELETE FROM category_attributes WHERE category_id IN ('seedtest-moto-cat', 'seedtest-other-cat')`)
 	})
 }
 
-func TestUpsertCatalogIdempotentAndMapping(t *testing.T) {
+func TestUpsertForCategoryIdempotentAndEngines(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	// initSchema first (fresh-DB friendly), exactly like the real command flow.
@@ -221,9 +224,8 @@ func TestUpsertCatalogIdempotentAndMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	makeCats := map[string]string{"TestBrand": "seedtest-moto-cat"}
 	for i := 0; i < 2; i++ { // twice: idempotent upsert
-		if _, err := seedvehicles.Upsert(ctx, pool, file, makeCats); err != nil {
+		if _, err := seedvehicles.UpsertForCategory(ctx, pool, file, "seedtest-moto-cat"); err != nil {
 			t.Fatalf("upsert run %d: %v", i+1, err)
 		}
 	}
@@ -308,7 +310,7 @@ func TestUpsertCatalogIdempotentAndMapping(t *testing.T) {
 	}
 }
 
-func TestUpsertRejectsUnmappedOrUnknownCategory(t *testing.T) {
+func TestUpsertForCategoryRejectsUnknownCategory(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	cleanupCatalog(t, pool)
@@ -320,12 +322,8 @@ func TestUpsertRejectsUnmappedOrUnknownCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A make missing from the category mapping must fail (nothing seeded).
-	if _, err := seedvehicles.Upsert(ctx, pool, file, map[string]string{}); err == nil {
-		t.Fatal("unmapped make must fail")
-	}
-	// A mapping pointing at a category that does not exist must fail (FK).
-	if _, err := seedvehicles.Upsert(ctx, pool, file, map[string]string{"TestBrand": "no-such-cat"}); err == nil {
+	// A category that does not exist must fail (FK), nothing seeded.
+	if _, err := seedvehicles.UpsertForCategory(ctx, pool, file, "no-such-cat"); err == nil {
 		t.Fatal("unknown category must fail")
 	}
 	var n int
@@ -333,11 +331,11 @@ func TestUpsertRejectsUnmappedOrUnknownCategory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 0 {
-		t.Fatalf("failed upserts left %d manufacturer rows behind", n)
+		t.Fatalf("failed upsert left %d manufacturer rows behind", n)
 	}
 }
 
-func TestUpsertCategoryManufacturersRejectsUnknown(t *testing.T) {
+func TestUpsertCategoryManufacturersRegistersBrandOnlyRows(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	cleanupCatalog(t, pool)
@@ -347,12 +345,190 @@ func TestUpsertCategoryManufacturersRejectsUnknown(t *testing.T) {
 	if err := seedvehicles.UpsertCategoryManufacturers(ctx, pool, badCat); err == nil {
 		t.Fatal("unknown category must fail")
 	}
-	// Unknown manufacturer name must fail even for a known category.
 	if err := seedtaxonomy.Upsert(ctx, pool, []seedtaxonomy.CategoryDef{{ID: "seedtest-moto-cat", Name: "Test moto cat"}}); err != nil {
 		t.Fatal(err)
 	}
-	badMan := seedvehicles.CategoryManufacturers{Categories: map[string][]string{"seedtest-moto-cat": {"No-Such-Manufacturer"}}}
-	if err := seedvehicles.UpsertCategoryManufacturers(ctx, pool, badMan); err == nil {
-		t.Fatal("unknown manufacturer must fail")
+
+	// A brand with NO model file anywhere (brand-only category) must be
+	// registered as a manufacturers row by the mapping itself.
+	cm := seedvehicles.CategoryManufacturers{Categories: map[string][]string{"seedtest-moto-cat": {"BrandOnly"}}}
+	if err := seedvehicles.UpsertCategoryManufacturers(ctx, pool, cm); err != nil {
+		t.Fatalf("upsert brand-only mapping: %v", err)
+	}
+	var groupName string
+	if err := pool.QueryRow(ctx, `SELECT group_name FROM manufacturers WHERE name='BrandOnly'`).Scan(&groupName); err != nil {
+		t.Fatalf("BrandOnly row missing: %v", err)
+	}
+	if groupName != "seedtest-moto-cat" {
+		t.Fatalf("BrandOnly group_name = %q, want seedtest-moto-cat", groupName)
+	}
+	mapped, err := repoFor(t, pool).ListCategoryManufacturers(ctx, "seedtest-moto-cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mapped) != 1 || mapped[0].Name != "BrandOnly" {
+		t.Fatalf("mapped manufacturers = %+v", mapped)
+	}
+	// A brand already seeded from a model file keeps its file's group_name.
+	vehFile, err := seedvehicles.ParseFile([]byte(sampleFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seedvehicles.UpsertForCategory(ctx, pool, vehFile, "seedtest-moto-cat"); err != nil {
+		t.Fatalf("upsert model file: %v", err)
+	}
+	cm2 := seedvehicles.CategoryManufacturers{Categories: map[string][]string{"seedtest-moto-cat": {"BrandOnly", "TestBrand"}}}
+	if err := seedvehicles.UpsertCategoryManufacturers(ctx, pool, cm2); err != nil {
+		t.Fatalf("re-upsert mapping: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT group_name FROM manufacturers WHERE name='TestBrand'`).Scan(&groupName); err != nil {
+		t.Fatal(err)
+	}
+	if groupName != "seedtest" {
+		t.Fatalf("TestBrand group_name clobbered to %q, want seedtest", groupName)
+	}
+}
+
+func repoFor(t *testing.T, pool *pgxpool.Pool) *repository.PostgresRepository {
+	t.Helper()
+	repo, err := repository.NewPostgresRepository(context.Background(), os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatalf("new repo: %v", err)
+	}
+	t.Cleanup(repo.Close)
+	return repo
+}
+
+// ── per-category catalog files (seed/catalogs/<category>/*.json) ────────────
+
+// Catalog files carry models only — no generations/engines — and are pinned
+// to the category their seed directory names.
+const catalogFile = `{
+  "group": "seedtest",
+  "makes": [
+    {
+      "name": "TestBrand",
+      "models": [
+        { "name": "Foldable" },
+        { "name": "Slider" }
+      ]
+    }
+  ]
+}`
+
+func TestSeedPathsPrefersEncrypted(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bmw.json", `{"group":"bmw"}`)    // editing leftover plaintext
+	write("bmw.json.enc", "ciphertext")     // canonical
+	write("notes.txt", "stray, not a seed") // ignored
+	write("solo.json", `{"group":"solo"}`)  // plaintext-only entry
+
+	paths, err := seedvehicles.SeedPaths(dir)
+	if err != nil {
+		t.Fatalf("SeedPaths: %v", err)
+	}
+	if len(paths) != 2 {
+		t.Fatalf("SeedPaths = %v, want 2 entries", paths)
+	}
+	// The ciphertext wins over its plaintext sibling; a plaintext-only file
+	// is still listed (pre-encryption editing flow); stray files are not.
+	want := []string{"bmw.json.enc", "solo.json"}
+	for i, p := range paths {
+		if filepath.Base(p) != want[i] {
+			t.Fatalf("SeedPaths[%d] = %s, want %s", i, filepath.Base(p), want[i])
+		}
+	}
+}
+
+func TestUpsertForCategoryPinsCategoryAndSkipsEngines(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	repo, err := repository.NewPostgresRepository(ctx, os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatalf("new repo: %v", err)
+	}
+	defer repo.Close()
+	cleanupCatalog(t, pool)
+
+	if err := seedtaxonomy.Upsert(ctx, pool, []seedtaxonomy.CategoryDef{
+		{ID: "seedtest-moto-cat", Name: "Test moto cat"},
+		{ID: "seedtest-other-cat", Name: "Test other cat"},
+	}); err != nil {
+		t.Fatalf("upsert categories: %v", err)
+	}
+
+	file, err := seedvehicles.ParseFile([]byte(catalogFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // twice: idempotent upsert
+		if _, err := seedvehicles.UpsertForCategory(ctx, pool, file, "seedtest-other-cat"); err != nil {
+			t.Fatalf("upsert run %d: %v", i+1, err)
+		}
+	}
+
+	var makes, models, engines int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM manufacturers WHERE name='TestBrand'`).Scan(&makes); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM models WHERE manufacturer_id = (SELECT id FROM manufacturers WHERE name='TestBrand') AND category_id='seedtest-other-cat'`).Scan(&models); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM engines WHERE model_id IN (SELECT id FROM models WHERE manufacturer_id = (SELECT id FROM manufacturers WHERE name='TestBrand'))`).Scan(&engines); err != nil {
+		t.Fatal(err)
+	}
+	if makes != 1 || models != 2 || engines != 0 {
+		t.Fatalf("after double upsert: makes=%d models=%d engines=%d, want 1/2/0", makes, models, engines)
+	}
+
+	// Every model row is pinned to the file's category, never another one.
+	var manID int64
+	if err := pool.QueryRow(ctx, `SELECT id FROM manufacturers WHERE name='TestBrand'`).Scan(&manID); err != nil {
+		t.Fatal(err)
+	}
+	inCat, err := repo.ListManufacturerModels(ctx, "seedtest-other-cat", manID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inCat) != 2 || inCat[0].Name != "Foldable" || inCat[1].Name != "Slider" {
+		t.Fatalf("models in pinned category = %+v", inCat)
+	}
+	other, err := repo.ListManufacturerModels(ctx, "seedtest-moto-cat", manID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other) != 0 {
+		t.Fatalf("models leaked into another category: %+v", other)
+	}
+
+	// The same manufacturer can carry engine-style models (cars files) in
+	// another category via UpsertForCategory with that category — rows stay
+	// separate per category (this is what lets Apple span phones + laptops).
+	vehFile, err := seedvehicles.ParseFile([]byte(sampleFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seedvehicles.UpsertForCategory(ctx, pool, vehFile, "seedtest-moto-cat"); err != nil {
+		t.Fatalf("upsert engine-carrying file: %v", err)
+	}
+	inMoto, err := repo.ListManufacturerModels(ctx, "seedtest-moto-cat", manID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inMoto) != 1 || inMoto[0].Name != "Fastback" {
+		t.Fatalf("models in vehicle category = %+v", inMoto)
+	}
+	inCat, err = repo.ListManufacturerModels(ctx, "seedtest-other-cat", manID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inCat) != 2 {
+		t.Fatalf("catalog models clobbered by vehicle upsert: %+v", inCat)
 	}
 }

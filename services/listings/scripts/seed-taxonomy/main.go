@@ -66,6 +66,14 @@ func main() {
 	}
 	fmt.Printf("seeded %d categories\n", len(cats))
 
+	// Converge: drop categories the seed file no longer defines (removed or
+	// renamed categories) so re-runs converge to the file's content. A
+	// category is kept while data still references it (listings rows, model
+	// catalogs, child categories — stale children are removed first).
+	if err := pruneStaleCategories(ctx, pool, cats); err != nil {
+		log.Fatalf("prune stale categories: %v", err)
+	}
+
 	if len(locs) > 0 {
 		if err := seedtaxonomy.UpsertLocations(ctx, pool, locs); err != nil {
 			log.Fatalf("upsert locations: %v", err)
@@ -84,4 +92,74 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// pruneStaleCategories deletes categories missing from the seed file,
+// deepest-first (a stale parent goes only after its stale children), after
+// cleaning their category_attributes and category_manufacturers rows (both
+// FK to categories with no cascade). Categories still referenced by listing
+// rows or model catalogs are kept and reported.
+func pruneStaleCategories(ctx context.Context, pool *pgxpool.Pool, cats []seedtaxonomy.CategoryDef) error {
+	keep := make([]string, 0, len(cats))
+	for _, c := range cats {
+		keep = append(keep, c.ID)
+	}
+	var pruned int
+	for {
+		ids := []string{}
+		rows, err := pool.Query(ctx, `
+			SELECT c.id FROM categories c
+			WHERE NOT (c.id = ANY($1))
+			  AND NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id = c.id)
+			  AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.category_id = c.id)
+			  AND NOT EXISTS (SELECT 1 FROM models m WHERE m.category_id = c.id)`, keep)
+		if err != nil {
+			return fmt.Errorf("find stale categories: %w", err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan stale category: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("read stale categories: %w", err)
+		}
+		if len(ids) == 0 {
+			break
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin tx: %w", err)
+		}
+		for _, q := range []string{
+			`DELETE FROM category_manufacturers WHERE category_id = ANY($1)`,
+			`DELETE FROM category_attributes WHERE category_id = ANY($1)`,
+			`DELETE FROM categories WHERE id = ANY($1)`,
+		} {
+			if _, err := tx.Exec(ctx, q, ids); err != nil {
+				tx.Rollback(ctx) //nolint:errcheck
+				return fmt.Errorf("prune stale categories: %w", err)
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit prune: %w", err)
+		}
+		pruned += len(ids)
+	}
+	if pruned > 0 {
+		fmt.Printf("pruned stale categories: %d\n", pruned)
+	}
+	var left int64
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*) FROM categories WHERE NOT (id = ANY($1))`, keep).Scan(&left); err != nil {
+		return fmt.Errorf("count kept stale categories: %w", err)
+	}
+	if left > 0 {
+		fmt.Printf("kept %d stale categor(y/ies) still referenced by listings, models or children\n", left)
+	}
+	return nil
 }
