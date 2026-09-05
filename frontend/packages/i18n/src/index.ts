@@ -255,6 +255,14 @@ export const SELL_PICK_CATEGORY_TITLE = "Odaberite kategoriju";
 export const SELL_PICK_CATEGORY_HINT = "Tri razine, ista taksonomija kao pretraga · GET /categories";
 export const SELL_ITEM_DETAILS_TITLE = "Detalji artikla";
 export const SELL_ITEM_DETAILS_HINT = "Polja se prilagođavaju kategoriji · GET /categories/{id}/attributes";
+
+// manufacturer → model catalog cascade in the sell wizard (vehicles add an
+// engine step). Picking auto-fills the attribute fields below; every value
+// stays editable afterwards.
+export const VEHICLE_PICKER_HINT = "Proizvođač → Model · odabir automatski popunjava polja ispod (kasnije ih možete mijenjati).";
+export const MANUFACTURER_LABEL = "Proizvođač";
+export const VEHICLE_MODEL_LABEL = "Model";
+export const VEHICLE_ENGINE_LABEL = "Motor";
 export const SELL_ATTR_EMPTY_TITLE = "Ovdje nije potrebno ništa dodatno.";
 export const SELL_ATTR_EMPTY_HINT = "Ova kategorija nema polja atributa, nastavite dalje.";
 export const SELL_DESC_LABEL = "Opis · neobavezno";

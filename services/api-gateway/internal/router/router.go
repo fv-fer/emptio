@@ -62,10 +62,17 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	mux.Handle("GET /api/v1/media/", rl.Middleware(
 		newProxy(parseURL(cfg.MediaServiceURL))))
 
-	// Public taxonomy (categories tree + location hierarchy).
+	// Public taxonomy (categories tree + location hierarchy) and the vehicle
+	// catalog (manufacturers/models/engines) — all proxied to listings.
 	mux.Handle("GET /api/v1/categories", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/categories/{id}/attributes", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/categories/{id}/manufacturers", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/models/{id}/engines", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))

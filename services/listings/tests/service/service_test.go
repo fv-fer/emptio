@@ -20,29 +20,36 @@ func ptr[T any](v T) *T { return &v }
 // that service-side mutations never alias the mock's stored state (mirrors the
 // real repo's fresh-row semantics).
 type mockRepo struct {
-	listing        *model.Listing
-	listings       []model.Listing
-	categories     []model.Category
-	cities         []model.Location
-	counties       []model.Location
-	neighbourhoods []model.Location
-	locExists      bool
-	catExists      *bool
-	catRoot        string
-	attrDefs       []model.AttributeDef
-	createErr      error
-	getErr         error
-	listErr        error
-	updateErr      error
-	setStatusErr   error
-	createCount    int
-	updateCount    int
-	setCount       int
-	updated        *model.Listing
-	statusSet      []string
-	reportErr      error
-	reportCount    int
-	reportCountErr error
+	listing            *model.Listing
+	listings           []model.Listing
+	categories         []model.Category
+	cities             []model.Location
+	counties           []model.Location
+	neighbourhoods     []model.Location
+	locExists          bool
+	catExists          *bool
+	catRoot            string
+	attrDefs           []model.AttributeDef
+	manufacturers      []model.Manufacturer
+	manufacturerExists *bool
+	vehicleModels      []model.VehicleModel
+	modelExists        *bool
+	vehicleEngines     []model.VehicleEngine
+	gotCategoryID      string
+	gotManufacturerID  int64
+	createErr          error
+	getErr             error
+	listErr            error
+	updateErr          error
+	setStatusErr       error
+	createCount        int
+	updateCount        int
+	setCount           int
+	updated            *model.Listing
+	statusSet          []string
+	reportErr          error
+	reportCount        int
+	reportCountErr     error
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -102,6 +109,34 @@ func (m *mockRepo) CategoryRoot(_ context.Context, _ string) (string, error) {
 
 func (m *mockRepo) GetCategoryAttributes(_ context.Context, _ string) ([]model.AttributeDef, error) {
 	return m.attrDefs, nil
+}
+
+func (m *mockRepo) ListCategoryManufacturers(_ context.Context, _ string) ([]model.Manufacturer, error) {
+	return m.manufacturers, nil
+}
+
+func (m *mockRepo) ManufacturerExists(_ context.Context, id int64) (bool, error) {
+	if m.manufacturerExists == nil {
+		return true, nil // default: known manufacturer
+	}
+	return *m.manufacturerExists, nil
+}
+
+func (m *mockRepo) ListManufacturerModels(_ context.Context, categoryID string, manufacturerID int64) ([]model.VehicleModel, error) {
+	m.gotCategoryID = categoryID
+	m.gotManufacturerID = manufacturerID
+	return m.vehicleModels, nil
+}
+
+func (m *mockRepo) ModelExists(_ context.Context, id int64) (bool, error) {
+	if m.modelExists == nil {
+		return true, nil // default: known model
+	}
+	return *m.modelExists, nil
+}
+
+func (m *mockRepo) ListModelEngines(_ context.Context, _ int64) ([]model.VehicleEngine, error) {
+	return m.vehicleEngines, nil
 }
 
 func (m *mockRepo) ListCities(_ context.Context) ([]model.Location, error) {
@@ -1026,5 +1061,51 @@ func TestViewPublishFailureLoggedNotFatal(t *testing.T) {
 
 	if err := svc.View(context.Background(), "viewer-1", "lst-1"); err != nil {
 		t.Fatalf("view must succeed despite publish failure, got %v", err)
+	}
+}
+
+// ── vehicle catalog ─────────────────────────────────────────────────────────
+
+func TestManufacturerModelsScopedToCategory(t *testing.T) {
+	repo := &mockRepo{
+		vehicleModels: []model.VehicleModel{
+			{ID: 1, CategoryID: "cars", ManufacturerID: 9, Name: "Corolla"},
+			{ID: 2, CategoryID: "cars", ManufacturerID: 9, Name: "Yaris"},
+		},
+	}
+	svc := newSvc(repo, &mockPub{})
+
+	ms, err := svc.ManufacturerModels(context.Background(), "cars", 9)
+	if err != nil {
+		t.Fatalf("manufacturer models: %v", err)
+	}
+	if len(ms) != 2 || ms[0].Name != "Corolla" {
+		t.Fatalf("models = %+v", ms)
+	}
+	if repo.gotCategoryID != "cars" || repo.gotManufacturerID != 9 {
+		t.Fatalf("repo called with category=%q manufacturer=%d", repo.gotCategoryID, repo.gotManufacturerID)
+	}
+}
+
+func TestManufacturerModelsUnknownCategoryOrManufacturer(t *testing.T) {
+	svc := newSvc(&mockRepo{catExists: ptr(false)}, &mockPub{})
+	if _, err := svc.ManufacturerModels(context.Background(), "nope", 1); !errors.Is(err, sharederrors.ErrNotFound) {
+		t.Fatalf("unknown category: expected ErrNotFound, got %v", err)
+	}
+
+	svc = newSvc(&mockRepo{manufacturerExists: ptr(false)}, &mockPub{})
+	if _, err := svc.ManufacturerModels(context.Background(), "cars", 999); !errors.Is(err, sharederrors.ErrNotFound) {
+		t.Fatalf("unknown manufacturer: expected ErrNotFound, got %v", err)
+	}
+}
+
+func TestManufacturerModelsEmptyListNotNil(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{}) // known category/manufacturer, no rows
+	ms, err := svc.ManufacturerModels(context.Background(), "cars", 1)
+	if err != nil {
+		t.Fatalf("manufacturer models: %v", err)
+	}
+	if ms == nil {
+		t.Fatal("models must be an empty slice, not nil")
 	}
 }

@@ -51,6 +51,7 @@ internal/go/         # shared module (module github.com/fv-fer/emptio/internal)
   pkg/{avro,config,logging,health,middleware,httphelper,errors,dbutil,idgen,
        serverutil,auth,kafka,redis,storage,search,media}/
 schemas/             # canonical *.avsc event schemas (single source of truth)
+seed/                # encrypted seed data: categories/attributes + locations + per-category brand/model catalogs (*.enc, AES-256-GCM — see seed/README.md)
 docker/              # compose fragments: infrastructure.yml · services.yml · monitoring.yml
 monitoring/          # prometheus.yml + grafana provisioning + emptio-overview dashboard
 docs/plans/          # implementation plan + deep-dive design docs
@@ -75,7 +76,13 @@ make ps | make logs
 - Redpanda Console: http://localhost:8082 · MinIO console: http://localhost:9001 · Grafana: http://localhost:3001 (admin/admin)
 - Teardown: `make down` (keep data) or `make clean` (wipe all volumes).
 
-Seed the category taxonomy once (`make setup` does this): `make seed-taxonomy`.
+Seed once (`make setup` does this; requires `SEED_PASSPHRASE` from `.env`, which
+decrypts the seed data in `seed/`):
+
+```bash
+make seed-taxonomy  # categories/attributes + locations, publishes taxonomy.changed
+make seed-vehicles  # per-category catalogs: manufacturers → models (category-pinned) → engines + category_manufacturers
+```
 
 ## Configuration
 
@@ -102,7 +109,9 @@ comma/space-separated lists. Key entries:
 | `setup` | First-boot bootstrap: infra → dbs/topics → services → taxonomy seed |
 | `up` / `down` / `ps` / `logs` / `clean` | Stack lifecycle |
 | `db` / `topics` | Create per-service databases + Kafka topics (idempotent, auto-create is off) |
-| `seed-taxonomy` | Load categories/attributes, publish `taxonomy.changed` (docker, no host Go) |
+| `seed-taxonomy` | Decrypt + load `seed/*.enc` categories/attributes/locations, publish `taxonomy.changed` (docker) |
+| `seed-vehicles` | Decrypt + load the model catalogs (`seed/catalogs/**/*.enc`) into listings |
+| `seed-encrypt` / `seed-decrypt` | Seal/unseal EVERYTHING under `seed/` (plaintext `*.json` ⇄ `*.enc`; `SEED_PASSPHRASE`) |
 | `test` | `go test` in `internal/go` + every service's `tests/` (no infra needed) |
 | `test-repo` | Repository tests against real postgres (`TEST_DATABASE_URL`) |
 | `build` | `docker compose build` |
@@ -148,10 +157,3 @@ without `TEST_DATABASE_URL`).
 - Payments: Stripe live keys + escrow service (Phase 5, deliberately skipped in dev)
 - Ops: K8s/Terraform, Sentry, per-env secrets, Prometheus alerting rules
 
-## License
-
-[PolyForm Noncommercial License 1.0.0](LICENSE) — source is public and
-contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)), but the
-project is **noncommercial**: no commercial use, no sublicensing. Noncommercial
-forks and personal/research/educational use are permitted under the license
-terms.

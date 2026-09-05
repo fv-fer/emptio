@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AttributeField, Category, Listing } from "@emptio/api";
+import type { AttributeField, Category, Listing, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import {
   ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
   CONTINUE_BUTTON, CURRENCY_SYMBOL, FILTERS_NO, FILTERS_YES, LISTING_ID_PREFIX,
-  NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
+  MANUFACTURER_LABEL, NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
   PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS,
   RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
   REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
@@ -18,13 +18,14 @@ import {
   SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PICK_CATEGORY_HINT,
   SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT, SELL_REVIEW_TITLE, SELL_STEPS,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
-  SOMETHING_WENT_WRONG, VIEW_LISTING, YOUR_AD_IS_LIVE,
+  SOMETHING_WENT_WRONG, VEHICLE_ENGINE_LABEL,
+  VEHICLE_MODEL_LABEL, VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
 } from "@emptio/i18n";
 
 const STEPS = SELL_STEPS;
 const GATES = [SELL_GATE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, null] as const;
 
-interface Photo { id: string; status: "uploading" | "ready" | "failed"; pct: number; preview?: string; file?: File }
+interface Photo { id: string; url?: string; status: "uploading" | "ready" | "failed"; pct: number; preview?: string; file?: File }
 
 export default function SellPage() {
   const [step, setStep] = useState(0);
@@ -40,6 +41,17 @@ export default function SellPage() {
   const [hoods, setHoods] = useState<{ id: string; name: string }[]>([]);
   const [city, setCity] = useState("");
   const [hood, setHood] = useState("");
+  // Manufacturer → model catalog cascade (with an engine step for vehicles).
+  // Visible when the chosen category has manufacturers; picking fills
+  // brand/model (and, for vehicles, the normalized engine spec attributes)
+  // into attrValues.
+  const [vehMakes, setVehMakes] = useState<VehicleManufacturer[]>([]);
+  const [vehModels, setVehModels] = useState<VehicleModel[]>([]);
+  const [vehEngines, setVehEngines] = useState<VehicleEngine[]>([]);
+  const [vehCategoryId, setVehCategoryId] = useState("");
+  const [vehMake, setVehMake] = useState("");
+  const [vehModel, setVehModel] = useState("");
+  const [vehEngine, setVehEngine] = useState("");
   const [price, setPrice] = useState("");
   const [condition, setCondition] = useState("new");
   const [publishing, setPublishing] = useState(false);
@@ -50,6 +62,9 @@ export default function SellPage() {
   // Monotonic request counter: stale category/location responses (a slow
   // fetch resolving after the user moved on) must not overwrite newer ones.
   const reqSeq = useRef(0);
+  // Attribute keys currently filled by the catalog cascade; clearing the
+  // cascade (or re-picking) removes exactly these before applying new fills.
+  const autoKeys = useRef<string[]>([]);
 
   useEffect(() => {
     gw.categories().then(setCats).catch(() => setCats([]));
@@ -68,7 +83,7 @@ export default function SellPage() {
       setPhotos((p) => [...p, { id, status: "uploading", pct: 10, preview, file }]);
       try {
         const asset = await gw.uploadMedia(file, file.name);
-        setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
+        setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "ready", pct: 100, id: asset.id, url: asset.url } : x)));
       } catch {
         setPhotos((p) => p.map((x) => (x.id === id ? { ...x, status: "failed" } : x)));
       }
@@ -84,7 +99,7 @@ export default function SellPage() {
     if (!p.file) return; // seeded placeholder has no file to re-upload
     setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "uploading", pct: 20 } : x)));
     gw.uploadMedia(p.file, p.file.name).then((asset) => {
-      setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "ready", pct: 100, id: asset.id } : x)));
+      setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "ready", pct: 100, id: asset.id, url: asset.url } : x)));
     }).catch(() => {
       setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "failed" } : x)));
     });
@@ -93,14 +108,38 @@ export default function SellPage() {
   const roots = cats.filter((c) => !c.parent_id);
   const childrenOf = (id?: string) => cats.filter((c) => c.parent_id === id);
 
+  /** Resets the vehicle cascade whenever the category changes. */
+  function resetVehicle() {
+    setVehMakes([]);
+    setVehModels([]);
+    setVehEngines([]);
+    setVehMake("");
+    setVehModel("");
+    setVehEngine("");
+    autoKeys.current = [];
+  }
+
+  /** Fetches the manufacturers mapped to a leaf category (public endpoint). */
+  async function loadVehicleMakes(categoryId: string, seq: number) {
+    setVehCategoryId(categoryId);
+    try {
+      const ms = await gw.categoryManufacturers(categoryId);
+      if (seq === reqSeq.current) setVehMakes(ms);
+    } catch {
+      if (seq === reqSeq.current) setVehMakes([]);
+    }
+  }
+
   /** Categories arrive flat with parent_id — walk two levels locally. */
   async function choose(cat: Category) {
     const seq = ++reqSeq.current;
+    resetVehicle();
     if (!cat.parent_id) {
       const kids = childrenOf(cat.id);
       if (kids.length === 0) {
         setPath([cat]);
         setAttrValues({});
+        void loadVehicleMakes(cat.id, seq);
         try {
           const defs = await gw.categoryAttributes(cat.id);
           if (seq === reqSeq.current) setAttrs(defs);
@@ -115,6 +154,7 @@ export default function SellPage() {
     const parent = cats.find((c) => c.id === cat.parent_id);
     setPath(parent ? [parent, cat] : [cat]);
     setAttrValues({});
+    void loadVehicleMakes(cat.id, seq);
     try {
       const defs = await gw.categoryAttributes(cat.id);
       if (seq === reqSeq.current) setAttrs(defs);
@@ -129,6 +169,121 @@ export default function SellPage() {
       if (seq === reqSeq.current) setHoods(kids);
     } catch { if (seq === reqSeq.current) setHoods([]); }
   }
+
+  /** Drops the values the cascade auto-filled (before a new pick is applied). */
+  function clearAutoFill() {
+    if (autoKeys.current.length === 0) return;
+    setAttrValues((prev) => {
+      const next = { ...prev };
+      for (const k of autoKeys.current) delete next[k];
+      return next;
+    });
+    autoKeys.current = [];
+  }
+
+  /** Copies the picked catalog rows into attrValues. brand/model always come
+   *  from the picks; when an engine row is given its columns are copied too.
+   *  Column names are named exactly like the category_attributes keys
+   *  (fuel/gearbox/drive_type already hold the Croatian enum strings,
+   *  normalized at seed time). Keys absent from the category schema are
+   *  skipped. The names are passed in explicitly (not read from state) so
+   *  fills can happen in the same event as the pick: a model pick fills
+   *  brand/model (phones, laptops); a make pick with no model catalog fills
+   *  just brand (brand-only categories); an engine pick adds the spec
+   *  columns (cars). */
+  function applyCascadeFill(e: VehicleEngine | null, makeName?: string, modelName?: string) {
+    const defKeys = new Set(attrs.map((a) => a.key));
+    const fill: Record<string, string> = {};
+    const put = (key: string, v: string | number | null | undefined) => {
+      if (v !== undefined && v !== null && String(v) !== "" && defKeys.has(key)) fill[key] = String(v);
+    };
+    put("brand", makeName);
+    put("model", modelName);
+    if (e) {
+      put("fuel", e.fuel ?? null);
+      put("gearbox", e.gearbox ?? null);
+      put("drive_type", e.drive_type ?? null);
+      put("engine_size_cm3", e.engine_size_cm3 ?? null);
+      put("power_hp", e.power_hp ?? null);
+      put("torque_nm", e.torque_nm ?? null);
+      put("cylinders_count", e.cylinders_count ?? null);
+      put("consumption_l100", e.consumption_l100 ?? null);
+    }
+    clearAutoFill();
+    autoKeys.current = Object.keys(fill);
+    setAttrValues((prev) => ({ ...prev, ...fill }));
+  }
+
+  const makeName = (id: string) => vehMakes.find((m) => String(m.id) === id)?.name;
+  const modelName = (id: string) => vehModels.find((m) => String(m.id) === id)?.name;
+
+  async function pickVehMake(id: string) {
+    const seq = ++reqSeq.current;
+    setVehMake(id);
+    setVehModel("");
+    setVehEngine("");
+    setVehEngines([]);
+    setVehModels([]);
+    clearAutoFill();
+    if (!id) return;
+    try {
+      // Models are category-scoped (a manufacturer can span categories).
+      const ms = await gw.manufacturerModels(vehCategoryId, id);
+      if (seq !== reqSeq.current) return;
+      setVehModels(ms);
+      // Brand-only categories (televisions, tools, ...) have no model
+      // catalog: fill the brand attribute straight from the make pick.
+      if (ms.length === 0) applyCascadeFill(null, makeName(id));
+    } catch {
+      if (seq === reqSeq.current) {
+        setVehModels([]);
+        applyCascadeFill(null, makeName(id));
+      }
+    }
+  }
+
+  async function pickVehModel(id: string) {
+    const seq = ++reqSeq.current;
+    setVehModel(id);
+    setVehEngine("");
+    setVehEngines([]);
+    clearAutoFill();
+    if (!id) return;
+    try {
+      const es = await gw.modelEngines(id);
+      if (seq !== reqSeq.current) return;
+      setVehEngines(es);
+      // Vehicles: spec fill happens when an engine row is picked. Every
+      // other catalog (phones, laptops, ...) has no engines — fill the
+      // brand/model attributes straight from the pick.
+      if (es.length === 0) applyCascadeFill(null, makeName(vehMake), modelName(id));
+    } catch {
+      if (seq === reqSeq.current) {
+        setVehEngines([]);
+        applyCascadeFill(null, makeName(vehMake), modelName(id));
+      }
+    }
+  }
+
+  function pickVehEngine(id: string) {
+    setVehEngine(id);
+    const e = vehEngines.find((x) => String(x.id) === id);
+    if (e) applyCascadeFill(e, makeName(vehMake), modelName(vehModel));
+    else clearAutoFill();
+  }
+
+  // Engines arrive ordered by generation (backend ORDER BY generation, id);
+  // group them so the "line" (e.g. "Corolla Sedan (2022)") is visible as
+  // optgroup labels without an extra picker step.
+  const engineGroups = useMemo(() => {
+    const groups: { generation: string; engines: VehicleEngine[] }[] = [];
+    for (const e of vehEngines) {
+      const last = groups[groups.length - 1];
+      if (!last || last.generation !== e.generation) groups.push({ generation: e.generation, engines: [e] });
+      else last.engines.push(e);
+    }
+    return groups;
+  }, [vehEngines]);
 
   const leaf = path[path.length - 1];
   const readyPhotos = photos.filter((p) => p.status === "ready");
@@ -152,7 +307,7 @@ export default function SellPage() {
         category_id: leaf?.id,
         location_id: hood || city,
         attributes: attrValues,
-        image_urls: readyPhotos.map((p) => p.id),
+        image_urls: readyPhotos.map((p) => p.url ?? p.id),
       });
       setPublished(created);
     } catch {
@@ -289,6 +444,43 @@ export default function SellPage() {
         <div className="panel">
           <h3 style={{ marginBottom: 2 }}>{SELL_ITEM_DETAILS_TITLE}</h3>
           <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_ITEM_DETAILS_HINT}</p>
+          {vehMakes.length > 0 && (
+            <div style={{ marginBottom: 20, padding: "14px 16px", border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface)" }}>
+              <p className="hint" style={{ margin: "0 0 12px" }}>{VEHICLE_PICKER_HINT}</p>
+              <div className="field">
+                <label htmlFor="veh-make">{MANUFACTURER_LABEL}</label>
+                <select className="select" id="veh-make" value={vehMake}
+                        onChange={(e) => void pickVehMake(e.target.value)}>
+                  <option value="">{SELECT_PLACEHOLDER}</option>
+                  {vehMakes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </div>
+              {vehModels.length > 0 && (
+                <div className="field">
+                  <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}</label>
+                  <select className="select" id="veh-model" value={vehModel}
+                          onChange={(e) => void pickVehModel(e.target.value)}>
+                    <option value="">{SELECT_PLACEHOLDER}</option>
+                    {vehModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </div>
+              )}
+              {vehModel && vehEngines.length > 0 && (
+                <div className="field">
+                  <label htmlFor="veh-engine">{VEHICLE_ENGINE_LABEL}</label>
+                  <select className="select" id="veh-engine" value={vehEngine}
+                          onChange={(e) => pickVehEngine(e.target.value)}>
+                    <option value="">{SELECT_PLACEHOLDER}</option>
+                    {engineGroups.map((g) => (
+                      <optgroup key={g.generation || "none"} label={g.generation || "—"}>
+                        {g.engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
           {attrs.length === 0 ? (
             <div className="panel" style={{ padding: "18px 20px", background: "var(--surface)", borderStyle: "dashed" }}>
               <strong style={{ fontWeight: 600 }}>{SELL_ATTR_EMPTY_TITLE}</strong>

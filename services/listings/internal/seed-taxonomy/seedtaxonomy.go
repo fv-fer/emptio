@@ -46,44 +46,57 @@ type LocationDef struct {
 	Lon      *float64 `json:"lon"`
 }
 
-// Load reads and parses the canonical category attributes JSON.
+// Load reads and parses a canonical category attributes file (plaintext).
 func Load(path string) ([]CategoryDef, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	return ParseCategories(data)
+}
+
+// ParseCategories parses the canonical category attributes JSON.
+func ParseCategories(data []byte) ([]CategoryDef, error) {
 	var file struct {
 		Categories []CategoryDef `json:"categories"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse category attributes: %w", err)
 	}
 	if len(file.Categories) == 0 {
-		return nil, fmt.Errorf("no categories in %s", path)
+		return nil, fmt.Errorf("no categories in file")
 	}
 	return file.Categories, nil
 }
 
-// LoadLocations reads and parses the canonical locations JSON.
+// LoadLocations reads and parses a canonical locations JSON (plaintext).
 func LoadLocations(path string) ([]LocationDef, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	return ParseLocations(data)
+}
+
+// ParseLocations parses the canonical locations JSON.
+func ParseLocations(data []byte) ([]LocationDef, error) {
 	var file struct {
 		Locations []LocationDef `json:"locations"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse locations: %w", err)
 	}
 	if len(file.Locations) == 0 {
-		return nil, fmt.Errorf("no locations in %s", path)
+		return nil, fmt.Errorf("no locations in file")
 	}
 	return file.Locations, nil
 }
 
 // Upsert inserts/updates categories and their attribute definitions
-// idempotently (safe to re-run after editing the canonical file).
+// idempotently (safe to re-run after editing the canonical file). The file is
+// the single source of truth per category: attribute rows whose key is no
+// longer listed (an attribute removed from the schema) are deleted, so
+// re-runs converge to the file's content.
 func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 	for _, c := range cats {
 		if _, err := pool.Exec(ctx,
@@ -95,7 +108,9 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 			c.ID, c.Name, c.ParentID, c.SearchTemplate, c.CardAttrs); err != nil {
 			return fmt.Errorf("upsert category %s: %w", c.ID, err)
 		}
+		keys := make([]string, 0, len(c.Attributes))
 		for _, a := range c.Attributes {
+			keys = append(keys, a.Key)
 			if _, err := pool.Exec(ctx,
 				`INSERT INTO category_attributes (category_id, key, label, type, required, searchable, values, unit)
 				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -106,6 +121,15 @@ func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 				c.ID, a.Key, a.Label, string(a.Type), a.Required, a.Searchable, a.Values, a.Unit); err != nil {
 				return fmt.Errorf("upsert attribute %s/%s: %w", c.ID, a.Key, err)
 			}
+		}
+		// Converge: drop attribute rows the category no longer declares.
+		// (keys is never empty in practice — every category defines at least
+		// its own attributes — but a plain DELETE covers that edge too.)
+		if _, err := pool.Exec(ctx,
+			`DELETE FROM category_attributes
+			 WHERE category_id = $1 AND (cardinality($2::text[]) = 0 OR NOT (key = ANY($2)))`,
+			c.ID, keys); err != nil {
+			return fmt.Errorf("prune attributes %s: %w", c.ID, err)
 		}
 	}
 	return nil

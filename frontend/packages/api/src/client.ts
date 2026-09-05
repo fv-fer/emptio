@@ -1,7 +1,7 @@
 import type {
   AttributeField, AuthUser, Category, ChatAttachment, Conversation, Listing,
   LocationNode, MediaAsset, Message, RecommendationPage, RecommendationQuery,
-  SearchQuery, Tokens,
+  SearchQuery, Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
 } from "./types";
 
 export interface GatewayOptions {
@@ -97,6 +97,19 @@ export class GatewayClient {
     return this.request<{ counties: LocationNode[] }>("/api/v1/locations/counties").then((r) => r.counties);
   }
 
+  // ── vehicle catalog ── listings (public; used by the sell-page cascade)
+  categoryManufacturers(categoryId: string) {
+    return this.request<{ manufacturers: VehicleManufacturer[] }>("/api/v1/categories/" + categoryId + "/manufacturers").then((r) => r.manufacturers);
+  }
+  // Models are scoped to the category: a manufacturer can span several
+  // categories (Apple → phones + laptops).
+  manufacturerModels(categoryId: string, manufacturerId: number | string) {
+    return this.request<{ models: VehicleModel[] }>("/api/v1/categories/" + categoryId + "/manufacturers/" + manufacturerId + "/models").then((r) => r.models);
+  }
+  modelEngines(modelId: number | string) {
+    return this.request<{ engines: VehicleEngine[] }>("/api/v1/models/" + modelId + "/engines").then((r) => r.engines);
+  }
+
   // ── listings ──
   listing(id: string) {
     return this.request<Listing>("/api/v1/listings/" + id);
@@ -129,7 +142,18 @@ export class GatewayClient {
     if (token) headers.set("Authorization", "Bearer " + token);
     const res = await this.impl(this.base + "/api/v1/media", { method: "POST", body: fd, headers });
     if (!res.ok) throw new ApiError("media upload failed: " + res.status, res.status);
-    return (await res.json()) as MediaAsset;
+    // media-service responds {media:{id,status,…}, urls:{thumb,web,hd}}.
+    // Normalize to the client MediaAsset shape and expose the gateway-served
+    // public URL listings accept in image_urls.
+    const body = (await res.json()) as { media?: Partial<MediaAsset>; urls?: MediaAsset["urls"] } & Partial<MediaAsset>;
+    const id = body.media?.id ?? body.id ?? "";
+    const urls = body.urls ?? body.variants;
+    return {
+      id,
+      status: body.media?.status ?? body.status ?? "processed",
+      url: this.base + "/api/v1/media/" + id,
+      urls,
+    } as MediaAsset;
   }
 
   // ── messaging ── messaging-service (+ WS)

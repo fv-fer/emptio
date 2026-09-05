@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { AttributeField, Category, LocationNode } from "@emptio/api";
+import type { AttributeField, Category, LocationNode, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import { CategoryPicker, LocationPicker } from "@/components/drill-picker";
 import { AttrFields } from "@/components/attr-fields";
@@ -120,6 +120,12 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
   const [locNode, setLocNode] = useState<LocationNode | null>(() => locationFromUrl(current, cities, counties));
   // Neighbourhoods of the selected city (for city → city+hoods expansion).
   const [locHoods, setLocHoods] = useState<LocationNode[] | undefined>(undefined);
+  // Vehicle-catalog cascade (manufacturer → model): the brand/model text
+  // filters become selects fed by the catalog whenever the picked category
+  // has one (leaf vehicle categories such as cars). Values land in the URL
+  // as attr_brand_eq / attr_model_eq — the exact-match listing attributes.
+  const [vehMakes, setVehMakes] = useState<VehicleManufacturer[]>([]);
+  const [vehModels, setVehModels] = useState<VehicleModel[]>([]);
 
   // The sidebar stays mounted across router navigations (chips, sort, page,
   // back/forward) — re-derive the selection from the URL whenever it changes,
@@ -158,6 +164,19 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
     return () => { alive = false; };
   }, [catId]);
 
+  // Manufacturers mapped to the picked category (empty for categories
+  // without a catalog — e.g. realestate — which keeps the plain text inputs).
+  useEffect(() => {
+    setVehMakes([]);
+    setVehModels([]);
+    if (!catId) return;
+    let alive = true;
+    gw.current.categoryManufacturers(catId)
+      .then((ms) => { if (alive) setVehMakes(ms); })
+      .catch(() => { if (alive) setVehMakes([]); });
+    return () => { alive = false; };
+  }, [catId]);
+
   function pickCategory(id: string) {
     setCatId(id);
     setExtraBools([]);
@@ -166,6 +185,46 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
     // Wait a beat so the old category's attribute fields unmount before the
     // form is serialized (their values must not leak into the new URL).
     scheduleApply(250);
+  }
+
+  // The model select follows the selected manufacturer. Matching is by name:
+  // the URL stores the listing attribute values (attr_brand_eq = "Volvo"),
+  // which are the catalog's manufacturer/model names.
+  const brandSel = attrVals["attr_brand_eq"] ?? "";
+  useEffect(() => {
+    setVehModels([]);
+    if (!catId || !brandSel) return;
+    const man = vehMakes.find((m) => m.name === brandSel);
+    if (!man) return; // brand restored from the URL before makes loaded
+    let alive = true;
+    gw.current.manufacturerModels(catId, man.id)
+      .then((ms) => { if (alive) setVehModels(ms); })
+      .catch(() => { if (alive) setVehModels([]); });
+    return () => { alive = false; };
+  }, [catId, brandSel, vehMakes]);
+
+  // Catalog-driven brand/model cascade handlers: the values land in the URL
+  // under the attr_<key>_eq scheme the backend filters on. Picking a new
+  // manufacturer always clears the model (it belonged to the old one).
+  function pickFilterManufacturer(v: string) {
+    setAttrVals((prev) => {
+      const next = { ...prev };
+      if (v) next["attr_brand_eq"] = v;
+      else delete next["attr_brand_eq"];
+      delete next["attr_model_eq"];
+      return next;
+    });
+    scheduleApply(80);
+  }
+
+  function pickFilterModel(v: string) {
+    setAttrVals((prev) => {
+      const next = { ...prev };
+      if (v) next["attr_model_eq"] = v;
+      else delete next["attr_model_eq"];
+      return next;
+    });
+    scheduleApply(80);
   }
 
   function pickLocation(node: LocationNode, cityHoods?: LocationNode[]) {
@@ -200,7 +259,13 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
       }
     }
     // Attribute filters are controlled state (AttrFields), not form inputs.
-    for (const [k, v] of Object.entries(attrVals)) if (v !== "") params.set(k, v);
+    // A model filter without its manufacturer makes no sense (model names
+    // repeat across manufacturers) — drop it.
+    for (const [k, v] of Object.entries(attrVals)) {
+      if (v === "") continue;
+      if (k === "attr_model_eq" && !params.get("attr_brand_eq")) continue;
+      params.set(k, v);
+    }
 
     // A chosen category with children filters its whole subtree; leaves use
     // the plain category_id param.
@@ -232,6 +297,15 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
   // The sidebar shows the category's curated search template (in_search) —
   // the same attribute set as the home widget, never everything.
   const templateDefs = defs.filter((d) => d.searchable !== false && d.in_search !== false);
+  // When the picked category has a vehicle catalog, the brand/model free-text
+  // fields are replaced by the manufacturer → model cascade below (the
+  // catalog values are exactly what listings carry in those attributes).
+  const brandDef = templateDefs.find((d) => d.key === "brand");
+  const modelDef = templateDefs.find((d) => d.key === "model");
+  const catalogCascade = vehMakes.length > 0 && !!brandDef && !!modelDef;
+  const fieldDefs = catalogCascade
+    ? templateDefs.filter((d) => d.key !== "brand" && d.key !== "model")
+    : templateDefs;
   const strings = templateDefs.filter((d) => d.type === "string" && !d.values?.length);
   const numeric = templateDefs.filter((d) => d.type === "number");
   const valued = templateDefs.filter((d) => d.values?.length);
@@ -266,7 +340,25 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
               <p className="hint">{catHasChildren ? HOME_ATTRS_SUBCAT_HINT : HOME_ATTRS_NONE}</p>
             )}
 
-            <AttrFields defs={templateDefs} values={attrVals} idPrefix="preset"
+            {catalogCascade && brandDef && modelDef && (
+              <div className="f-group" style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+                <h3>{brandDef.label}</h3>
+                <select className="input" value={brandSel} aria-label={brandDef.label}
+                        onChange={(e) => pickFilterManufacturer(e.target.value)}>
+                  <option value="">{FILTERS_ANY_OPTION}</option>
+                  {vehMakes.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+                </select>
+                <h3 style={{ marginTop: 12 }}>{modelDef.label}</h3>
+                <select className="input" value={brandSel ? (attrVals["attr_model_eq"] ?? "") : ""}
+                        aria-label={modelDef.label} disabled={!brandSel}
+                        onChange={(e) => pickFilterModel(e.target.value)}>
+                  <option value="">{FILTERS_ANY_OPTION}</option>
+                  {vehModels.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+                </select>
+              </div>
+            )}
+
+            <AttrFields defs={fieldDefs} values={attrVals} idPrefix="preset"
                         onChange={(k, v) => { setAttrVals((prev) => ({ ...prev, [k]: v })); scheduleApply(); }} />
 
             {extraBools.map((k) => {

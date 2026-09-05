@@ -43,6 +43,11 @@ export interface LocationNode {
 export interface MediaAsset {
   id: string;
   status: string;
+  /** Public media URL for listings (gateway-served bytes). */
+  url: string;
+  /** Processed variant URLs as returned by media-service (web/thumb/hd). */
+  urls?: { thumb?: string; web?: string; hd?: string };
+  /** Legacy alias of urls, kept for older cached shapes. */
   variants?: { thumb?: string; web?: string; hd?: string };
 }
 
@@ -135,4 +140,48 @@ export interface RecommendationQuery {
   cursor?: string;
   /** handler caps this at 50 */
   limit?: number;
+}
+
+// ── vehicle catalog (listings DB, seeded from seed/*.enc) ────────────────────
+// Public endpoints: GET /categories/{id}/manufacturers,
+// GET /categories/{categoryId}/manufacturers/{manufacturerId}/models,
+// GET /models/{id}/engines.
+
+export interface VehicleManufacturer {
+  id: number;
+  name: string;
+  group_name?: string;
+}
+
+/** A model within ONE category — a manufacturer can span several categories
+ *  (Apple → phones + laptops), so model lists are always resolved per
+ *  category and every row carries its category_id. */
+export interface VehicleModel {
+  id: number;
+  category_id?: string;
+  manufacturer_id: number;
+  name: string;
+  year_start?: number | null;
+  year_end?: number | null;
+}
+
+/** One engine row of a model. The typed fields are named exactly like the
+ *  category_attributes keys (fuel/gearbox/drive_type hold the Croatian enum
+ *  strings, normalized at seed time), so the sell page can copy a row
+ *  straight into listing attributes. null = not known/not mappable. */
+export interface VehicleEngine {
+  id: number;
+  model_id: number;
+  /** display: e.g. "1.8L CVT FWD (140 HP)" */
+  label: string;
+  /** display line, e.g. "Corolla Sedan (2022)" — grouped in the picker */
+  generation: string;
+  fuel?: string | null;
+  gearbox?: string | null;
+  drive_type?: string | null;
+  engine_size_cm3?: number | null;
+  power_hp?: number | null;
+  cylinders_count?: number | null;
+  consumption_l100?: number | null;
+  torque_nm?: number | null;
 }

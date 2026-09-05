@@ -82,6 +82,59 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		)`,
 		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS values TEXT[]`,
 		`ALTER TABLE category_attributes ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT ''`,
+		// Vehicle catalog (seeded by scripts/seed-vehicles, read-only at
+		// runtime). Column names of engines mirror the category_attributes
+		// keys where an attribute exists, so sell-page auto-fill is a direct
+		// column → listing-attribute copy. category_manufacturers decides
+		// which manufacturers apply to which category; every model carries
+		// its own category_id because a manufacturer can span several
+		// categories (Apple → phones + laptops).
+		`CREATE TABLE IF NOT EXISTS manufacturers (
+			id BIGSERIAL PRIMARY KEY,
+			name TEXT NOT NULL UNIQUE,
+			group_name TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS models (
+			id BIGSERIAL PRIMARY KEY,
+			category_id TEXT NOT NULL REFERENCES categories(id),
+			manufacturer_id BIGINT NOT NULL REFERENCES manufacturers(id),
+			name TEXT NOT NULL,
+			year_start INT,
+			year_end INT,
+			UNIQUE (category_id, manufacturer_id, name)
+		)`,
+		// Databases created before models.category_id existed: add the
+		// column (nullable — seed-vehicles backfills it and sets NOT NULL
+		// after a full run) and swap the uniqueness onto the category.
+		`ALTER TABLE models ADD COLUMN IF NOT EXISTS category_id TEXT REFERENCES categories(id)`,
+		`ALTER TABLE models DROP CONSTRAINT IF EXISTS models_manufacturer_id_name_key,
+			DROP CONSTRAINT IF EXISTS models_category_manufacturer_name_key,
+			ADD CONSTRAINT models_category_manufacturer_name_key UNIQUE (category_id, manufacturer_id, name)`,
+		// The composite unique index above covers (category_id,
+		// manufacturer_id) lookups — the old manufacturer-only index is
+		// redundant and dropped where it exists.
+		`DROP INDEX IF EXISTS idx_models_manufacturer`,
+		`CREATE TABLE IF NOT EXISTS category_manufacturers (
+			category_id TEXT NOT NULL REFERENCES categories(id),
+			manufacturer_id BIGINT NOT NULL REFERENCES manufacturers(id),
+			PRIMARY KEY (category_id, manufacturer_id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS engines (
+			id BIGSERIAL PRIMARY KEY,
+			model_id BIGINT NOT NULL REFERENCES models(id),
+			label TEXT NOT NULL,
+			generation TEXT NOT NULL DEFAULT '',
+			fuel TEXT,
+			gearbox TEXT,
+			drive_type TEXT,
+			engine_size_cm3 INT,
+			power_hp INT,
+			cylinders_count INT,
+			consumption_l100 DOUBLE PRECISION,
+			torque_nm INT,
+			UNIQUE (model_id, label, generation)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_engines_model ON engines(model_id)`,
 		`CREATE TABLE IF NOT EXISTS reports (
 			id TEXT PRIMARY KEY,
 			listing_id TEXT NOT NULL REFERENCES listings(id),
