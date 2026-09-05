@@ -252,7 +252,8 @@ export const SELL_DROPZONE_SUB = "ili ih povucite ovdje";
 export const SELL_COVER_CHIP = "naslovna";
 export const SELL_PHOTO_COUNT_PREFIX = "fotografija: ";
 export const SELL_PICK_CATEGORY_TITLE = "Odaberite kategoriju";
-export const SELL_PICK_CATEGORY_HINT = "Tri razine, ista taksonomija kao pretraga · GET /categories";
+export const SELL_PICK_CATEGORY_HINT = "Uđite u kategoriju i birajte do najdublje razine · GET /categories";
+export const SELL_CATEGORY_CHANGE = "Promijeni kategoriju";
 export const SELL_ITEM_DETAILS_TITLE = "Detalji artikla";
 export const SELL_ITEM_DETAILS_HINT = "Polja se prilagođavaju kategoriji · GET /categories/{id}/attributes";
 

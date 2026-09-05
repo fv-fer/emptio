@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AttributeField, Category, Listing, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
 import { gwClient } from "@/lib/gateway";
 import {
   ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
-  CONTINUE_BUTTON, CURRENCY_SYMBOL, FILTERS_NO, FILTERS_YES, LISTING_ID_PREFIX,
+  CONTINUE_BUTTON, CURRENCY_SYMBOL, HOME_BACK, LISTING_ID_PREFIX,
   MANUFACTURER_LABEL, NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
   PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS,
   RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
@@ -16,7 +17,8 @@ import {
   SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
   SELL_LOCATION_HINT, SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX,
   SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PICK_CATEGORY_HINT,
-  SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT, SELL_REVIEW_TITLE, SELL_STEPS,
+  SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_REVIEW_HINT,
+  SELL_REVIEW_TITLE, SELL_STEPS,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
   SOMETHING_WENT_WRONG, VEHICLE_ENGINE_LABEL,
   VEHICLE_MODEL_LABEL, VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
@@ -34,6 +36,10 @@ export default function SellPage() {
   const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
+  // Category drill-down state: `browse` holds the ancestors of the level
+  // currently shown ([] = top-level tiles); `path` (the selected chain,
+  // leaf last) is set ONLY when a leaf category is picked.
+  const [browse, setBrowse] = useState<Category[]>([]);
   const [path, setPath] = useState<Category[]>([]);
   const [attrs, setAttrs] = useState<AttributeField[]>([]);
   const [attrValues, setAttrValues] = useState<Record<string, string>>({});
@@ -65,6 +71,8 @@ export default function SellPage() {
   // Attribute keys currently filled by the catalog cascade; clearing the
   // cascade (or re-picking) removes exactly these before applying new fills.
   const autoKeys = useRef<string[]>([]);
+  // The category picker panel — pinned into view when the drill changes level.
+  const catPanel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     gw.categories().then(setCats).catch(() => setCats([]));
@@ -130,36 +138,65 @@ export default function SellPage() {
     }
   }
 
-  /** Categories arrive flat with parent_id — walk two levels locally. */
-  async function choose(cat: Category) {
+  /** Whether the category opens into deeper levels. */
+  const hasKids = (c: Category) => childrenOf(c.id).length > 0;
+
+  /** Drills one level down (or picks, for a leaf). */
+  function open(cat: Category) {
+    if (hasKids(cat)) {
+      setPath([]); // leaving the current branch clears the pick
+      setBrowse((b) => [...b, cat]);
+    } else {
+      void selectLeaf(cat);
+    }
+  }
+
+  /** Back to the previous level while browsing. */
+  function backLevel() {
+    setPath([]);
+    setBrowse((b) => b.slice(0, -1));
+  }
+
+  /** Jumps to the level under the i-th breadcrumb (roots when i < 0). */
+  function jumpTo(i: number) {
+    const chain = path.length > 0 ? path : browse;
+    setPath([]);
+    setBrowse(chain.slice(0, i + 1));
+  }
+
+  /** Picks a leaf category: fetches its attribute schema + make list. */
+  async function selectLeaf(cat: Category) {
     const seq = ++reqSeq.current;
     resetVehicle();
-    if (!cat.parent_id) {
-      const kids = childrenOf(cat.id);
-      if (kids.length === 0) {
-        setPath([cat]);
-        setAttrValues({});
-        void loadVehicleMakes(cat.id, seq);
-        try {
-          const defs = await gw.categoryAttributes(cat.id);
-          if (seq === reqSeq.current) setAttrs(defs);
-        } catch { if (seq === reqSeq.current) setAttrs([]); }
-        return;
-      }
-      setPath([cat]);
-      setAttrs([]);
-      setAttrValues({});
-      return;
-    }
-    const parent = cats.find((c) => c.id === cat.parent_id);
-    setPath(parent ? [parent, cat] : [cat]);
+    setPath([...browse, cat]);
     setAttrValues({});
     void loadVehicleMakes(cat.id, seq);
     try {
       const defs = await gw.categoryAttributes(cat.id);
       if (seq === reqSeq.current) setAttrs(defs);
-    } catch { if (seq === reqSeq.current) setAttrs([]); }
+    } catch {
+      if (seq === reqSeq.current) setAttrs([]);
+    }
   }
+
+  // Boolean attributes are checkboxes whose value is always explicit: an
+  // untouched box publishes "false" (never NULL) — checked means "true".
+  useEffect(() => {
+    const boolKeys = attrs.filter((a) => a.type === "boolean").map((a) => a.key);
+    if (boolKeys.length === 0) return;
+    setAttrValues((prev) => {
+      const missing = boolKeys.filter((k) => !(k in prev));
+      if (missing.length === 0) return prev;
+      const next = { ...prev };
+      for (const k of missing) next[k] = "false";
+      return next;
+    });
+  }, [attrs]);
+
+  // When the drill moves to another level, pin the picker to the viewport.
+  useEffect(() => {
+    if (step === 1) catPanel.current?.scrollIntoView({ block: "start" });
+  }, [step, browse]);
 
   async function pickCity(id: string) {
     const seq = ++reqSeq.current;
@@ -327,9 +364,6 @@ export default function SellPage() {
     );
   }
 
-  const stepTwo = childrenOf(path[0]?.id);
-  const stepThree = path[1] ? childrenOf(path[1].id) : [];
-
   return (
     <div style={{ maxWidth: 760, marginInline: "auto" }}>
       <h1>{POST_AN_AD_TITLE}</h1>
@@ -392,49 +426,70 @@ export default function SellPage() {
       )}
 
       {step === 1 && (
-        <div className="panel">
+        <div className="panel" ref={catPanel}>
           <h3 style={{ marginBottom: 2 }}>{SELL_PICK_CATEGORY_TITLE}</h3>
-          <p className="hint" style={{ margin: "0 0 14px" }}>{SELL_PICK_CATEGORY_HINT}</p>
-          <div className="crumbs" aria-live="polite">
-            {path.map((c, i) => (
-              <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                {i > 0 && <span className="crumb-sep">›</span>}
-                <span className={"crumb" + (i === path.length - 1 && stepTwo.length === 0 ? " leaf" : "")}>{c.name}</span>
-              </span>
-            ))}
-          </div>
-          <div className="cat-tiles">
-            {roots.map((c) => (
-              <button key={c.id} type="button" className={"cat-tile" + (path[0]?.id === c.id ? " sel" : "")} onClick={() => void choose(c)}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" /></svg>
-                {c.name}
-              </button>
-            ))}
-          </div>
-          {stepTwo.length > 0 && (
-            <div>
-              <p className="meta lvl-label">{path[0]?.name}</p>
-              <div className="cat-level">
-                {stepTwo.map((c) => (
-                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id || path[1]?.id === c.id}
-                          onClick={() => void choose(c)}>
-                    <span className="grow">{c.name}</span>
-                    {childrenOf(c.id).length > 0 && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 6 6 6-6 6" /></svg>}
-                  </button>
-                ))}
-              </div>
+          <p className="hint" style={{ margin: "0 0 16px" }}>{SELL_PICK_CATEGORY_HINT}</p>
+
+          {(browse.length > 0 || path.length > 0) && (
+            <div className="crumbs" aria-live="polite">
+              {(path.length > 0 ? path : browse).map((c, i, chain) => (
+                <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                  {i > 0 && <span className="crumb-sep">›</span>}
+                  {i < chain.length - 1 ? (
+                    <button type="button" className="crumb crumb-btn" onClick={() => jumpTo(i)}>{c.name}</button>
+                  ) : (
+                    <span className={"crumb" + (path.length > 0 ? " leaf" : "")}>{c.name}</span>
+                  )}
+                </span>
+              ))}
             </div>
           )}
-          {path[1] && stepThree.length > 0 && (
-            <div>
-              <p className="meta lvl-label">{path[1]?.name}</p>
-              <div className="cat-level">
-                {stepThree.map((c) => (
-                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id} onClick={() => void choose(c)}>
+
+          {path.length > 0 && (
+            <div className="chosen-bar">
+              <span className="chosen-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+              </span>
+              <span className="chosen-name">{path.map((c) => c.name).join(" › ")}</span>
+              <button type="button" className="change-link" onClick={() => { setPath([]); setBrowse([]); }}>{SELL_CATEGORY_CHANGE}</button>
+            </div>
+          )}
+
+          {browse.length > 0 && (
+            <div className="cat-drill-head">
+              <button type="button" className="back-chip" onClick={backLevel}>{BACK_GLYPH}<span>{HOME_BACK}</span></button>
+              <span className="level-mark">{categoryGlyph(browse[browse.length - 1].id)}</span>
+              <h4 className="level-name">{browse[browse.length - 1].name}</h4>
+            </div>
+          )}
+
+          {browse.length === 0 ? (
+            <div className="cat-tiles">
+              {roots.map((c) => (
+                <button key={c.id} type="button" className="cat-tile" onClick={() => open(c)}>
+                  <span className="cat-mark">{categoryGlyph(c.id)}</span>
+                  <span>{c.name}</span>
+                  {hasKids(c) && (
+                    <svg className="tile-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="cat-level">
+              {childrenOf(browse[browse.length - 1].id).map((c) => {
+                const sel = path[path.length - 1]?.id === c.id;
+                return (
+                  <button key={c.id} type="button" className="cat-item" aria-current={sel} onClick={() => open(c)}>
                     <span className="grow">{c.name}</span>
+                    {hasKids(c) ? (
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                    ) : sel ? (
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                    ) : null}
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -445,40 +500,42 @@ export default function SellPage() {
           <h3 style={{ marginBottom: 2 }}>{SELL_ITEM_DETAILS_TITLE}</h3>
           <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_ITEM_DETAILS_HINT}</p>
           {vehMakes.length > 0 && (
-            <div style={{ marginBottom: 20, padding: "14px 16px", border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface)" }}>
+            <div className="cascade-box">
               <p className="hint" style={{ margin: "0 0 12px" }}>{VEHICLE_PICKER_HINT}</p>
-              <div className="field">
-                <label htmlFor="veh-make">{MANUFACTURER_LABEL}</label>
-                <select className="select" id="veh-make" value={vehMake}
-                        onChange={(e) => void pickVehMake(e.target.value)}>
-                  <option value="">{SELECT_PLACEHOLDER}</option>
-                  {vehMakes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
+              <div className="field-grid">
+                <div className="field">
+                  <label htmlFor="veh-make">{MANUFACTURER_LABEL}</label>
+                  <select className="select" id="veh-make" value={vehMake}
+                          onChange={(e) => void pickVehMake(e.target.value)}>
+                    <option value="">{SELECT_PLACEHOLDER}</option>
+                    {vehMakes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </div>
+                {vehModels.length > 0 && (
+                  <div className="field">
+                    <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}</label>
+                    <select className="select" id="veh-model" value={vehModel}
+                            onChange={(e) => void pickVehModel(e.target.value)}>
+                      <option value="">{SELECT_PLACEHOLDER}</option>
+                      {vehModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                  </div>
+                )}
+                {vehModel && vehEngines.length > 0 && (
+                  <div className="field" style={{ gridColumn: "1 / -1" }}>
+                    <label htmlFor="veh-engine">{VEHICLE_ENGINE_LABEL}</label>
+                    <select className="select" id="veh-engine" value={vehEngine}
+                            onChange={(e) => pickVehEngine(e.target.value)}>
+                      <option value="">{SELECT_PLACEHOLDER}</option>
+                      {engineGroups.map((g) => (
+                        <optgroup key={g.generation || "none"} label={g.generation || "—"}>
+                          {g.engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
-              {vehModels.length > 0 && (
-                <div className="field">
-                  <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}</label>
-                  <select className="select" id="veh-model" value={vehModel}
-                          onChange={(e) => void pickVehModel(e.target.value)}>
-                    <option value="">{SELECT_PLACEHOLDER}</option>
-                    {vehModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select>
-                </div>
-              )}
-              {vehModel && vehEngines.length > 0 && (
-                <div className="field">
-                  <label htmlFor="veh-engine">{VEHICLE_ENGINE_LABEL}</label>
-                  <select className="select" id="veh-engine" value={vehEngine}
-                          onChange={(e) => pickVehEngine(e.target.value)}>
-                    <option value="">{SELECT_PLACEHOLDER}</option>
-                    {engineGroups.map((g) => (
-                      <optgroup key={g.generation || "none"} label={g.generation || "—"}>
-                        {g.engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
           )}
           {attrs.length === 0 ? (
@@ -486,31 +543,35 @@ export default function SellPage() {
               <strong style={{ fontWeight: 600 }}>{SELL_ATTR_EMPTY_TITLE}</strong>
               <p className="hint" style={{ margin: "4px 0 0" }}>{SELL_ATTR_EMPTY_HINT}</p>
             </div>
-          ) : attrs.map((a) => (
-            <div className="field" key={a.key}>
-              <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
-              {a.values?.length ? (
-                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
-                  <option value="">{SELECT_PLACEHOLDER}</option>
-                  {a.values.map((v) => <option key={v}>{v}</option>)}
-                </select>
-              ) : a.type === "number" ? (
-                <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
-                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
-              ) : a.type === "boolean" ? (
-                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
-                  <option value="">{SELECT_PLACEHOLDER}</option>
-                  <option value="true">{FILTERS_YES}</option>
-                  <option value="false">{FILTERS_NO}</option>
-                </select>
+          ) : (
+            <div className="field-grid">
+              {attrs.map((a) => a.type === "boolean" ? (
+                <label key={a.key} className={"ck" + (attrValues[a.key] === "true" ? " on" : "")}>
+                  <input type="checkbox"
+                         checked={attrValues[a.key] === "true"}
+                         onChange={(e) => setAttrValues((prev) => ({ ...prev, [a.key]: e.target.checked ? "true" : "false" }))} />
+                  <span className="lbl">{a.label}</span>
+                </label>
               ) : (
-                <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
-              )}
+                <div className="field" key={a.key}>
+                  <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
+                  {a.values?.length ? (
+                    <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                            onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
+                      <option value="">{SELECT_PLACEHOLDER}</option>
+                      {a.values.map((v) => <option key={v}>{v}</option>)}
+                    </select>
+                  ) : a.type === "number" ? (
+                    <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
+                           onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+                  ) : (
+                    <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                           onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
+          )}
           <div className="field" style={{ marginTop: 20 }}>
             <label htmlFor="desc">{SELL_DESC_LABEL}</label>
             <textarea className="textarea" id="desc" value={description} onChange={(e) => setDescription(e.target.value)}
