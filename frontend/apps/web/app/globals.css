@@ -439,11 +439,18 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .attr-group { grid-column: 1 / -1; margin: 22px 0 -4px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .field-grid > .attr-group:first-child { margin-top: 0; }
 .field-grid > .attr-group:not(:first-child) { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 24px; }
-.ck { display: flex; align-items: center; gap: 11px; min-height: 44px; margin-bottom: 16px; padding: 9px 13px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: 14px; cursor: pointer; user-select: none; transition: border-color .15s ease, background .15s ease; }
+/* boolean chips live in their own full-width wrap row per section, keeping
+   the two-column grid above it strictly label+control aligned */
+.ck-wrap { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.ck-wrap .ck { margin-bottom: 0; }
+.ck { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13.5px; cursor: pointer; user-select: none; transition: border-color .15s ease, background .15s ease; }
 .ck:hover { border-color: color-mix(in oklch, var(--accent) 55%, var(--border)); }
-.ck input { width: 17px; height: 17px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.ck input { width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
 .ck.on { border-color: var(--accent); background: var(--accent-soft); }
 .ck .lbl { min-width: 0; }
+/* yellow glyph chip shown on category rows that have a curated icon */
+.row-ico { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--sun-soft); color: var(--sun-deep); }
+.row-ico svg { width: 15px; height: 15px; }
 .dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius-lg); padding: 26px 20px; text-align: center; color: var(--muted); transition: border-color .15s ease, background .15s ease; cursor: pointer; }
 .dropzone:hover { border-color: var(--sun-deep); background: color-mix(in oklch, var(--sun) 12%, transparent); color: var(--fg); }
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; margin-top: 16px; }

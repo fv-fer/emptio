@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AttributeField, Category, Listing, LocationNode, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
-import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
+import { BACK_GLYPH, categoryGlyph, hasCategoryGlyph } from "@/components/category-glyph";
 import { gwClient } from "@/lib/gateway";
 import {
   ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
@@ -363,26 +363,38 @@ export default function SellPage() {
   const readyPhotos = photos.filter((p) => p.status === "ready");
   // Location step: cities load flat and are filtered by the picked county.
   const cityOptions = county ? cities.filter((c) => c.parent_id === county) : [];
+  // The catalog cascade already manages brand/model where a manufacturer list
+  // exists (the make/model selects write the same attributes) — hide those
+  // schema fields so they never render twice. The model field stays editable
+  // for brand-only categories (motorcycles, …) whose cascade has no model step.
+  const cascadeManaged = vehMakes.length > 0;
+  const modelPickedFromCatalog = Boolean(vehMake) && vehModels.length > 0;
+  const visibleAttrs = cascadeManaged
+    ? attrs.filter((a) => a.key !== "brand" && (a.key !== "model" || !modelPickedFromCatalog))
+    : attrs;
   // Big schemas (>12 fields) are rendered in topic sections.
-  const attrGroups = attrs.length > 12 ? groupAttrs(attrs) : null;
+  const attrGroups = visibleAttrs.length > 12 ? groupAttrs(visibleAttrs) : null;
 
-  /** Renders one attribute control: checkbox chips for booleans (checked =
-   *  "true", unchecked = not sent at all), selects/inputs for the rest. */
-  function attrControl(a: AttributeField) {
-    if (a.type === "boolean") {
-      return (
-        <label className={"ck" + (attrValues[a.key] === "true" ? " on" : "")}>
-          <input type="checkbox" checked={attrValues[a.key] === "true"}
-                 onChange={(e) => setAttrValues((prev) => {
-                   const next = { ...prev };
-                   if (e.target.checked) next[a.key] = "true";
-                   else delete next[a.key];
-                   return next;
-                 })} />
-          <span className="lbl">{a.label}</span>
-        </label>
-      );
-    }
+  /** Boolean attribute: compact checkbox chip (checked = "true", unchecked =
+   *  not sent at all). Chips render in their own full-width row, separate
+   *  from the labeled fields, so the two columns stay aligned. */
+  function chipControl(a: AttributeField) {
+    return (
+      <label className={"ck" + (attrValues[a.key] === "true" ? " on" : "")}>
+        <input type="checkbox" checked={attrValues[a.key] === "true"}
+               onChange={(e) => setAttrValues((prev) => {
+                 const next = { ...prev };
+                 if (e.target.checked) next[a.key] = "true";
+                 else delete next[a.key];
+                 return next;
+               })} />
+        <span className="lbl">{a.label}</span>
+      </label>
+    );
+  }
+
+  /** Non-boolean attribute: label above + select/input below (two columns). */
+  function fieldControl(a: AttributeField) {
     return (
       <div className="field">
         <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
@@ -547,6 +559,7 @@ export default function SellPage() {
               const sel = path[path.length - 1]?.id === c.id;
               return (
                 <button key={c.id} type="button" className="cat-item" aria-current={sel} onClick={() => open(c)}>
+                  {hasCategoryGlyph(c.id) && <span className="row-ico">{categoryGlyph(c.id)}</span>}
                   <span className="grow">{c.name}</span>
                   {hasKids(c) ? (
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
@@ -603,19 +616,28 @@ export default function SellPage() {
               </div>
             </div>
           )}
-          {attrs.length === 0 ? (
+          {visibleAttrs.length === 0 ? (
             <div className="panel" style={{ padding: "18px 20px", background: "var(--surface)", borderStyle: "dashed" }}>
               <strong style={{ fontWeight: 600 }}>{SELL_ATTR_EMPTY_TITLE}</strong>
               <p className="hint" style={{ margin: "4px 0 0" }}>{SELL_ATTR_EMPTY_HINT}</p>
             </div>
           ) : (
             <div className="field-grid">
-              {(attrGroups ?? [{ title: "", items: attrs }]).map((g) => (
-                <Fragment key={g.title || "attrs"}>
-                  {attrGroups && attrGroups.length > 1 && <h4 className="attr-group">{g.title}</h4>}
-                  {g.items.map((a) => <Fragment key={a.key}>{attrControl(a)}</Fragment>)}
-                </Fragment>
-              ))}
+              {(attrGroups ?? [{ title: "", items: visibleAttrs }]).map((g) => {
+                const fields = g.items.filter((a) => a.type !== "boolean");
+                const chips = g.items.filter((a) => a.type === "boolean");
+                return (
+                  <Fragment key={g.title || "attrs"}>
+                    {attrGroups && attrGroups.length > 1 && <h4 className="attr-group">{g.title}</h4>}
+                    {fields.map((a) => <Fragment key={a.key}>{fieldControl(a)}</Fragment>)}
+                    {chips.length > 0 && (
+                      <div className="ck-wrap">
+                        {chips.map((a) => <Fragment key={a.key}>{chipControl(a)}</Fragment>)}
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
             </div>
           )}
           <div className="field" style={{ marginTop: 20 }}>

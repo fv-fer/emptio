@@ -19,6 +19,11 @@ const CATEGORY_GLYPHS: Record<string, ReactNode> = {
 
 const GLYPH_FALLBACK = <path d="M4 6h16M4 12h10M4 18h13" />;
 
+/** Whether a real curated glyph exists for this category id (roots only). */
+export function hasCategoryGlyph(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_GLYPHS, id);
+}
+
 export function categoryGlyph(id: string): ReactNode {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
