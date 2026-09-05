@@ -2,7 +2,7 @@ COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
 TOPICS := listings.created listings.updated listings.status_changed listings.reported user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq
 
-.PHONY: up down ps logs topics db seed-taxonomy seed-data clean setup test test-repo tidy gen-schemas build run
+.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run
 
 up: ## start all infra + services, then create databases + topics
 	$(COMPOSE) up -d --wait --build
@@ -11,15 +11,17 @@ up: ## start all infra + services, then create databases + topics
 down:
 	$(COMPOSE) down
 
-clean: ## stop everything, remove all volumes 
-	$(COMPOSE) down -v
-	docker volume prune -f
+clean:
+	docker compose down -v --remove-orphans
+	docker system prune -af --volumes
+	docker builder prune -af
 
-setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy seed
+setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy + vehicle seeds
 	$(COMPOSE) up -d --wait postgres redpanda redis minio meilisearch console
 	$(MAKE) db topics
 	$(MAKE) up
 	$(MAKE) seed-taxonomy
+	$(MAKE) seed-vehicles
 	@echo "emptio ready: gateway http://localhost:8080, Console http://localhost:8082"
 
 
@@ -35,8 +37,34 @@ db: ## create per-service databases (idempotent)
 			|| docker compose exec -T postgres psql -U emptio -d postgres -c "CREATE DATABASE $$db"; \
 	done
 
-seed-taxonomy: ## load canonical categories + locations into PG, publish taxonomy.changed (requires make up)
-	$(COMPOSE) run --rm seed-taxonomy -schemas /schemas/category_attributes.json -locations /schemas/locations.json
+seed-taxonomy: ## load encrypted canonical categories + locations (seed/*.enc) into PG, publish taxonomy.changed (requires make up + SEED_PASSPHRASE in .env)
+	$(COMPOSE) run --rm seed-taxonomy -schemas /seed/category_attributes.json.enc -locations /seed/locations.json.enc
+
+seed-vehicles: ## load encrypted per-category model catalogs (manufacturers/models[/engines] + category_manufacturers) into PG (requires make up + seed-taxonomy + SEED_PASSPHRASE in .env)
+	$(COMPOSE) run --rm seed-vehicles
+
+bin/seed-crypt: services/listings/scripts/seed-crypt/main.go internal/go/pkg/seedencrypt/seedencrypt.go
+	mkdir -p bin
+	cd services/listings && go build -o ../../bin/seed-crypt ./scripts/seed-crypt
+
+# SEED_DIR defaults to the repo's seed/ folder; override for a scratch run
+# (e.g. SEED_DIR=bin/seeds-test). Plaintext sources are *.json files, so
+# README.md/LICENSE-DATA are never touched.
+SEED_DIR ?= seed
+
+seed-encrypt: bin/seed-crypt ## encrypt EVERY plaintext seed file in $(SEED_DIR) (seed/**/*.json -> *.json.enc); requires SEED_PASSPHRASE in .env
+	@set -a; . ./.env; set +a; \
+	files="$$(find $(SEED_DIR) -type f -name '*.json' ! -name '*.json.enc' | sort)"; \
+	if [ -z "$$files" ]; then echo "seed-encrypt: no plaintext seed files under $(SEED_DIR)/"; exit 0; fi; \
+	for f in $$files; do ./bin/seed-crypt -encrypt -in "$$f" -out "$$f.enc" || exit 1; done; \
+	echo "seed-encrypt: sealed $$(echo "$$files" | wc -l | tr -d ' ') file(s)"
+
+seed-decrypt: bin/seed-crypt ## decrypt EVERY seed ciphertext in $(SEED_DIR) (*.enc -> gitignored plaintext next to it, for editing)
+	@set -a; . ./.env; set +a; \
+	files="$$(find $(SEED_DIR) -type f -name '*.enc' | sort)"; \
+	if [ -z "$$files" ]; then echo "seed-decrypt: no encrypted files under $(SEED_DIR)/"; exit 0; fi; \
+	for f in $$files; do ./bin/seed-crypt -decrypt -in "$$f" -out "$${f%.enc}" || exit 1; done; \
+	echo "seed-decrypt: decrypted $$(echo "$$files" | wc -l | tr -d ' ') file(s) (plaintext under $(SEED_DIR)/ is gitignored)"
 
 seed-data: ## generate demo listings with photos via the gateway — 250 by default, override with COUNT= (requires make up)
 	python3 services/listings/scripts/seed-data/seed-demo-data.py --gateway http://localhost:8080 --total $(or $(COUNT),250)

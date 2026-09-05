@@ -24,7 +24,8 @@ services/              # 7 Go services, each its own go.mod + tests/
 └── trust-service/     # :8097 fraud score + live category suggest (trust.flagged, trust.category_suggested)
 internal/go/           # shared module github.com/fv-fer/emptio/internal
 └── pkg/{avro,config,logging,health,middleware,httphelper,errors,dbutil,idgen,serverutil,auth,kafka,redis,storage,search,media}/
-schemas/               # canonical *.avsc + category_attributes.json + locations.json (single source of truth)
+schemas/               # canonical *.avsc event schemas (gen-schemas source)
+seed/                  # encrypted seed data — categories/attributes, locations, per-category brand/model catalogs (*.enc only; plaintext never committed)
 frontend/              # pnpm monorepo: apps/web (Next.js App Router, dev :3000), apps/mobile (Expo),
                        # packages/api (@emptio/api typed GatewayClient), packages/tokens, packages/i18n
 docker/                # compose fragments: infrastructure.yml · services.yml · monitoring.yml
@@ -38,7 +39,7 @@ there is no payments service or Stripe keys.
 ## Dev environment
 
 ```bash
-make setup   # first boot: infra -> dbs/topics -> services -> seed-taxonomy (idempotent)
+make setup   # first boot: infra -> dbs/topics -> services -> seed-taxonomy + seed-vehicles (idempotent; needs SEED_PASSPHRASE in .env)
 make up      # rebuild + start everything (--wait), create dbs/topics
 make down | make ps | make logs | make clean   # clean also wipes volumes
 ```
@@ -60,7 +61,9 @@ make test-repo  # repository tests only — requires make up (real PG); self-ski
 make build      # docker compose build
 make tidy       # go mod tidy in internal/go + every service
 make gen-schemas  # cp schemas/*.avsc internal/go/pkg/avro/schemas/
-make seed-taxonomy  # load schemas/category_attributes.json into PG, publish taxonomy.changed
+make seed-taxonomy  # decrypt seed/category_attributes.json.enc + locations.json.enc -> PG, publish taxonomy.changed
+make seed-vehicles  # decrypt seed/catalogs/**/*.enc -> manufacturers/models[/engines] + category_manufacturers
+make seed-encrypt / seed-decrypt  # seal ALL of seed/ (json->*.enc) / unseal ALL (*.enc->json) with SEED_PASSPHRASE
 ```
 
 - Single module: `cd services/listings && go test ./tests/... -count=1`.
@@ -90,12 +93,45 @@ Everything is rate-limited (100 req, burst 10). Auth split:
   Croatian counties → 128 cities → neighbourhoods); neighbourhoods are children
   of cities (small cities have none); lat/lon live on the location row, coords
   resolved by JOIN.
-- Category attribute schemas are DATA, not code: `schemas/category_attributes.json`
-  is the source of truth; the `seed-taxonomy` container (compose profile `seed`,
-  built from `services/listings/Dockerfile` target `seed-taxonomy`) upserts them and
+- Category attribute schemas are DATA, not code: `seed/category_attributes.json.enc`
+  (AES-256-GCM; passphrase in gitignored `.env` as `SEED_PASSPHRASE`) is the source
+  of truth; the `seed-taxonomy` container (compose profile `seed`, built from
+  `services/listings/Dockerfile` target `seed-taxonomy`) decrypts + upserts them and
   publishes a full-snapshot `taxonomy.changed`. Listings Create/Update validate
   attributes against the resolved inherited schema (required present, no unknown
   keys, type-checked); `GET /api/v1/categories/{id}/attributes` exposes it.
+  Re-running converges: attribute keys and whole categories missing from the
+  seed file are pruned (a category is kept while listings or model catalogs
+  still reference it).
+- Manufacturer/model catalogs (`manufacturers` → `models` [+ `engines`] tables +
+  the `category_manufacturers` join) are seeded by the SEPARATE `seed-vehicles`
+  command from `seed/catalogs/<categoryId>/*.json.enc` — per-category model
+  catalogs (only cars, phones and laptops ship models today). The file's
+  DIRECTORY pins the category, so a manufacturer spanning several categories
+  (Apple → phones + laptops, Honda → cars + lawn-mowers) ships one model file
+  per category. Car files carry generations/engines (trimmed
+  vehicle-makes-models data, ODbL — see `seed/README.md`; honda/samsung/xiaomi
+  are curated in-house because those brands also span other categories);
+  phones/laptops catalogs are curated in-house and models only; the `engines`
+  table stays vehicle-only.
+  Categories that only need a brand picker (televisions, tools, white goods,
+  watches, motorcycles, boats, the commercial-vehicle leaves
+  vans-transporters/trucks/buses/trailers, ...) ship NO model files — the
+  curated category_manufacturers mapping is
+  their only source: `UpsertCategoryManufacturers` registers listed brands
+  that have no model file anywhere as manufacturer-only rows (brands with
+  model files keep their file's group). Every `models` row carries its
+  `category_id`; model lists are always resolved per category. Engine column
+  names mirror the category_attributes keys (`fuel`, `gearbox`,
+  `drive_type`, `engine_size_cm3`, `power_hp`, `cylinders_count`,
+  `consumption_l100`, `torque_nm`) with values normalized to the Croatian
+  enums at seed time. Sell-page auto-fill: picking a make fills `brand`
+  immediately when the category has no models; picking a model fills
+  `brand`/`model` (phones, laptops); picking an engine adds the spec
+  columns (cars). Public read API:
+  `GET /api/v1/categories/{id}/manufacturers`,
+  `GET /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models`,
+  `GET /api/v1/models/{id}/engines`.
 - Search: ONE Meilisearch index per top-level category; the consumer types
   attributes and routes docs to their root-category index; global search fans out
   via federated MultiSearch, sending attr filters only to indexes exposing that key.

@@ -3,9 +3,16 @@
 
 The upstream repo (public ODbL, e.g. ~/Desktop/vehicle-makes-models) ships
 per-make JSONs with verbose raw `specs` maps and typed columns emptio never
-stores. This script rewrites them into the minimal tier-3 shape the
-seed-vehicles loader understands and emits the curated
-category_manufacturers.json (cars → every make) next to them.
+stores. This script rewrites them into the minimal shape the seed-vehicles
+loader understands and emits the curated category_manufacturers.json
+(cars → every make) next to them.
+
+Output mirrors the repo seed layout: per-make files go to
+<catalogs>/cars/ (cars is a per-category model catalog like phones/laptops;
+the directory pins the category). Upstream files whose makes already ship
+curated files in seed/catalogs/cars (honda, samsung, xiaomi — curated
+in-house because those brands also span other categories) are re-trimmed
+here too and MUST be reconciled by hand before encrypting.
 
 Output is PLAINTEXT; never commit it. Encrypt with
 `make seed-encrypt` (or run the seed-crypt binary in a loop) and commit only
@@ -82,7 +89,7 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
-    makes_dir = os.path.join(args.out, "vehicle-makes")
+    makes_dir = os.path.join(args.out, "catalogs", "cars")
     os.makedirs(makes_dir, exist_ok=True)
 
     total_engines = 0

@@ -26,8 +26,8 @@ COPY --from=builder /out/seed-taxonomy /usr/local/bin/seed-taxonomy
 COPY seed /seed
 ENTRYPOINT ["/usr/local/bin/seed-taxonomy"]
 
-# One-shot vehicle catalog seeder (make seed-vehicles): manufacturers →
-# models → engines + category_manufacturers from seed/vehicle-makes/*.enc.
+# One-shot catalog seeder (make seed-vehicles): manufacturers → models
+# [→ engines] + category_manufacturers from seed/catalogs/<categoryId>/*.enc.
 FROM alpine:3.20 AS seed-vehicles
 COPY --from=builder /out/seed-vehicles /usr/local/bin/seed-vehicles
 COPY seed /seed

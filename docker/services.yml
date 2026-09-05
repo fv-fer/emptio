@@ -79,8 +79,10 @@ services:
       trust-service:
         condition: service_started
 
-  # One-shot seeder: make seed-taxonomy. Gated behind a profile so
-  # `make up`/`docker compose up` never starts it as a daemon.
+  # One-shot seeders: make seed-taxonomy / make seed-vehicles. Gated behind a
+  # profile so `make up`/`docker compose up` never starts them as daemons.
+  # Seed files in seed/ are AES-GCM ciphertext; SEED_PASSPHRASE (root .env,
+  # gitignored) is required to decrypt them.
   seed-taxonomy:
     build:
       context: ..
@@ -91,10 +93,24 @@ services:
       DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
+      SEED_PASSPHRASE: ${SEED_PASSPHRASE:?add SEED_PASSPHRASE to .env}
     depends_on:
       postgres:
         condition: service_healthy
       redpanda:
+        condition: service_healthy
+
+  seed-vehicles:
+    build:
+      context: ..
+      dockerfile: services/listings/Dockerfile
+      target: seed-vehicles
+    profiles: ["seed"]
+    environment:
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      SEED_PASSPHRASE: ${SEED_PASSPHRASE:?add SEED_PASSPHRASE to .env}
+    depends_on:
+      postgres:
         condition: service_healthy
 
   search-service:
