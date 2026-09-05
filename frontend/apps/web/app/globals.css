@@ -404,10 +404,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .crumb { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--border); background: var(--surface); padding: 4px 10px; border-radius: 999px; color: var(--muted); }
 .crumb.leaf { background: var(--sun-soft); border-color: transparent; color: var(--fg); font-weight: 600; }
 .crumb-sep { color: var(--muted); font-size: 12px; }
-.cat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.cat-tile.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.cat-tile.sel, .cat-tile:hover { transform: translateY(-1px); }
-.lvl-label { margin: 0 0 7px; }
 .cat-level { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 16px; background: var(--surface); }
 .cat-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; font-size: 14px; border-bottom: 1px solid var(--border); text-align: left; transition: background .15s ease; }
 .cat-item:last-child { border-bottom: 0; }
@@ -420,7 +416,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 /* category picker drill-down (sell wizard) */
 .crumb-btn { cursor: pointer; transition: border-color .15s ease, color .15s ease; }
 .crumb-btn:hover { border-color: var(--accent); color: var(--accent-strong); }
-.cat-tile .tile-chev { width: 15px; height: 15px; flex: none; margin-left: auto; color: var(--muted); }
 .cat-drill-head { display: flex; align-items: center; gap: 12px; margin: 2px 0 14px; flex-wrap: wrap; }
 .back-chip { display: inline-flex; align-items: center; gap: 7px; padding: 8px 15px 8px 11px; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; font-size: 13px; font-weight: 600; transition: border-color .15s ease; }
 .back-chip:hover { border-color: var(--muted); }
@@ -440,6 +435,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 22px; align-items: start; }
 .field-grid .field { margin-bottom: 16px; }
 @media (max-width: 640px) { .field-grid { grid-template-columns: 1fr; } }
+/* topic heading spanning both columns (only for grouped big schemas) */
+.attr-group { grid-column: 1 / -1; margin: 22px 0 -4px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.field-grid > .attr-group:first-child { margin-top: 0; }
+.field-grid > .attr-group:not(:first-child) { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 24px; }
 .ck { display: flex; align-items: center; gap: 11px; min-height: 44px; margin-bottom: 16px; padding: 9px 13px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: 14px; cursor: pointer; user-select: none; transition: border-color .15s ease, background .15s ease; }
 .ck:hover { border-color: color-mix(in oklch, var(--accent) 55%, var(--border)); }
 .ck input { width: 17px; height: 17px; flex: none; accent-color: var(--accent); cursor: pointer; }

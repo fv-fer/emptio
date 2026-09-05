@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { AttributeField, Category, Listing, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { AttributeField, Category, Listing, LocationNode, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
 import { gwClient } from "@/lib/gateway";
 import {
@@ -12,6 +12,10 @@ import {
   RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
   REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
   SELECT_PLACEHOLDER, SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE,
+  SELL_ATTR_GROUP_BASIC, SELL_ATTR_GROUP_ENGINE, SELL_ATTR_GROUP_EQUIPMENT,
+  SELL_ATTR_GROUP_EXTERIOR, SELL_ATTR_GROUP_HISTORY, SELL_ATTR_GROUP_OTHER,
+  SELL_ATTR_GROUP_SAFETY, SELL_ATTR_GROUP_TECH, SELL_ATTR_GROUP_TYPE,
+  SELL_COUNTY_LABEL, SELL_COUNTY_PLACEHOLDER,
   SELL_COVER_CHIP, SELL_DESC_LABEL, SELL_DESC_PLACEHOLDER, SELL_DROPZONE_SUB,
   SELL_DROPZONE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION,
   SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
@@ -26,6 +30,40 @@ import {
 
 const STEPS = SELL_STEPS;
 const GATES = [SELL_GATE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, null] as const;
+
+// Topic sections for category attribute schemas with many fields (vehicles,
+// real estate, boats …). Each attribute key belongs to exactly one section
+// (first match wins); anything not listed falls into the trailing "Ostalo"
+// bucket, so future schema additions never get lost. Sections render in this
+// order and keep the backend's order inside, so related fields sit together
+// instead of a flat alphabetical list.
+const ATTR_GROUPS: { title: string; keys: string[] }[] = [
+  { title: SELL_ATTR_GROUP_BASIC, keys: ["brand", "model", "year", "mileage_km", "registration_until", "transaction_type", "energy_certificate"] },
+  { title: SELL_ATTR_GROUP_ENGINE, keys: ["fuel", "gearbox", "drive_type", "engine_size_cm3", "power_hp", "torque_nm", "cylinders_count", "consumption_l100", "co2_g_km", "emission_class", "boat_engine_type", "engine_hours", "starter_type"] },
+  { title: SELL_ATTR_GROUP_TYPE, keys: ["body_type", "doors_count", "seats_count", "moto_type", "moto_drive", "boat_type", "camper_type", "trailer_type", "house_type", "rooms", "floor", "floors_total", "bedrooms_count", "bathrooms_count", "standing_places", "berths_count", "cabins_count", "length_m", "draft_m", "cargo_volume_m3", "payload_kg", "weight_kg", "tank_liters", "seat_height_mm", "max_guests", "stars", "axle_count", "orientation", "area_m2", "yard_area_m2", "sea_distance_m"] },
+  { title: SELL_ATTR_GROUP_EXTERIOR, keys: ["color", "is_metallic", "roof_type", "roof_rails", "alloy_wheels", "tinted_windows", "headlights", "fog_lights", "towing_hitch", "parking_sensors", "hull_material", "fifth_wheel", "braked", "low_floor", "sliding_door", "refrigerated"] },
+  { title: SELL_ATTR_GROUP_EQUIPMENT, keys: ["upholstery", "climate_control", "seat_heating", "steering_wheel_heating", "electric_seats", "ventilated_seats", "heated_seats", "multifunction_steering", "keyless_go", "electric_windows", "stand_heating", "handlebar_heating", "luggage_included", "sleeper_cab", "independent_heating", "has_bathroom", "has_heating", "has_toilet", "heating", "has_elevator", "has_balcony", "parking_included", "has_parking", "furnished", "has_kitchen", "has_bbq", "has_pool", "has_air_con", "has_alarm", "garage", "sea_view", "pets_allowed"] },
+  { title: SELL_ATTR_GROUP_SAFETY, keys: ["isofix", "stability_control", "airbags_count", "blind_spot_monitor", "lane_assist", "rain_sensor", "emergency_brake_assist", "fatigue_warning", "abs_type", "traction_control", "quickshifter", "wheelie_control", "crash_bars", "brake_system"] },
+  { title: SELL_ATTR_GROUP_TECH, keys: ["has_navigation", "has_bluetooth", "has_carplay", "cruise_control", "has_internet", "has_wifi"] },
+  { title: SELL_ATTR_GROUP_HISTORY, keys: ["owner_count", "service_book", "first_owner", "tires_included", "has_warranty", "used_as_taxi", "accepts_exchange", "accident_free", "ready_to_drive", "is_new_build", "year_built"] },
+];
+
+const ATTR_GROUP_OTHER = { title: SELL_ATTR_GROUP_OTHER, keys: [] as string[] };
+
+/** Splits a big attribute schema (>12 fields) into topic sections. */
+function groupAttrs(defs: AttributeField[]): { title: string; items: AttributeField[] }[] {
+  const buckets = new Map<string, AttributeField[]>();
+  for (const a of defs) {
+    const group = ATTR_GROUPS.find((g) => g.keys.includes(a.key)) ?? ATTR_GROUP_OTHER;
+    let items = buckets.get(group.title);
+    if (!items) buckets.set(group.title, (items = []));
+    items.push(a);
+  }
+  const order = [...ATTR_GROUPS.map((g) => g.title), ATTR_GROUP_OTHER.title];
+  return order
+    .map((title) => ({ title, items: buckets.get(title) ?? [] }))
+    .filter((g) => g.items.length > 0);
+}
 
 interface Photo { id: string; url?: string; status: "uploading" | "ready" | "failed"; pct: number; preview?: string; file?: File }
 
@@ -43,8 +81,12 @@ export default function SellPage() {
   const [path, setPath] = useState<Category[]>([]);
   const [attrs, setAttrs] = useState<AttributeField[]>([]);
   const [attrValues, setAttrValues] = useState<Record<string, string>>({});
-  const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
-  const [hoods, setHoods] = useState<{ id: string; name: string }[]>([]);
+  const [cities, setCities] = useState<LocationNode[]>([]);
+  const [hoods, setHoods] = useState<LocationNode[]>([]);
+  // Location step mirrors the search hierarchy: county → city →
+  // neighbourhood (all cities load flat; they are filtered by parent_id).
+  const [counties, setCounties] = useState<LocationNode[]>([]);
+  const [county, setCounty] = useState("");
   const [city, setCity] = useState("");
   const [hood, setHood] = useState("");
   // Manufacturer → model catalog cascade (with an engine step for vehicles).
@@ -76,6 +118,7 @@ export default function SellPage() {
 
   useEffect(() => {
     gw.categories().then(setCats).catch(() => setCats([]));
+    gw.counties().then(setCounties).catch(() => setCounties([]));
     gw.locations().then(setCities).catch(() => setCities([]));
   }, []);
 
@@ -179,24 +222,18 @@ export default function SellPage() {
     }
   }
 
-  // Boolean attributes are checkboxes whose value is always explicit: an
-  // untouched box publishes "false" (never NULL) — checked means "true".
-  useEffect(() => {
-    const boolKeys = attrs.filter((a) => a.type === "boolean").map((a) => a.key);
-    if (boolKeys.length === 0) return;
-    setAttrValues((prev) => {
-      const missing = boolKeys.filter((k) => !(k in prev));
-      if (missing.length === 0) return prev;
-      const next = { ...prev };
-      for (const k of missing) next[k] = "false";
-      return next;
-    });
-  }, [attrs]);
-
   // When the drill moves to another level, pin the picker to the viewport.
   useEffect(() => {
     if (step === 1) catPanel.current?.scrollIntoView({ block: "start" });
   }, [step, browse]);
+
+  /** County pick resets the city/neighbourhood chain below it. */
+  function pickCounty(id: string) {
+    setCounty(id);
+    setCity("");
+    setHood("");
+    setHoods([]);
+  }
 
   async function pickCity(id: string) {
     const seq = ++reqSeq.current;
@@ -324,6 +361,48 @@ export default function SellPage() {
 
   const leaf = path[path.length - 1];
   const readyPhotos = photos.filter((p) => p.status === "ready");
+  // Location step: cities load flat and are filtered by the picked county.
+  const cityOptions = county ? cities.filter((c) => c.parent_id === county) : [];
+  // Big schemas (>12 fields) are rendered in topic sections.
+  const attrGroups = attrs.length > 12 ? groupAttrs(attrs) : null;
+
+  /** Renders one attribute control: checkbox chips for booleans (checked =
+   *  "true", unchecked = not sent at all), selects/inputs for the rest. */
+  function attrControl(a: AttributeField) {
+    if (a.type === "boolean") {
+      return (
+        <label className={"ck" + (attrValues[a.key] === "true" ? " on" : "")}>
+          <input type="checkbox" checked={attrValues[a.key] === "true"}
+                 onChange={(e) => setAttrValues((prev) => {
+                   const next = { ...prev };
+                   if (e.target.checked) next[a.key] = "true";
+                   else delete next[a.key];
+                   return next;
+                 })} />
+          <span className="lbl">{a.label}</span>
+        </label>
+      );
+    }
+    return (
+      <div className="field">
+        <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
+        {a.values?.length ? (
+          <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                  onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
+            <option value="">{SELECT_PLACEHOLDER}</option>
+            {a.values.map((v) => <option key={v}>{v}</option>)}
+          </select>
+        ) : a.type === "number" ? (
+          <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
+                 onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+        ) : (
+          <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                 onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+        )}
+      </div>
+    );
+  }
+
   const canContinue = [
     title.trim().length >= 5 && readyPhotos.length > 0,
     Boolean(leaf),
@@ -463,35 +542,21 @@ export default function SellPage() {
             </div>
           )}
 
-          {browse.length === 0 ? (
-            <div className="cat-tiles">
-              {roots.map((c) => (
-                <button key={c.id} type="button" className="cat-tile" onClick={() => open(c)}>
-                  <span className="cat-mark">{categoryGlyph(c.id)}</span>
-                  <span>{c.name}</span>
-                  {hasKids(c) && (
-                    <svg className="tile-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-                  )}
+          <div className="cat-level">
+            {(browse.length > 0 ? childrenOf(browse[browse.length - 1].id) : roots).map((c) => {
+              const sel = path[path.length - 1]?.id === c.id;
+              return (
+                <button key={c.id} type="button" className="cat-item" aria-current={sel} onClick={() => open(c)}>
+                  <span className="grow">{c.name}</span>
+                  {hasKids(c) ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  ) : sel ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                  ) : null}
                 </button>
-              ))}
-            </div>
-          ) : (
-            <div className="cat-level">
-              {childrenOf(browse[browse.length - 1].id).map((c) => {
-                const sel = path[path.length - 1]?.id === c.id;
-                return (
-                  <button key={c.id} type="button" className="cat-item" aria-current={sel} onClick={() => open(c)}>
-                    <span className="grow">{c.name}</span>
-                    {hasKids(c) ? (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-                    ) : sel ? (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -545,30 +610,11 @@ export default function SellPage() {
             </div>
           ) : (
             <div className="field-grid">
-              {attrs.map((a) => a.type === "boolean" ? (
-                <label key={a.key} className={"ck" + (attrValues[a.key] === "true" ? " on" : "")}>
-                  <input type="checkbox"
-                         checked={attrValues[a.key] === "true"}
-                         onChange={(e) => setAttrValues((prev) => ({ ...prev, [a.key]: e.target.checked ? "true" : "false" }))} />
-                  <span className="lbl">{a.label}</span>
-                </label>
-              ) : (
-                <div className="field" key={a.key}>
-                  <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
-                  {a.values?.length ? (
-                    <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                            onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
-                      <option value="">{SELECT_PLACEHOLDER}</option>
-                      {a.values.map((v) => <option key={v}>{v}</option>)}
-                    </select>
-                  ) : a.type === "number" ? (
-                    <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
-                           onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
-                  ) : (
-                    <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                           onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
-                  )}
-                </div>
+              {(attrGroups ?? [{ title: "", items: attrs }]).map((g) => (
+                <Fragment key={g.title || "attrs"}>
+                  {attrGroups && attrGroups.length > 1 && <h4 className="attr-group">{g.title}</h4>}
+                  {g.items.map((a) => <Fragment key={a.key}>{attrControl(a)}</Fragment>)}
+                </Fragment>
               ))}
             </div>
           )}
@@ -586,10 +632,18 @@ export default function SellPage() {
           <h3 style={{ marginBottom: 2 }}>{SELL_LOCATION_TITLE}</h3>
           <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_LOCATION_HINT}</p>
           <div className="field">
+            <label htmlFor="county">{SELL_COUNTY_LABEL}</label>
+            <select className="select" id="county" value={county} onChange={(e) => pickCounty(e.target.value)}>
+              <option value="">{SELL_COUNTY_PLACEHOLDER}</option>
+              {counties.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="field">
             <label htmlFor="city">{CITY_LABEL}</label>
-            <select className="select" id="city" value={city} onChange={(e) => void pickCity(e.target.value)}>
-              <option value="">{SELECT_CITY_PLACEHOLDER}</option>
-              {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <select className="select" id="city" value={city} disabled={!county}
+                    onChange={(e) => void pickCity(e.target.value)}>
+              <option value="">{county ? SELECT_CITY_PLACEHOLDER : "—"}</option>
+              {cityOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
           {hoods.length > 0 && (

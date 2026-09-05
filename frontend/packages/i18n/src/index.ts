@@ -254,6 +254,18 @@ export const SELL_PHOTO_COUNT_PREFIX = "fotografija: ";
 export const SELL_PICK_CATEGORY_TITLE = "Odaberite kategoriju";
 export const SELL_PICK_CATEGORY_HINT = "Uđite u kategoriju i birajte do najdublje razine · GET /categories";
 export const SELL_CATEGORY_CHANGE = "Promijeni kategoriju";
+
+// Attribute section titles — big category schemas (>12 fields) are grouped
+// by topic in the sell details step instead of one flat list.
+export const SELL_ATTR_GROUP_BASIC = "Osnovno";
+export const SELL_ATTR_GROUP_ENGINE = "Motor i pogon";
+export const SELL_ATTR_GROUP_TYPE = "Tip i dimenzije";
+export const SELL_ATTR_GROUP_EXTERIOR = "Vanjski izgled";
+export const SELL_ATTR_GROUP_EQUIPMENT = "Oprema i pogodnosti";
+export const SELL_ATTR_GROUP_SAFETY = "Sigurnost";
+export const SELL_ATTR_GROUP_TECH = "Multimedija i povezivanje";
+export const SELL_ATTR_GROUP_HISTORY = "Stanje i povijest";
+export const SELL_ATTR_GROUP_OTHER = "Ostalo";
 export const SELL_ITEM_DETAILS_TITLE = "Detalji artikla";
 export const SELL_ITEM_DETAILS_HINT = "Polja se prilagođavaju kategoriji · GET /categories/{id}/attributes";
 
@@ -269,13 +281,15 @@ export const SELL_ATTR_EMPTY_HINT = "Ova kategorija nema polja atributa, nastavi
 export const SELL_DESC_LABEL = "Opis · neobavezno";
 export const SELL_DESC_PLACEHOLDER = "Stanje, starost, mane, što je uključeno…";
 export const SELL_LOCATION_TITLE = "Gdje se artikal nalazi?";
-export const SELL_LOCATION_HINT = "Grad i kvart se koriste za pretragu u blizini.";
+export const SELL_LOCATION_HINT = "Županija i grad — isto kao na pretrazi.";
+export const SELL_COUNTY_LABEL = "Županija";
+export const SELL_COUNTY_PLACEHOLDER = "Odaberite županiju…";
 export const SELL_REVIEW_TITLE = "Pregled";
 export const SELL_REVIEW_HINT = "Ovako će oglas izgledati nakon objave.";
 export const SELL_GATE_TITLE = "Napišite naslov od najmanje 5 znakova i dodajte barem jednu fotografiju.";
 export const SELL_GATE_CATEGORY = "Odaberite kategoriju do posljednje razine.";
 export const SELL_GATE_DETAILS = "Ispunite obavezna polja kategorije.";
-export const SELL_GATE_LOCATION = "Odaberite grad i unesite cijenu.";
+export const SELL_GATE_LOCATION = "Odaberite županiju i grad te unesite cijenu.";
 
 // ── account ───────────────────────────────────────────────────────────────────
 export const ACCOUNT_HEADING = "Račun";
