@@ -218,7 +218,7 @@ h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
 .chip.pick { padding: 7px 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--fg); cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
 .chip.pick:hover { border-color: var(--accent); }
 .chip.pick.sel { background: var(--accent); border-color: var(--accent); color: var(--surface); box-shadow: 0 4px 14px color-mix(in oklch, var(--accent) 35%, transparent); }
-.picker-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 50; min-width: 310px; max-width: min(420px, 88vw); max-height: 420px; overflow-y: auto; background: color-mix(in oklch, var(--surface) 88%, transparent); backdrop-filter: blur(16px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); box-shadow: 0 28px 60px color-mix(in oklch, var(--fg) 22%, transparent); padding: 8px; display: grid; gap: 2px; }
+.picker-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 50; min-width: 310px; max-width: min(420px, 88vw); max-height: 420px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: 0 28px 60px color-mix(in oklch, var(--fg) 22%, transparent); padding: 8px; display: grid; gap: 2px; }
 /* Drill pickers (shared by the home hero and the search sidebar). The
    "field" variant renders an input-like trigger for the sidebar; its popup
    stays inside the sidebar width instead of floating wide. */
@@ -242,6 +242,10 @@ h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
 .pkr-row-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 9px 12px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--fg); cursor: pointer; text-align: left; }
 .pkr-glyph { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--muted); }
 .pkr-glyph svg { width: 17px; height: 17px; }
+/* category rows in the drill pickers (home hero + search sidebar) carry a
+   small yellow glyph chip — same look as the sell rows and home tiles */
+.drill-cat .pkr-glyph { width: 27px; height: 27px; border-radius: 8px; background: var(--sun-soft); color: var(--sun-deep); }
+.drill-cat .pkr-glyph svg { width: 16px; height: 16px; }
 .pkr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkr-chev { display: grid; place-items: center; width: 30px; height: 30px; flex: none; margin-right: 6px; border: 0; background: none; border-radius: 50%; color: var(--muted); cursor: pointer; }
 .pkr-chev:hover { background: var(--surface); color: var(--accent-strong); }
