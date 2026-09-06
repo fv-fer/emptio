@@ -65,6 +65,14 @@ func (m *mockService) View(_ context.Context, _, _ string) error {
 	return m.err
 }
 
+func (m *mockService) ListMine(_ context.Context, sellerID string) ([]model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID = sellerID
+	return m.listings, nil
+}
+
 func (m *mockService) Create(_ context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err

@@ -18,7 +18,7 @@ const listingCols = `id, seller_id, title, description, price_cents, condition, 
 // listingSelectCols adds the JOIN-resolved display fields: category name,
 // location name, and the location's own lat/lon (a neighbourhood row when the
 // listing points at one, else the city row).
-const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
+const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
 
 const listingJoins = `FROM listings l
 	JOIN categories c ON l.category_id = c.id
@@ -97,6 +97,63 @@ func (r *PostgresRepository) List(ctx context.Context, locationID, categoryID st
 		out = append(out, *l)
 	}
 	return out, rows.Err()
+}
+
+// ListBySeller returns every listing of one seller (all statuses, newest
+// first) including the unique-view counter — the "moji oglasi" read used by
+// GET /api/v1/me/listings.
+func (r *PostgresRepository) ListBySeller(ctx context.Context, sellerID string) ([]model.Listing, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+listingSelectCols+` `+listingJoins+`
+		 WHERE l.seller_id = $1
+		 ORDER BY l.created_at DESC`, sellerID)
+	if err != nil {
+		return nil, fmt.Errorf("list seller listings: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Listing
+	for rows.Next() {
+		l, err := scanListing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *l)
+	}
+	return out, rows.Err()
+}
+
+// RecordView counts a listing view at most once per person. The listing_views
+// row (listing_id, user_id) is inserted once; the listings.views counter is
+// bumped only when that insert actually lands, so repeat visits by the same
+// user never inflate the count. Returns whether this was the viewer's first
+// view of the listing.
+func (r *PostgresRepository) RecordView(ctx context.Context, listingID, userID string) (bool, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin view: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx,
+		`INSERT INTO listing_views (listing_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		listingID, userID)
+	if err != nil {
+		return false, fmt.Errorf("record listing view: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("commit view: %w", err)
+		}
+		return false, nil // repeat viewer — counter untouched
+	}
+	if _, err := tx.Exec(ctx, `UPDATE listings SET views = views + 1 WHERE id = $1`, listingID); err != nil {
+		return false, fmt.Errorf("increment listing views: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit view: %w", err)
+	}
+	return true, nil
 }
 
 func (r *PostgresRepository) Update(ctx context.Context, l *model.Listing) error {
@@ -416,7 +473,7 @@ func scanListing(s scanner) (*model.Listing, error) {
 	var attrs []byte
 	var categoryName, locationName string
 	err := s.Scan(&l.ID, &l.SellerID, &l.Title, &l.Description, &l.PriceCents, &l.Condition, &l.CategoryID,
-		&l.LocationID, &attrs, &l.ImageURLs, &l.Status, &l.CreatedAt, &l.UpdatedAt,
+		&l.LocationID, &attrs, &l.ImageURLs, &l.Status, &l.Views, &l.CreatedAt, &l.UpdatedAt,
 		&categoryName, &locationName, &l.Lat, &l.Lon)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

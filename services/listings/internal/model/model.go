@@ -52,8 +52,12 @@ type Listing struct {
 	Attributes  map[string]string `json:"attributes"`
 	ImageURLs   []string          `json:"image_urls"`
 	Status      string            `json:"status"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	// Views counts unique viewers only: a (listing_id, user_id) row is
+	// inserted once in listing_views (see RecordView); the counter is bumped
+	// exactly when that insert actually lands.
+	Views     int64     `json:"views"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ListingEvent mirrors the listing_event.avsc record: taxonomy IDs plus

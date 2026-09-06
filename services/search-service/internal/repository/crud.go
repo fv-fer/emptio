@@ -42,6 +42,19 @@ func (r *PostgresRepository) IncrementAttrView(ctx context.Context, userID, cate
 	return nil
 }
 
+// IsFirstListingView claims the (listing, user) row for the first time and
+// reports whether this claim landed. Repeat view events return false, which
+// lets the caller skip the counter bump — views are max 1 per person.
+func (r *PostgresRepository) IsFirstListingView(ctx context.Context, listingID, userID string) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`INSERT INTO listing_views (listing_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		listingID, userID)
+	if err != nil {
+		return false, fmt.Errorf("claim listing view: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // AttrCount is one (key, value) attribute with its accumulated view count.
 type AttrCount struct {
 	Key   string

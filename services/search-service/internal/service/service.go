@@ -25,6 +25,7 @@ type ProfileRepository interface {
 	IncrementCategoryView(ctx context.Context, userID, categoryID string) error
 	IncrementLocationView(ctx context.Context, userID, locationID string) error
 	IncrementAttrView(ctx context.Context, userID, categoryID, key, value string) error
+	IsFirstListingView(ctx context.Context, listingID, userID string) (bool, error)
 	TopCategories(ctx context.Context, userID string, n int) ([]string, error)
 	TopLocations(ctx context.Context, userID string, n int) ([]string, error)
 	TopAttrs(ctx context.Context, userID, categoryID string, n int) ([]repository.AttrCount, error)
@@ -79,8 +80,9 @@ func New(client Searcher, store *taxonomy.Store, repo ProfileRepository, rdb *go
 // RecordView upserts the durable category/location counts and pushes the
 // listing id into the recent-views dedup cache. Best-effort per source: the
 // cache push failure is logged only by the consumer; the counts are the
-// signal. The Meilisearch views counter is bumped last and its failure is
-// logged only — the view profile must never be poisoned by a counter hiccup.
+// signal. The Meilisearch views counter is bumped last — and only for the
+// viewer's FIRST view of the listing (listing_views dedupe, so the counter
+// counts each person at most once); its failure is logged only, never fatal.
 func (s *SearchService) RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string, viewedAt time.Time) error {
 	if s.repo != nil {
 		if err := s.repo.IncrementCategoryView(ctx, userID, categoryID); err != nil {
@@ -101,6 +103,17 @@ func (s *SearchService) RecordView(ctx context.Context, userID, listingID, categ
 		}
 	}
 	if s.indexer != nil && s.taxonomy != nil && listingID != "" {
+		first := true // repo-less tests keep bumping every event
+		if s.repo != nil {
+			claimed, err := s.repo.IsFirstListingView(ctx, listingID, userID)
+			if err != nil {
+				return err
+			}
+			first = claimed
+		}
+		if !first {
+			return nil // repeat viewer — the counters already counted them
+		}
 		root := s.taxonomy.RootOf(categoryID)
 		index := legacyIndex
 		if root != "" {

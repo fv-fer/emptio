@@ -21,10 +21,13 @@ const maxViews = 100
 const viewsTTL = 30 * 24 * time.Hour
 
 // PushView prepends a listing id to the user's recent-views list, trims it to
-// maxViews, and refreshes the TTL.
+// maxViews, and refreshes the TTL. Earlier occurrences of the same id are
+// removed first, so each listing appears at most once and re-viewing an older
+// listing simply moves it back to the top (most recent first).
 func PushView(ctx context.Context, rdb *goredis.Client, userID, listingID string) error {
 	key := viewsKeyPrefix + userID
 	pipe := rdb.TxPipeline()
+	pipe.LRem(ctx, key, 0, listingID)
 	pipe.LPush(ctx, key, listingID)
 	pipe.LTrim(ctx, key, 0, maxViews-1)
 	pipe.Expire(ctx, key, viewsTTL)
