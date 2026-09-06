@@ -134,10 +134,13 @@ type Location struct {
 // "Toyota"). GroupName is the upstream dataset's grouping key (e.g.
 // "toyota"), kept for provenance and refresh runs. category_manufacturers
 // decides which manufacturers apply to which marketplace category.
+// HasModels tells whether this make ships a curated model list in THIS
+// category (false for brand-only picker categories such as televisions).
 type Manufacturer struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	GroupName string `json:"group_name"`
+	HasModels bool   `json:"has_models"`
 }
 
 // VehicleModel is one model of a manufacturer within one marketplace

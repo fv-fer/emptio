@@ -375,7 +375,10 @@ type scanner interface {
 // category".
 func (r *PostgresRepository) ListCategoryManufacturers(ctx context.Context, categoryID string) ([]model.Manufacturer, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT m.id, m.name, m.group_name
+		SELECT m.id, m.name, m.group_name,
+		       EXISTS(SELECT 1 FROM models mo
+		              WHERE mo.manufacturer_id = m.id
+		                AND mo.category_id = cm.category_id)
 		FROM manufacturers m
 		JOIN category_manufacturers cm ON cm.manufacturer_id = m.id
 		WHERE cm.category_id = $1
@@ -388,7 +391,7 @@ func (r *PostgresRepository) ListCategoryManufacturers(ctx context.Context, cate
 	var out []model.Manufacturer
 	for rows.Next() {
 		var m model.Manufacturer
-		if err := rows.Scan(&m.ID, &m.Name, &m.GroupName); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.GroupName, &m.HasModels); err != nil {
 			return nil, fmt.Errorf("scan manufacturer: %w", err)
 		}
 		out = append(out, m)
