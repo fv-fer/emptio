@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AUTH_EVENT, NAME_KEY, sessionValid } from "@/lib/auth";
+import { ApiError } from "@emptio/api";
+import { AUTH_EVENT, ACCESS_TOKEN_KEY, NAME_KEY, REFRESH_TOKEN_KEY, clearTokens } from "@/lib/auth";
+import { gwClient } from "@/lib/gateway";
 import {
   NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
   SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER, SIGN_IN,
@@ -31,19 +33,77 @@ export function TopNav() {
   const [signedIn, setSignedIn] = useState(false);
   const pathname = usePathname();
 
-  // A token that exists but is expired (the access JWT lives 15 minutes)
-  // counts as signed out: the avatar shows "?" and routes to /auth. Re-syncs
-  // on auth events and every minute, so an open page tracks expiry too.
+  // The avatar must show real initials whenever a session exists. A stored
+  // name (NAME_KEY) is the fast path; when it is missing (old session, token
+  // injected from another device, access JWT expired while the refresh token
+  // is alive) the profile is fetched once from /me — the client's refresh
+  // callback rolls the tokens first, so a live session always resolves.
+  // Only a session the backend actually rejects (401 even after refresh)
+  // drops the tokens: a dead session signs out instead of leaving a "?" on a
+  // logged-in navbar. Re-syncs on auth events and every minute, so an open
+  // page tracks expiry too.
   useEffect(() => {
+    let alive = true;
+    let fetching = false;
+
+    const applyProfile = (u: { name?: string; email?: string; id?: string }) => {
+      const n = u.name || u.email || u.id || "";
+      if (alive && n) {
+        window.localStorage.setItem(NAME_KEY, n);
+        setName(n);
+      }
+      return Boolean(n);
+    };
+
+    const fetchProfile = async () => {
+      if (fetching) return; // one /me in flight is enough
+      fetching = true;
+      try {
+        const u = await gwClient().me();
+        if (!alive) return;
+        if (applyProfile(u)) setSignedIn(true);
+      } catch (err) {
+        if (!alive) return;
+        if (err instanceof ApiError && err.status === 401) {
+          // The access token was rejected and the refresh token could not
+          // roll it — the session is really dead. Drop it so the navbar
+          // routes to /auth instead of wearing a "?" forever.
+          clearTokens();
+          setSignedIn(false);
+          setName(null);
+        }
+        // Network/backend hiccup: keep the current UI; the next sync retries.
+      } finally {
+        fetching = false;
+      }
+    };
+
     const sync = () => {
-      const valid = sessionValid();
-      setSignedIn(valid);
-      setName(valid ? localStorage.getItem(NAME_KEY) ?? "" : null);
+      const access = window.localStorage.getItem(ACCESS_TOKEN_KEY);
+      const refresh = window.localStorage.getItem(REFRESH_TOKEN_KEY);
+      if (!access && !refresh) {
+        setSignedIn(false);
+        setName(null);
+        return;
+      }
+      const stored = window.localStorage.getItem(NAME_KEY) ?? "";
+      if (stored) {
+        // Fast path: a display name is already known for this session.
+        setSignedIn(true);
+        setName(stored);
+        return;
+      }
+      // A session exists but its display name was never stored locally —
+      // resolve it from the profile (revives expired access tokens too).
+      setSignedIn(true);
+      setName(null);
+      void fetchProfile();
     };
     sync();
     window.addEventListener(AUTH_EVENT, sync);
     const timer = window.setInterval(sync, 60_000);
     return () => {
+      alive = false;
       window.removeEventListener(AUTH_EVENT, sync);
       window.clearInterval(timer);
     };

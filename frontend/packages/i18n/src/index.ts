@@ -305,8 +305,13 @@ export const MY_ADS_BLOCKED_BODY =
   "Gateway nema način za dohvat vlastitih oglasa: GET /listings filtrira samo po lokaciji i kategoriji. Dodavanje JWT parametra seller_id=me otključava ovaj zaslon: upravljanje oglasima, oznaka prodano ili arhivirano (PATCH /listings/{id}/status već postoji).";
 export const MY_ADS_BLOCKED_TODO = "praćeno kao TODO(open-gap1) u emptio-marketplace-plan.md";
 export const RECENTLY_VIEWED_HEADING = "Nedavno pregledano";
-export const VIEWED_SOURCE = "GET /me/viewed";
 export const VIEWED_EMPTY = "Još niste pregledali nijedan oglas.";
+
+// Account page "Moji oglasi" (owner-only view counters) + status chips.
+export const STATUS_ACTIVE = "Aktivan";
+export const STATUS_ARCHIVED = "Arhivirano";
+export const MY_ADS_EMPTY = "Još nemate objavljenih oglasa.";
+export const MY_ADS_EMPTY_CTA = "Objavi prvi oglas";
 
 // ── auth ──────────────────────────────────────────────────────────────────────
 export const AUTH_EYEBROW = ACCOUNT_HEADING;

@@ -582,3 +582,20 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .attr-pool-item.on { color: var(--accent-strong); font-weight: 600; }
 /* attribute icons on the listing page */
 .attr-ico { display: inline-flex; margin-right: 8px; color: var(--accent-strong); vertical-align: -2px; opacity: .85; }
+
+/* Home "Moji oglasi" — seller dashboard rows (signed-in home page, unique views). */
+.myads { display: grid; gap: 10px; }
+.myad-row { display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; }
+.myad-row:hover { border-color: color-mix(in oklch, var(--sun-deep) 45%, var(--glass-border)); transform: translateY(-2px); box-shadow: 0 12px 26px color-mix(in oklch, var(--sun-deep) 14%, transparent); }
+.myad-thumb { width: 54px; height: 54px; border-radius: 12px; flex: none; display: grid; place-items: center; overflow: hidden; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); border: 1px solid var(--glass-border); color: var(--muted); }
+.myad-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.myad-thumb svg { width: 26px; height: 26px; }
+.myad-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.myad-title { font-size: 14.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myad-meta { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.myad-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.myad-price { font-weight: 750; font-size: 15px; font-variant-numeric: tabular-nums; }
+.myad-status { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.myad-status.st-active { background: var(--sun-soft); color: var(--fg); }
+.myad-status.st-sold { background: var(--sun-soft); color: var(--sun-deep); }
+.myad-status.st-archived { background: color-mix(in oklch, var(--muted) 12%, transparent); color: var(--muted); }

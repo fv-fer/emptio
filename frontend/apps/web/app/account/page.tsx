@@ -2,20 +2,22 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { AuthUser, Listing } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import { signOut } from "@/lib/auth";
 import { ListingCard } from "@/components/listing-card";
+import { MyAds } from "@/components/my-ads";
 import {
   ACCOUNT_HEADING, ACCOUNT_MEMBER_SINCE, ACCOUNT_SIGN_IN_EMAIL_ONLY,
   ACCOUNT_SIGN_IN_ROW, ACCOUNT_TYPE_ROW, EDIT_PROFILE, LOADING_PROFILE,
-  MY_ADS_BLOCKED_BODY, MY_ADS_BLOCKED_ON_BACKEND, MY_ADS_BLOCKED_TITLE,
-  MY_ADS_BLOCKED_TODO, MY_ADS_HEADING, NOT_SIGNED_IN_ON_DEVICE,
-  RECENTLY_VIEWED_HEADING, SIGN_IN, SIGN_OUT, VIEWED_EMPTY, VIEWED_SOURCE,
+  NOT_SIGNED_IN_ON_DEVICE,
+  RECENTLY_VIEWED_HEADING, SIGN_IN, SIGN_OUT, VIEWED_EMPTY,
   PERSON_ACCOUNT_LABEL, BUSINESS_ACCOUNT_LABEL,
 } from "@emptio/i18n";
 
 export default function AccountPage() {
+  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [viewed, setViewed] = useState<Listing[]>([]);
@@ -30,7 +32,10 @@ export default function AccountPage() {
         setUser(u);
         try {
           const ids = await gw.viewed();
-          const bodies = await Promise.all(ids.slice(0, 8).map((id) => gw.listing(id).catch(() => null)));
+          // The backend keeps the recent list unique per person, but dedupe
+          // here anyway (defensive — older cache entries can predate the
+          // dedupe and a re-view must never render the same ad twice).
+          const bodies = await Promise.all([...new Set(ids)].slice(0, 8).map((id) => gw.listing(id).catch(() => null)));
           if (alive) setViewed(bodies.filter((b): b is Listing => b !== null));
         } catch {
           if (alive) setViewed([]);
@@ -72,29 +77,16 @@ export default function AccountPage() {
             <div className="p-meta-line"><dt>{ACCOUNT_SIGN_IN_ROW}</dt><dd>{ACCOUNT_SIGN_IN_EMAIL_ONLY}</dd></div>
           </dl>
           <button className="btn btn-secondary" type="button" disabled>{EDIT_PROFILE}</button>
-          <button className="btn btn-danger-ghost" type="button" onClick={() => { signOut(); setSignedOut(true); }}>{SIGN_OUT}</button>
+          <button className="btn btn-danger-ghost" type="button" onClick={() => { signOut(); router.replace("/"); }}>{SIGN_OUT}</button>
         </aside>
 
         <div style={{ minWidth: 0, display: "grid", gap: "var(--gap-xl)" }}>
-          <section aria-label={MY_ADS_HEADING}>
-            <div className="rail-head">
-              <h2>{MY_ADS_HEADING}</h2>
-              <span className="meta">{MY_ADS_BLOCKED_ON_BACKEND}</span>
-            </div>
-            <div className="gap-card">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ color: "var(--muted)", flex: "none", marginTop: 2 }}><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.01" /></svg>
-              <div>
-                <h3>{MY_ADS_BLOCKED_TITLE}</h3>
-                <p style={{ margin: "6px 0 0", fontSize: 14.5, color: "var(--muted)" }}>{MY_ADS_BLOCKED_BODY}</p>
-                <p className="meta" style={{ marginTop: 8 }}>{MY_ADS_BLOCKED_TODO}</p>
-              </div>
-            </div>
-          </section>
+          {/* The seller's own ads with unique-view counts — only the owner
+              ever sees these counters. */}
+          <MyAds />
 
           <section aria-label={RECENTLY_VIEWED_HEADING}>
-            <div className="rail-head">
-              <div><span className="meta">{VIEWED_SOURCE}</span><h2>{RECENTLY_VIEWED_HEADING}</h2></div>
-            </div>
+            <h2 style={{ marginBottom: 14 }}>{RECENTLY_VIEWED_HEADING}</h2>
             {viewed.length === 0 ? (
               <p className="rounded-xl border border-dashed border-bdr p-8 text-center text-muted">{VIEWED_EMPTY}</p>
             ) : (

@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { gwClient } from "@/lib/gateway";
-import { ApiError, type AuthUser } from "@emptio/api";
+import { ApiError } from "@emptio/api";
 import { announceAuth, storeTokens } from "@/lib/auth";
 import {
   ACCOUNT_TYPE_LABELS, AUTH_BAD_CREDENTIALS, AUTH_DEBUG_ENDPOINT_PREFIX,
@@ -12,14 +12,15 @@ import {
   AUTH_LOGIN_LEAD, AUTH_LOGIN_TITLE_ACCENT, AUTH_LOGIN_TITLE_LEAD, AUTH_NAME_ERROR,
   AUTH_OR, AUTH_PASSWORD_ERROR, AUTH_PASSWORD_LABEL, AUTH_REGISTER_LEAD,
   AUTH_REGISTER_TITLE_ACCENT, AUTH_REGISTER_TITLE_LEAD, AUTH_SHOW_PASSWORD,
-  CONTINUE_BROWSING, CREATE_ACCOUNT_BUTTON, DISPLAY_NAME_PLACEHOLDER,
+  CREATE_ACCOUNT_BUTTON, DISPLAY_NAME_PLACEHOLDER,
   EMAIL_PLACEHOLDER, MIN_PASSWORD_PLACEHOLDER, PASSWORD_PLACEHOLDER, REGISTER_TAB,
-  SIGN_IN, SIGNED_IN_AS_PREFIX, SOMETHING_WENT_WRONG,
+  SIGN_IN, SOMETHING_WENT_WRONG,
 } from "@emptio/i18n";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthPage() {
+  const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,7 +28,6 @@ export default function AuthPage() {
   const [accountType, setAccountType] = useState<"person" | "business">("person");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [user, setUser] = useState<AuthUser | null>(null);
   const [touched, setTouched] = useState({ email: false, password: false, name: false });
 
   const emailOk = EMAIL_RE.test(email);
@@ -45,22 +45,13 @@ export default function AuthPage() {
         : await gwClient().register({ email, password, name, account_type: accountType });
       storeTokens(res.tokens, res.user.name || res.user.email || res.user.id);
       announceAuth();
-      setUser(res.user);
+      // Straight to the home page — no "prijavljeni ste" interstitial.
+      router.replace("/");
     } catch (err) {
       // 401 = bad credentials; anything else is a server/network problem —
       // show the generic message instead of leaking the raw gateway error.
       setError(err instanceof ApiError && err.status === 401 ? AUTH_BAD_CREDENTIALS : SOMETHING_WENT_WRONG);
     }
-  }
-
-  if (user) {
-    return (
-      <div className="mx-auto max-w-md rounded-xl border border-bdr bg-white p-8 text-center" style={{ marginTop: 40 }}>
-        <h1 className="text-2xl font-extrabold">{SIGNED_IN_AS_PREFIX}{user.name ?? user.email}</h1>
-        <p className="mt-2 meta">{ACCOUNT_TYPE_LABELS[user.account_type]}</p>
-        <Link href="/" className="btn btn-primary mt-6 inline-block">{CONTINUE_BROWSING}</Link>
-      </div>
-    );
   }
 
   const errCls = (ok: boolean, touchedFlag: boolean) => (touchedFlag && !ok ? " err" : "");
