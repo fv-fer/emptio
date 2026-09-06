@@ -2,13 +2,15 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AttributeField, Category, Listing, LocationNode, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
-import { BACK_GLYPH, categoryGlyph, hasCategoryGlyph } from "@/components/category-glyph";
+import { price as formatPrice } from "@emptio/api";
+import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
 import { gwClient } from "@/lib/gateway";
 import {
-  ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
+  BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
   CONTINUE_BUTTON, CURRENCY_SYMBOL, HOME_BACK, LISTING_ID_PREFIX,
   MANUFACTURER_LABEL, NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
-  PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS,
+  PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISH_ANOTHER,
+  PUBLISHING_STATUS,
   RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
   REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
   SELECT_PLACEHOLDER, SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE,
@@ -20,16 +22,21 @@ import {
   SELL_DROPZONE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION,
   SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
   SELL_LOCATION_HINT, SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX,
-  SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PICK_CATEGORY_HINT,
-  SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_REVIEW_HINT,
+  SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PHOTOS_REORDER_HINT, SELL_PICK_CATEGORY_HINT,
+  SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
   SELL_REVIEW_TITLE, SELL_STEPS,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
   SOMETHING_WENT_WRONG, VEHICLE_ENGINE_LABEL,
-  VEHICLE_MODEL_LABEL, VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
+  VEHICLE_MODEL_FREE_PLACEHOLDER, VEHICLE_MODEL_LABEL, VEHICLE_OTHER_LABEL,
+  VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
 } from "@emptio/i18n";
 
 const STEPS = SELL_STEPS;
 const GATES = [SELL_GATE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, null] as const;
+
+/** Sentinel value of the trailing "Ostalo" entry in the manufacturer/model
+ *  selects (real catalog rows carry numeric ids, so this can never clash). */
+const OTHER_PICK = "other";
 
 // Topic sections for category attribute schemas with many fields (vehicles,
 // real estate, boats …). Each attribute key belongs to exactly one section
@@ -73,6 +80,13 @@ export default function SellPage() {
   const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
+  // Drag-to-reorder state for the photo grid: the dragged photo's id + a
+  // render-sync ref (state lags a frame, so pointer moves reorder from the
+  // ref to stay consistent between events).
+  const [dragId, setDragId] = useState<string | null>(null);
+  const photosRef = useRef<Photo[]>([]);
+  const pgridRef = useRef<HTMLDivElement | null>(null);
+  photosRef.current = photos;
   const [cats, setCats] = useState<Category[]>([]);
   // Category drill-down state: `browse` holds the ancestors of the level
   // currently shown ([] = top-level tiles); `path` (the selected chain,
@@ -146,6 +160,40 @@ export default function SellPage() {
     setPhotos((all) => all.filter((x) => x.id !== p.id));
   }
 
+  /** Starts a grid drag on a ready photo (never from a tool button). The cell
+   * captures the pointer, so every move/up lands here even outside it. */
+  function startPhotoDrag(e: React.PointerEvent, p: Photo) {
+    if (p.status !== "ready") return;
+    const target = e.target as HTMLElement;
+    if (target.closest("button")) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDragId(p.id);
+  }
+
+  /** Slides the dragged photo to the slot under the pointer (hovered cells
+   * shift out of the way), so the first slot always holds the cover. */
+  function movePhotoDrag(e: React.PointerEvent) {
+    if (!dragId || !pgridRef.current) return;
+    const list = photosRef.current;
+    const from = list.findIndex((x) => x.id === dragId);
+    if (from < 0) return;
+    const under = document.elementsFromPoint(e.clientX, e.clientY)
+      .find((el) => el instanceof HTMLElement && el.classList.contains("pcell"));
+    if (!under || !pgridRef.current.contains(under)) return;
+    const to = Array.prototype.indexOf.call(pgridRef.current.children, under);
+    if (to < 0 || to === from) return;
+    const next = [...list];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    photosRef.current = next;
+    setPhotos(next);
+  }
+
+  function endPhotoDrag() {
+    setDragId(null);
+  }
+
   function retryPhoto(p: Photo) {
     if (!p.file) return; // seeded placeholder has no file to re-upload
     setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, status: "uploading", pct: 20 } : x)));
@@ -207,13 +255,16 @@ export default function SellPage() {
     setBrowse(chain.slice(0, i + 1));
   }
 
-  /** Picks a leaf category: fetches its attribute schema + make list. */
+  /** Picks a leaf category: fetches its make list FIRST (the cascade pair
+   *  layout and its claim on the Model field must be known before the
+   *  attribute grid renders, so nothing shifts once it is on screen), then
+   *  the attribute schema. */
   async function selectLeaf(cat: Category) {
     const seq = ++reqSeq.current;
     resetVehicle();
     setPath([...browse, cat]);
     setAttrValues({});
-    void loadVehicleMakes(cat.id, seq);
+    await loadVehicleMakes(cat.id, seq);
     try {
       const defs = await gw.categoryAttributes(cat.id);
       if (seq === reqSeq.current) setAttrs(defs);
@@ -299,7 +350,19 @@ export default function SellPage() {
     setVehEngines([]);
     setVehModels([]);
     clearAutoFill();
+    // A changed make invalidates any previously chosen or typed model.
+    setAttrValues((prev) => {
+      const next = { ...prev };
+      delete next["model"];
+      return next;
+    });
     if (!id) return;
+    if (id === OTHER_PICK) {
+      // "Ostalo": the make is not in the catalog — no model lookup; the
+      // Model field turns into free text (the brand stays "Ostalo").
+      applyCascadeFill(null, VEHICLE_OTHER_LABEL);
+      return;
+    }
     try {
       // Models are category-scoped (a manufacturer can span categories).
       const ms = await gw.manufacturerModels(vehCategoryId, id);
@@ -323,6 +386,12 @@ export default function SellPage() {
     setVehEngines([]);
     clearAutoFill();
     if (!id) return;
+    if (id === OTHER_PICK) {
+      // "Ostalo" model: the pick itself is the value ("Ostalo"), no engine
+      // lookup — the field stays a select with the choice shown.
+      applyCascadeFill(null, makeName(vehMake), VEHICLE_OTHER_LABEL);
+      return;
+    }
     try {
       const es = await gw.modelEngines(id);
       if (seq !== reqSeq.current) return;
@@ -361,26 +430,42 @@ export default function SellPage() {
 
   const leaf = path[path.length - 1];
   const readyPhotos = photos.filter((p) => p.status === "ready");
+  // The cover/thumbnail is the first *ready* photo (its array position) —
+  // reordering by drag moves the chip along with it.
+  const coverIdx = photos.findIndex((p) => p.status === "ready");
+  // When the catalog cascade stands in for a required schema field (brand /
+  // model selects write those attributes), the select labels carry the same
+  // required mark as the plain fields.
+  const brandReq = attrs.some((a) => a.key === "brand" && a.required);
+  const modelReq = attrs.some((a) => a.key === "model" && a.required);
   // Location step: cities load flat and are filtered by the picked county.
   const cityOptions = county ? cities.filter((c) => c.parent_id === county) : [];
-  // The catalog cascade already manages brand/model where a manufacturer list
-  // exists (the make/model selects write the same attributes) — hide those
-  // schema fields so they never render twice. The model field stays editable
-  // for brand-only categories (motorcycles, …) whose cascade has no model step.
+  // The catalog cascade manages brand/model where a manufacturer list
+  // exists (the make/model selects write those attributes) — hide those
+  // schema fields so they never render twice. A category is "model-capable"
+  // when ANY of its makes ships a curated model list (has_models); there the
+  // Model select is always shown next to Proizvođač (disabled until a make
+  // is picked) and the free-text Model field never appears — picking a make
+  // therefore never relocates the Model field. Brand-only categories
+  // (motorcycles, …) have no model step: their free-text Model field stays
+  // editable in the grid.
   const cascadeManaged = vehMakes.length > 0;
-  const modelPickedFromCatalog = Boolean(vehMake) && vehModels.length > 0;
+  const modelCapable = cascadeManaged && vehMakes.some((m) => m.has_models);
   const visibleAttrs = cascadeManaged
-    ? attrs.filter((a) => a.key !== "brand" && (a.key !== "model" || !modelPickedFromCatalog))
+    ? attrs.filter((a) => a.key !== "brand" && (a.key !== "model" || !modelCapable))
     : attrs;
   // Big schemas (>12 fields) are rendered in topic sections.
   const attrGroups = visibleAttrs.length > 12 ? groupAttrs(visibleAttrs) : null;
+
+  /** Yellow asterisk marking a required field (optional fields stay plain). */
+  const reqMark = <span className="req-mark" aria-hidden="true">*</span>;
 
   /** Boolean attribute: compact checkbox chip (checked = "true", unchecked =
    *  not sent at all). Chips render in their own full-width row, separate
    *  from the labeled fields, so the two columns stay aligned. */
   function chipControl(a: AttributeField) {
     return (
-      <label className={"ck" + (attrValues[a.key] === "true" ? " on" : "")}>
+      <label className={"ck" + (attrValues[a.key] === "true" ? " on" : "") + (a.required ? " req" : "")}>
         <input type="checkbox" checked={attrValues[a.key] === "true"}
                onChange={(e) => setAttrValues((prev) => {
                  const next = { ...prev };
@@ -388,16 +473,18 @@ export default function SellPage() {
                  else delete next[a.key];
                  return next;
                })} />
-        <span className="lbl">{a.label}</span>
+        <span className={"lbl" + (a.required ? " req" : "")}>{a.label}{a.required ? reqMark : null}</span>
       </label>
     );
   }
 
-  /** Non-boolean attribute: label above + select/input below (two columns). */
+  /** Non-boolean attribute: label above + select/input below (two columns).
+   *  Required fields get the "req" wrapper class — the input itself is rimmed
+   *  in amber with a soft yellow underglow; the label only gains the star. */
   function fieldControl(a: AttributeField) {
     return (
-      <div className="field">
-        <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
+      <div className={"field" + (a.required ? " req" : "")}>
+        <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? reqMark : null}</label>
         {a.values?.length ? (
           <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
                   onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
@@ -447,16 +534,28 @@ export default function SellPage() {
 
   if (published) {
     return (
-      <div className="mx-auto max-w-md rounded-xl border border-bdr bg-white p-8 text-center">
-        <h1 className="text-2xl font-extrabold">{YOUR_AD_IS_LIVE}</h1>
-        <p className="mt-2 meta">{LISTING_ID_PREFIX}<span className="num">{published.id}</span></p>
-        <a href={"/listing/" + published.id} className="btn btn-primary mt-6 inline-block">{VIEW_LISTING}</a>
+      <div className="published">
+        <div className="published-card">
+          <span className="published-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+          </span>
+          <h1>{YOUR_AD_IS_LIVE}</h1>
+          <p className="published-title">{published.title}</p>
+          <p className="published-price num">{formatPrice(published.price_cents, CURRENCY_SYMBOL)}</p>
+          <p className="meta published-id" title={published.id}>
+            {LISTING_ID_PREFIX}<span className="num">{published.id.slice(0, 8)}</span>
+          </p>
+          <div className="published-actions">
+            <a href={"/listing/" + published.id} className="btn btn-primary">{VIEW_LISTING}</a>
+            <a href="/sell" className="btn btn-secondary">{PUBLISH_ANOTHER}</a>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div style={{ maxWidth: 760, marginInline: "auto" }}>
+    <div className="sell-wizard" style={{ maxWidth: 760, marginInline: "auto" }}>
       <h1>{POST_AN_AD_TITLE}</h1>
 
       <ol className="stepper" aria-label="Napredak">
@@ -485,13 +584,18 @@ export default function SellPage() {
             {SELL_DROPZONE_SUB}
           </button>
           {photos.length > 0 && (
-            <div className="pgrid">
+            <div className={"pgrid" + (dragId ? " drag-active" : "")} ref={pgridRef}>
               {photos.map((p, i) => (
-                <div key={p.id} className={"pcell" + (i === 0 && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "")}>
-                  {p.preview ? <img src={p.preview} alt="" /> : (
+                <div key={p.id} data-id={p.id}
+                     className={"pcell" + (i === coverIdx && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "") + (dragId === p.id ? " dragging" : "")}
+                     onPointerDown={(e) => startPhotoDrag(e, p)}
+                     onPointerMove={movePhotoDrag}
+                     onPointerUp={endPhotoDrag}
+                     onPointerCancel={endPhotoDrag}>
+                  {p.preview ? <img src={p.preview} alt="" draggable={false} /> : (
                     <svg className="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
                   )}
-                  {i === 0 && p.status === "ready" && <span className="pcover-chip">{SELL_COVER_CHIP}</span>}
+                  {i === coverIdx && p.status === "ready" && <span className="pcover-chip">{SELL_COVER_CHIP}</span>}
                   {p.status === "uploading" && (
                     <>
                       <span className="ppct">{p.pct}%</span>
@@ -513,6 +617,9 @@ export default function SellPage() {
             </div>
           )}
           <p className="photo-count" aria-live="polite">{SELL_PHOTO_COUNT_PREFIX}{readyPhotos.length}</p>
+          {photos.length > 1 && (
+            <p className="hint" style={{ marginTop: 4 }}>{SELL_PHOTOS_REORDER_HINT}</p>
+          )}
         </div>
       )}
 
@@ -559,7 +666,7 @@ export default function SellPage() {
               const sel = path[path.length - 1]?.id === c.id;
               return (
                 <button key={c.id} type="button" className="cat-item" aria-current={sel} onClick={() => open(c)}>
-                  {hasCategoryGlyph(c.id) && <span className="row-ico">{categoryGlyph(c.id)}</span>}
+                  <span className="row-ico">{categoryGlyph(c.id)}</span>
                   <span className="grow">{c.name}</span>
                   {hasKids(c) ? (
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
@@ -576,29 +683,45 @@ export default function SellPage() {
       {step === 2 && (
         <div className="panel">
           <h3 style={{ marginBottom: 2 }}>{SELL_ITEM_DETAILS_TITLE}</h3>
-          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_ITEM_DETAILS_HINT}</p>
+          <p className="hint" style={{ margin: "0 0 10px" }}>{SELL_ITEM_DETAILS_HINT}</p>
+          {attrs.some((a) => a.required) && (
+            <p className="hint req-legend"><span className="req-mark" aria-hidden="true">*</span>{SELL_REQUIRED_LEGEND}</p>
+          )}
           {vehMakes.length > 0 && (
             <div className="cascade-box">
               <p className="hint" style={{ margin: "0 0 12px" }}>{VEHICLE_PICKER_HINT}</p>
               <div className="field-grid">
-                <div className="field">
-                  <label htmlFor="veh-make">{MANUFACTURER_LABEL}</label>
+                <div className={"field" + (brandReq ? " req" : "")}>
+                  <label htmlFor="veh-make">{MANUFACTURER_LABEL}{brandReq ? <span className="req-mark" aria-hidden="true">*</span> : null}</label>
                   <select className="select" id="veh-make" value={vehMake}
                           onChange={(e) => void pickVehMake(e.target.value)}>
                     <option value="">{SELECT_PLACEHOLDER}</option>
                     {vehMakes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    <option value={OTHER_PICK}>{VEHICLE_OTHER_LABEL}</option>
                   </select>
                 </div>
-                {vehModels.length > 0 && (
-                  <div className="field">
-                    <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}</label>
+                {modelCapable && (vehMake === OTHER_PICK ? (
+                  // "Ostalo" manufacturer: no catalog model list exists for
+                  // it, so the Model slot turns into free text (still right
+                  // next to Proizvođač, same column, no layout shift).
+                  <div className={"field" + (modelReq ? " req" : "")}>
+                    <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}{modelReq ? <span className="req-mark" aria-hidden="true">*</span> : null}</label>
+                    <input className="input" id="veh-model" value={attrValues["model"] ?? ""}
+                           placeholder={VEHICLE_MODEL_FREE_PLACEHOLDER}
+                           onChange={(e) => setAttrValues({ ...attrValues, model: e.target.value })} />
+                  </div>
+                ) : (
+                  <div className={"field" + (modelReq ? " req" : "")}>
+                    <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}{modelReq ? <span className="req-mark" aria-hidden="true">*</span> : null}</label>
                     <select className="select" id="veh-model" value={vehModel}
+                            disabled={!vehMake || vehModels.length === 0}
                             onChange={(e) => void pickVehModel(e.target.value)}>
-                      <option value="">{SELECT_PLACEHOLDER}</option>
+                      <option value="">{vehMake && vehModels.length > 0 ? SELECT_PLACEHOLDER : "\u2014"}</option>
                       {vehModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                      {vehModels.length > 0 && <option value={OTHER_PICK}>{VEHICLE_OTHER_LABEL}</option>}
                     </select>
                   </div>
-                )}
+                ))}
                 {vehModel && vehEngines.length > 0 && (
                   <div className="field" style={{ gridColumn: "1 / -1" }}>
                     <label htmlFor="veh-engine">{VEHICLE_ENGINE_LABEL}</label>
