@@ -7,6 +7,7 @@
 // /api/v1/search.
 import type { AttributeField } from "@emptio/api";
 import { presetsFor } from "@/components/num-presets";
+import { ColorChips, isColorDef } from "@/components/color-field";
 import {
   FILTERS_ANY_OPTION, FILTERS_FROM, FILTERS_NO, FILTERS_TO, FILTERS_YES,
 } from "@emptio/i18n";
@@ -49,13 +50,31 @@ export function AttrFields({ defs, values, onChange, idPrefix, layout = "sidebar
                onChange={(e) => onChange("attr_" + d.key + "_eq", e.target.value)} />
       )))}
 
-      {valued.map((d) => wrap(d.label, (
-        <select className="input" value={values["attr_" + d.key + "_eq"] ?? ""}
-                onChange={(e) => onChange("attr_" + d.key + "_eq", e.target.value)}>
-          <option value="">{FILTERS_ANY_OPTION}</option>
-          {d.values!.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      )))}
+      {valued.map((d) => {
+        // Boja is a swatch pill row (dot + name), not a plain select — the
+        // same presentation the sell wizard uses. Non-label wrapper: the pills
+        // are buttons and must not sit inside a <label>.
+        if (isColorDef(d)) {
+          const chips = (
+            <ColorChips def={d} value={values["attr_" + d.key + "_eq"] ?? ""}
+                        onPick={(v) => onChange("attr_" + d.key + "_eq", v)} />
+          );
+          return layout === "sidebar" ? (
+            <div className="f-group" key={d.key}><h3>{d.label}</h3>{chips}</div>
+          ) : (
+            <div className="attr-field color-attr" key={d.key}>
+              <span className="sc-label">{d.label}</span>{chips}
+            </div>
+          );
+        }
+        return wrap(d.label, (
+          <select className="input" value={values["attr_" + d.key + "_eq"] ?? ""}
+                  onChange={(e) => onChange("attr_" + d.key + "_eq", e.target.value)}>
+            <option value="">{FILTERS_ANY_OPTION}</option>
+            {d.values!.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        ));
+      })}
 
       {numeric.map((d) => {
         const presets = presetsFor(d.key);

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AttributeField, Category, Listing, LocationNode, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { price as formatPrice } from "@emptio/api";
 import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
+import { ColorChips } from "@/components/color-field";
 import { gwClient } from "@/lib/gateway";
 import {
   BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
@@ -482,6 +483,22 @@ export default function SellPage() {
    *  Required fields get the "req" wrapper class — the input itself is rimmed
    *  in amber with a soft yellow underglow; the label only gains the star. */
   function fieldControl(a: AttributeField) {
+    // Boja: swatch pills (colour dot + name) on a full-width row instead of
+    // the plain select — clearing the pick omits the attribute entirely.
+    if (a.key === "color" && a.values?.length) {
+      return (
+        <div className={"field color-field" + (a.required ? " req" : "")}>
+          <label>{a.label}{a.required ? reqMark : null}</label>
+          <ColorChips def={a} value={attrValues[a.key] ?? ""}
+                      onPick={(v) => setAttrValues((prev) => {
+                        const next = { ...prev };
+                        if (v) next[a.key] = v;
+                        else delete next[a.key];
+                        return next;
+                      })} />
+        </div>
+      );
+    }
     return (
       <div className={"field" + (a.required ? " req" : "")}>
         <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? reqMark : null}</label>

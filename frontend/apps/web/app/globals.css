@@ -482,6 +482,19 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .ck input { width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
 .ck.on { border-color: var(--accent); background: var(--accent-soft); }
 .ck .lbl { min-width: 0; }
+/* Boja (color) attribute: one pill per option — swatch dot + Croatian name.
+   Shared by the sell details grid, the search sidebar and the home widget
+   (.color-chips is the row; .field/.attr-field wrappers carry the label). */
+.color-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.color-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 500; color: var(--fg); cursor: pointer; user-select: none; transition: border-color .15s ease, background .15s ease, font-weight .15s ease; }
+.color-chip .swatch { width: 18px; height: 18px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .16); }
+.color-chip:hover { border-color: var(--accent); }
+.color-chip.sel { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.color-chip .check { color: var(--accent-strong); flex: none; }
+/* the pills row takes the full grid width so the 12 options wrap nicely */
+.field-grid > .field.color-field { grid-column: 1 / -1; }
+.attr-grid .attr-field.color-attr { grid-column: 1 / -1; }
+.field.req > .color-chips { box-shadow: 0 0 0 3px color-mix(in oklch, var(--sun) 15%, transparent), 0 3px 12px color-mix(in oklch, var(--sun) 16%, transparent); border-radius: 12px; padding: 5px; }
 /* yellow glyph chip shown on category rows that have a curated icon */
 .row-ico { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--sun-soft); color: var(--sun-deep); }
 .row-ico svg { width: 15px; height: 15px; }
