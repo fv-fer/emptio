@@ -50,6 +50,9 @@ func (f *fakeRepo) IncrementLocationView(context.Context, string, string) error 
 func (f *fakeRepo) IncrementAttrView(context.Context, string, string, string, string) error {
 	return nil
 }
+func (f *fakeRepo) IsFirstListingView(context.Context, string, string) (bool, error) {
+	return true, nil
+}
 func (f *fakeRepo) TopCategories(_ context.Context, _ string, _ int) ([]string, error) {
 	return f.cats, nil
 }

@@ -71,6 +71,15 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			updated_at TIMESTAMPTZ NOT NULL
 		)`,
 		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS condition TEXT NOT NULL DEFAULT 'used'`,
+		// Unique-view counter: each (listing_id, user_id) row is inserted once,
+		// so views counts each person at most once (max 1 per person).
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS views BIGINT NOT NULL DEFAULT 0`,
+		`CREATE TABLE IF NOT EXISTS listing_views (
+			listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+			user_id TEXT NOT NULL,
+			viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (listing_id, user_id)
+		)`,
 		`CREATE TABLE IF NOT EXISTS category_attributes (
 			category_id TEXT NOT NULL REFERENCES categories(id),
 			key TEXT NOT NULL,

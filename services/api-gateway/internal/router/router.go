@@ -44,6 +44,9 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("POST /api/v1/listings/{id}/view", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// The seller's own listings (every status + unique-view counters) — JWT.
+	mux.Handle("GET /api/v1/me/listings", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
 
 	// Search is public (browse without login); media uploads are JWT-protected.
 	mux.Handle("GET /api/v1/search", rl.Middleware(

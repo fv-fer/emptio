@@ -50,6 +50,8 @@ type mockRepo struct {
 	reportErr          error
 	reportCount        int
 	reportCountErr     error
+	viewFirst          bool
+	viewErr            error
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -161,6 +163,14 @@ func (m *mockRepo) CreateReport(_ context.Context, _ *model.Report) error {
 
 func (m *mockRepo) CountReports(_ context.Context, _ string) (int, error) {
 	return m.reportCount, m.reportCountErr
+}
+
+func (m *mockRepo) RecordView(_ context.Context, _, _ string) (bool, error) {
+	return m.viewFirst, m.viewErr
+}
+
+func (m *mockRepo) ListBySeller(_ context.Context, _ string) ([]model.Listing, error) {
+	return m.listings, m.listErr
 }
 
 type mockPub struct {

@@ -4,6 +4,7 @@ import { gw } from "@/lib/gateway";
 import { price } from "@emptio/api";
 import { Gallery } from "@/components/gallery";
 import { MessageSeller } from "@/components/message-seller";
+import { RecordView } from "@/components/record-view";
 import { AttrIcon } from "@/components/attr-icon";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
@@ -29,6 +30,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="section">
+      <RecordView listingId={l.id} />
       <nav className="breadcrumb" aria-label="Putanja">
         <Link href="/">{BREADCRUMB_HOME}</Link><span className="sep">/</span>
         {l.category_name ? <><Link href={"/search?category_id=" + l.category_id}>{l.category_name}</Link><span className="sep">/</span></> : null}

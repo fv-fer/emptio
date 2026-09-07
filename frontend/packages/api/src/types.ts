@@ -151,6 +151,9 @@ export interface VehicleManufacturer {
   id: number;
   name: string;
   group_name?: string;
+  /** Whether this make ships a curated model list within the category
+   *  (false for brand-only picker categories, e.g. televisions). */
+  has_models?: boolean;
 }
 
 /** A model within ONE category — a manufacturer can span several categories

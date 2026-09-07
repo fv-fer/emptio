@@ -56,6 +56,15 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			count BIGINT NOT NULL DEFAULT 1,
 			PRIMARY KEY (user_id, category_id, attr_key, attr_value)
 		)`,
+		// Listing-view dedupe: one row per (listing, user) so the Meilisearch
+		// views counter counts each person at most once (max 1 per person).
+		`CREATE TABLE IF NOT EXISTS listing_views (
+			listing_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (listing_id, user_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_listing_views_user ON listing_views(user_id)`,
 	}
 	for _, q := range queries {
 		if _, err := r.pool.Exec(ctx, q); err != nil {

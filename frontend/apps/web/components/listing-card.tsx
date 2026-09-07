@@ -5,7 +5,7 @@ import Link from "next/link";
 import { price } from "@emptio/api";
 import type { Listing } from "@emptio/api";
 import { AttrIcon } from "@/components/attr-icon";
-import { CURRENCY_SYMBOL, GALLERY_NEXT, GALLERY_PREV, NO_PHOTO_YET, SOLD_BADGE, VIEWS_COUNT, VIEWS_COUNT_ONE } from "@emptio/i18n";
+import { CURRENCY_SYMBOL, GALLERY_NEXT, GALLERY_PREV, NO_PHOTO_YET, SOLD_BADGE } from "@emptio/i18n";
 
 /** Format a card attribute value: booleans become Da/Ne, plain integers get
  * a thousands separator (years stay untouched — they never reach 5 digits). */
@@ -31,14 +31,9 @@ export function ListingCard({ listing, variant = "grid" }: { listing: Listing; v
 
   const step = (d: number) => () => setPreview((p) => Math.min(last, Math.max(0, p + d)));
 
-  const metaRight = [
-    typeof listing.views === "number" && listing.views > 0
-      ? `${listing.views} ${listing.views === 1 ? VIEWS_COUNT_ONE : VIEWS_COUNT}`
-      : "",
-    listing.condition ?? "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // View counts are private to the owner (shown only on the account page in
+  // "Moji oglasi"), so public cards never render them.
+  const metaRight = listing.condition ?? "";
 
   // Grid cards show the first two curated attributes; list rows show all
   // three (bigger, one per line).

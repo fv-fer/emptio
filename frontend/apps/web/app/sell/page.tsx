@@ -1,29 +1,77 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { AttributeField, Category, Listing, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { AttributeField, Category, Listing, LocationNode, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import { price as formatPrice } from "@emptio/api";
+import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
+import { ColorChips } from "@/components/color-field";
 import { gwClient } from "@/lib/gateway";
 import {
-  ATTR_OPTIONAL_SUFFIX, BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
-  CONTINUE_BUTTON, CURRENCY_SYMBOL, FILTERS_NO, FILTERS_YES, LISTING_ID_PREFIX,
+  BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
+  CONTINUE_BUTTON, CURRENCY_SYMBOL, HOME_BACK, LISTING_ID_PREFIX,
   MANUFACTURER_LABEL, NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
-  PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISHING_STATUS,
+  PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISH_ANOTHER,
+  PUBLISHING_STATUS,
   RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
   REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
   SELECT_PLACEHOLDER, SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE,
+  SELL_ATTR_GROUP_BASIC, SELL_ATTR_GROUP_ENGINE, SELL_ATTR_GROUP_EQUIPMENT,
+  SELL_ATTR_GROUP_EXTERIOR, SELL_ATTR_GROUP_HISTORY, SELL_ATTR_GROUP_OTHER,
+  SELL_ATTR_GROUP_SAFETY, SELL_ATTR_GROUP_TECH, SELL_ATTR_GROUP_TYPE,
+  SELL_COUNTY_LABEL, SELL_COUNTY_PLACEHOLDER,
   SELL_COVER_CHIP, SELL_DESC_LABEL, SELL_DESC_PLACEHOLDER, SELL_DROPZONE_SUB,
   SELL_DROPZONE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION,
   SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
   SELL_LOCATION_HINT, SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX,
-  SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PICK_CATEGORY_HINT,
-  SELL_PICK_CATEGORY_TITLE, SELL_REVIEW_HINT, SELL_REVIEW_TITLE, SELL_STEPS,
+  SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PHOTOS_REORDER_HINT, SELL_PICK_CATEGORY_HINT,
+  SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
+  SELL_REVIEW_TITLE, SELL_STEPS,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
   SOMETHING_WENT_WRONG, VEHICLE_ENGINE_LABEL,
-  VEHICLE_MODEL_LABEL, VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
+  VEHICLE_MODEL_FREE_PLACEHOLDER, VEHICLE_MODEL_LABEL, VEHICLE_OTHER_LABEL,
+  VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
 } from "@emptio/i18n";
 
 const STEPS = SELL_STEPS;
 const GATES = [SELL_GATE_TITLE, SELL_GATE_CATEGORY, SELL_GATE_DETAILS, SELL_GATE_LOCATION, null] as const;
+
+/** Sentinel value of the trailing "Ostalo" entry in the manufacturer/model
+ *  selects (real catalog rows carry numeric ids, so this can never clash). */
+const OTHER_PICK = "other";
+
+// Topic sections for category attribute schemas with many fields (vehicles,
+// real estate, boats …). Each attribute key belongs to exactly one section
+// (first match wins); anything not listed falls into the trailing "Ostalo"
+// bucket, so future schema additions never get lost. Sections render in this
+// order and keep the backend's order inside, so related fields sit together
+// instead of a flat alphabetical list.
+const ATTR_GROUPS: { title: string; keys: string[] }[] = [
+  { title: SELL_ATTR_GROUP_BASIC, keys: ["brand", "model", "year", "mileage_km", "registration_until", "transaction_type", "energy_certificate"] },
+  { title: SELL_ATTR_GROUP_ENGINE, keys: ["fuel", "gearbox", "drive_type", "engine_size_cm3", "power_hp", "torque_nm", "cylinders_count", "consumption_l100", "co2_g_km", "emission_class", "boat_engine_type", "engine_hours", "starter_type"] },
+  { title: SELL_ATTR_GROUP_TYPE, keys: ["body_type", "doors_count", "seats_count", "moto_type", "moto_drive", "boat_type", "camper_type", "trailer_type", "house_type", "rooms", "floor", "floors_total", "bedrooms_count", "bathrooms_count", "standing_places", "berths_count", "cabins_count", "length_m", "draft_m", "cargo_volume_m3", "payload_kg", "weight_kg", "tank_liters", "seat_height_mm", "max_guests", "stars", "axle_count", "orientation", "area_m2", "yard_area_m2", "sea_distance_m"] },
+  { title: SELL_ATTR_GROUP_EXTERIOR, keys: ["color", "is_metallic", "roof_type", "roof_rails", "alloy_wheels", "tinted_windows", "headlights", "fog_lights", "towing_hitch", "parking_sensors", "hull_material", "fifth_wheel", "braked", "low_floor", "sliding_door", "refrigerated"] },
+  { title: SELL_ATTR_GROUP_EQUIPMENT, keys: ["upholstery", "climate_control", "seat_heating", "steering_wheel_heating", "electric_seats", "ventilated_seats", "heated_seats", "multifunction_steering", "keyless_go", "electric_windows", "stand_heating", "handlebar_heating", "luggage_included", "sleeper_cab", "independent_heating", "has_bathroom", "has_heating", "has_toilet", "heating", "has_elevator", "has_balcony", "parking_included", "has_parking", "furnished", "has_kitchen", "has_bbq", "has_pool", "has_air_con", "has_alarm", "garage", "sea_view", "pets_allowed"] },
+  { title: SELL_ATTR_GROUP_SAFETY, keys: ["isofix", "stability_control", "airbags_count", "blind_spot_monitor", "lane_assist", "rain_sensor", "emergency_brake_assist", "fatigue_warning", "abs_type", "traction_control", "quickshifter", "wheelie_control", "crash_bars", "brake_system"] },
+  { title: SELL_ATTR_GROUP_TECH, keys: ["has_navigation", "has_bluetooth", "has_carplay", "cruise_control", "has_internet", "has_wifi"] },
+  { title: SELL_ATTR_GROUP_HISTORY, keys: ["owner_count", "service_book", "first_owner", "tires_included", "has_warranty", "used_as_taxi", "accepts_exchange", "accident_free", "ready_to_drive", "is_new_build", "year_built"] },
+];
+
+const ATTR_GROUP_OTHER = { title: SELL_ATTR_GROUP_OTHER, keys: [] as string[] };
+
+/** Splits a big attribute schema (>12 fields) into topic sections. */
+function groupAttrs(defs: AttributeField[]): { title: string; items: AttributeField[] }[] {
+  const buckets = new Map<string, AttributeField[]>();
+  for (const a of defs) {
+    const group = ATTR_GROUPS.find((g) => g.keys.includes(a.key)) ?? ATTR_GROUP_OTHER;
+    let items = buckets.get(group.title);
+    if (!items) buckets.set(group.title, (items = []));
+    items.push(a);
+  }
+  const order = [...ATTR_GROUPS.map((g) => g.title), ATTR_GROUP_OTHER.title];
+  return order
+    .map((title) => ({ title, items: buckets.get(title) ?? [] }))
+    .filter((g) => g.items.length > 0);
+}
 
 interface Photo { id: string; url?: string; status: "uploading" | "ready" | "failed"; pct: number; preview?: string; file?: File }
 
@@ -33,12 +81,27 @@ export default function SellPage() {
   const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
+  // Drag-to-reorder state for the photo grid: the dragged photo's id + a
+  // render-sync ref (state lags a frame, so pointer moves reorder from the
+  // ref to stay consistent between events).
+  const [dragId, setDragId] = useState<string | null>(null);
+  const photosRef = useRef<Photo[]>([]);
+  const pgridRef = useRef<HTMLDivElement | null>(null);
+  photosRef.current = photos;
   const [cats, setCats] = useState<Category[]>([]);
+  // Category drill-down state: `browse` holds the ancestors of the level
+  // currently shown ([] = top-level tiles); `path` (the selected chain,
+  // leaf last) is set ONLY when a leaf category is picked.
+  const [browse, setBrowse] = useState<Category[]>([]);
   const [path, setPath] = useState<Category[]>([]);
   const [attrs, setAttrs] = useState<AttributeField[]>([]);
   const [attrValues, setAttrValues] = useState<Record<string, string>>({});
-  const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
-  const [hoods, setHoods] = useState<{ id: string; name: string }[]>([]);
+  const [cities, setCities] = useState<LocationNode[]>([]);
+  const [hoods, setHoods] = useState<LocationNode[]>([]);
+  // Location step mirrors the search hierarchy: county → city →
+  // neighbourhood (all cities load flat; they are filtered by parent_id).
+  const [counties, setCounties] = useState<LocationNode[]>([]);
+  const [county, setCounty] = useState("");
   const [city, setCity] = useState("");
   const [hood, setHood] = useState("");
   // Manufacturer → model catalog cascade (with an engine step for vehicles).
@@ -65,9 +128,12 @@ export default function SellPage() {
   // Attribute keys currently filled by the catalog cascade; clearing the
   // cascade (or re-picking) removes exactly these before applying new fills.
   const autoKeys = useRef<string[]>([]);
+  // The category picker panel — pinned into view when the drill changes level.
+  const catPanel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     gw.categories().then(setCats).catch(() => setCats([]));
+    gw.counties().then(setCounties).catch(() => setCounties([]));
     gw.locations().then(setCities).catch(() => setCities([]));
   }, []);
 
@@ -93,6 +159,40 @@ export default function SellPage() {
 
   function removePhoto(p: Photo) {
     setPhotos((all) => all.filter((x) => x.id !== p.id));
+  }
+
+  /** Starts a grid drag on a ready photo (never from a tool button). The cell
+   * captures the pointer, so every move/up lands here even outside it. */
+  function startPhotoDrag(e: React.PointerEvent, p: Photo) {
+    if (p.status !== "ready") return;
+    const target = e.target as HTMLElement;
+    if (target.closest("button")) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDragId(p.id);
+  }
+
+  /** Slides the dragged photo to the slot under the pointer (hovered cells
+   * shift out of the way), so the first slot always holds the cover. */
+  function movePhotoDrag(e: React.PointerEvent) {
+    if (!dragId || !pgridRef.current) return;
+    const list = photosRef.current;
+    const from = list.findIndex((x) => x.id === dragId);
+    if (from < 0) return;
+    const under = document.elementsFromPoint(e.clientX, e.clientY)
+      .find((el) => el instanceof HTMLElement && el.classList.contains("pcell"));
+    if (!under || !pgridRef.current.contains(under)) return;
+    const to = Array.prototype.indexOf.call(pgridRef.current.children, under);
+    if (to < 0 || to === from) return;
+    const next = [...list];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    photosRef.current = next;
+    setPhotos(next);
+  }
+
+  function endPhotoDrag() {
+    setDragId(null);
   }
 
   function retryPhoto(p: Photo) {
@@ -130,35 +230,61 @@ export default function SellPage() {
     }
   }
 
-  /** Categories arrive flat with parent_id — walk two levels locally. */
-  async function choose(cat: Category) {
+  /** Whether the category opens into deeper levels. */
+  const hasKids = (c: Category) => childrenOf(c.id).length > 0;
+
+  /** Drills one level down (or picks, for a leaf). */
+  function open(cat: Category) {
+    if (hasKids(cat)) {
+      setPath([]); // leaving the current branch clears the pick
+      setBrowse((b) => [...b, cat]);
+    } else {
+      void selectLeaf(cat);
+    }
+  }
+
+  /** Back to the previous level while browsing. */
+  function backLevel() {
+    setPath([]);
+    setBrowse((b) => b.slice(0, -1));
+  }
+
+  /** Jumps to the level under the i-th breadcrumb (roots when i < 0). */
+  function jumpTo(i: number) {
+    const chain = path.length > 0 ? path : browse;
+    setPath([]);
+    setBrowse(chain.slice(0, i + 1));
+  }
+
+  /** Picks a leaf category: fetches its make list FIRST (the cascade pair
+   *  layout and its claim on the Model field must be known before the
+   *  attribute grid renders, so nothing shifts once it is on screen), then
+   *  the attribute schema. */
+  async function selectLeaf(cat: Category) {
     const seq = ++reqSeq.current;
     resetVehicle();
-    if (!cat.parent_id) {
-      const kids = childrenOf(cat.id);
-      if (kids.length === 0) {
-        setPath([cat]);
-        setAttrValues({});
-        void loadVehicleMakes(cat.id, seq);
-        try {
-          const defs = await gw.categoryAttributes(cat.id);
-          if (seq === reqSeq.current) setAttrs(defs);
-        } catch { if (seq === reqSeq.current) setAttrs([]); }
-        return;
-      }
-      setPath([cat]);
-      setAttrs([]);
-      setAttrValues({});
-      return;
-    }
-    const parent = cats.find((c) => c.id === cat.parent_id);
-    setPath(parent ? [parent, cat] : [cat]);
+    setPath([...browse, cat]);
     setAttrValues({});
-    void loadVehicleMakes(cat.id, seq);
+    await loadVehicleMakes(cat.id, seq);
     try {
       const defs = await gw.categoryAttributes(cat.id);
       if (seq === reqSeq.current) setAttrs(defs);
-    } catch { if (seq === reqSeq.current) setAttrs([]); }
+    } catch {
+      if (seq === reqSeq.current) setAttrs([]);
+    }
+  }
+
+  // When the drill moves to another level, pin the picker to the viewport.
+  useEffect(() => {
+    if (step === 1) catPanel.current?.scrollIntoView({ block: "start" });
+  }, [step, browse]);
+
+  /** County pick resets the city/neighbourhood chain below it. */
+  function pickCounty(id: string) {
+    setCounty(id);
+    setCity("");
+    setHood("");
+    setHoods([]);
   }
 
   async function pickCity(id: string) {
@@ -225,7 +351,19 @@ export default function SellPage() {
     setVehEngines([]);
     setVehModels([]);
     clearAutoFill();
+    // A changed make invalidates any previously chosen or typed model.
+    setAttrValues((prev) => {
+      const next = { ...prev };
+      delete next["model"];
+      return next;
+    });
     if (!id) return;
+    if (id === OTHER_PICK) {
+      // "Ostalo": the make is not in the catalog — no model lookup; the
+      // Model field turns into free text (the brand stays "Ostalo").
+      applyCascadeFill(null, VEHICLE_OTHER_LABEL);
+      return;
+    }
     try {
       // Models are category-scoped (a manufacturer can span categories).
       const ms = await gw.manufacturerModels(vehCategoryId, id);
@@ -249,6 +387,12 @@ export default function SellPage() {
     setVehEngines([]);
     clearAutoFill();
     if (!id) return;
+    if (id === OTHER_PICK) {
+      // "Ostalo" model: the pick itself is the value ("Ostalo"), no engine
+      // lookup — the field stays a select with the choice shown.
+      applyCascadeFill(null, makeName(vehMake), VEHICLE_OTHER_LABEL);
+      return;
+    }
     try {
       const es = await gw.modelEngines(id);
       if (seq !== reqSeq.current) return;
@@ -287,6 +431,94 @@ export default function SellPage() {
 
   const leaf = path[path.length - 1];
   const readyPhotos = photos.filter((p) => p.status === "ready");
+  // The cover/thumbnail is the first *ready* photo (its array position) —
+  // reordering by drag moves the chip along with it.
+  const coverIdx = photos.findIndex((p) => p.status === "ready");
+  // When the catalog cascade stands in for a required schema field (brand /
+  // model selects write those attributes), the select labels carry the same
+  // required mark as the plain fields.
+  const brandReq = attrs.some((a) => a.key === "brand" && a.required);
+  const modelReq = attrs.some((a) => a.key === "model" && a.required);
+  // Location step: cities load flat and are filtered by the picked county.
+  const cityOptions = county ? cities.filter((c) => c.parent_id === county) : [];
+  // The catalog cascade manages brand/model where a manufacturer list
+  // exists (the make/model selects write those attributes) — hide those
+  // schema fields so they never render twice. A category is "model-capable"
+  // when ANY of its makes ships a curated model list (has_models); there the
+  // Model select is always shown next to Proizvođač (disabled until a make
+  // is picked) and the free-text Model field never appears — picking a make
+  // therefore never relocates the Model field. Brand-only categories
+  // (motorcycles, …) have no model step: their free-text Model field stays
+  // editable in the grid.
+  const cascadeManaged = vehMakes.length > 0;
+  const modelCapable = cascadeManaged && vehMakes.some((m) => m.has_models);
+  const visibleAttrs = cascadeManaged
+    ? attrs.filter((a) => a.key !== "brand" && (a.key !== "model" || !modelCapable))
+    : attrs;
+  // Big schemas (>12 fields) are rendered in topic sections.
+  const attrGroups = visibleAttrs.length > 12 ? groupAttrs(visibleAttrs) : null;
+
+  /** Yellow asterisk marking a required field (optional fields stay plain). */
+  const reqMark = <span className="req-mark" aria-hidden="true">*</span>;
+
+  /** Boolean attribute: compact checkbox chip (checked = "true", unchecked =
+   *  not sent at all). Chips render in their own full-width row, separate
+   *  from the labeled fields, so the two columns stay aligned. */
+  function chipControl(a: AttributeField) {
+    return (
+      <label className={"ck" + (attrValues[a.key] === "true" ? " on" : "") + (a.required ? " req" : "")}>
+        <input type="checkbox" checked={attrValues[a.key] === "true"}
+               onChange={(e) => setAttrValues((prev) => {
+                 const next = { ...prev };
+                 if (e.target.checked) next[a.key] = "true";
+                 else delete next[a.key];
+                 return next;
+               })} />
+        <span className={"lbl" + (a.required ? " req" : "")}>{a.label}{a.required ? reqMark : null}</span>
+      </label>
+    );
+  }
+
+  /** Non-boolean attribute: label above + select/input below (two columns).
+   *  Required fields get the "req" wrapper class — the input itself is rimmed
+   *  in amber with a soft yellow underglow; the label only gains the star. */
+  function fieldControl(a: AttributeField) {
+    // Boja: swatch pills (colour dot + name) on a full-width row instead of
+    // the plain select — clearing the pick omits the attribute entirely.
+    if (a.key === "color" && a.values?.length) {
+      return (
+        <div className={"field color-field" + (a.required ? " req" : "")}>
+          <label>{a.label}{a.required ? reqMark : null}</label>
+          <ColorChips def={a} value={attrValues[a.key] ?? ""}
+                      onPick={(v) => setAttrValues((prev) => {
+                        const next = { ...prev };
+                        if (v) next[a.key] = v;
+                        else delete next[a.key];
+                        return next;
+                      })} />
+        </div>
+      );
+    }
+    return (
+      <div className={"field" + (a.required ? " req" : "")}>
+        <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? reqMark : null}</label>
+        {a.values?.length ? (
+          <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                  onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
+            <option value="">{SELECT_PLACEHOLDER}</option>
+            {a.values.map((v) => <option key={v}>{v}</option>)}
+          </select>
+        ) : a.type === "number" ? (
+          <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
+                 onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+        ) : (
+          <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
+                 onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
+        )}
+      </div>
+    );
+  }
+
   const canContinue = [
     title.trim().length >= 5 && readyPhotos.length > 0,
     Boolean(leaf),
@@ -319,19 +551,28 @@ export default function SellPage() {
 
   if (published) {
     return (
-      <div className="mx-auto max-w-md rounded-xl border border-bdr bg-white p-8 text-center">
-        <h1 className="text-2xl font-extrabold">{YOUR_AD_IS_LIVE}</h1>
-        <p className="mt-2 meta">{LISTING_ID_PREFIX}<span className="num">{published.id}</span></p>
-        <a href={"/listing/" + published.id} className="btn btn-primary mt-6 inline-block">{VIEW_LISTING}</a>
+      <div className="published">
+        <div className="published-card">
+          <span className="published-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+          </span>
+          <h1>{YOUR_AD_IS_LIVE}</h1>
+          <p className="published-title">{published.title}</p>
+          <p className="published-price num">{formatPrice(published.price_cents, CURRENCY_SYMBOL)}</p>
+          <p className="meta published-id" title={published.id}>
+            {LISTING_ID_PREFIX}<span className="num">{published.id.slice(0, 8)}</span>
+          </p>
+          <div className="published-actions">
+            <a href={"/listing/" + published.id} className="btn btn-primary">{VIEW_LISTING}</a>
+            <a href="/sell" className="btn btn-secondary">{PUBLISH_ANOTHER}</a>
+          </div>
+        </div>
       </div>
     );
   }
 
-  const stepTwo = childrenOf(path[0]?.id);
-  const stepThree = path[1] ? childrenOf(path[1].id) : [];
-
   return (
-    <div style={{ maxWidth: 760, marginInline: "auto" }}>
+    <div className="sell-wizard" style={{ maxWidth: 760, marginInline: "auto" }}>
       <h1>{POST_AN_AD_TITLE}</h1>
 
       <ol className="stepper" aria-label="Napredak">
@@ -360,13 +601,18 @@ export default function SellPage() {
             {SELL_DROPZONE_SUB}
           </button>
           {photos.length > 0 && (
-            <div className="pgrid">
+            <div className={"pgrid" + (dragId ? " drag-active" : "")} ref={pgridRef}>
               {photos.map((p, i) => (
-                <div key={p.id} className={"pcell" + (i === 0 && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "")}>
-                  {p.preview ? <img src={p.preview} alt="" /> : (
+                <div key={p.id} data-id={p.id}
+                     className={"pcell" + (i === coverIdx && p.status === "ready" ? " cover" : "") + (p.status === "failed" ? " failed" : "") + (dragId === p.id ? " dragging" : "")}
+                     onPointerDown={(e) => startPhotoDrag(e, p)}
+                     onPointerMove={movePhotoDrag}
+                     onPointerUp={endPhotoDrag}
+                     onPointerCancel={endPhotoDrag}>
+                  {p.preview ? <img src={p.preview} alt="" draggable={false} /> : (
                     <svg className="g" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>
                   )}
-                  {i === 0 && p.status === "ready" && <span className="pcover-chip">{SELL_COVER_CHIP}</span>}
+                  {i === coverIdx && p.status === "ready" && <span className="pcover-chip">{SELL_COVER_CHIP}</span>}
                   {p.status === "uploading" && (
                     <>
                       <span className="ppct">{p.pct}%</span>
@@ -388,129 +634,152 @@ export default function SellPage() {
             </div>
           )}
           <p className="photo-count" aria-live="polite">{SELL_PHOTO_COUNT_PREFIX}{readyPhotos.length}</p>
+          {photos.length > 1 && (
+            <p className="hint" style={{ marginTop: 4 }}>{SELL_PHOTOS_REORDER_HINT}</p>
+          )}
         </div>
       )}
 
       {step === 1 && (
-        <div className="panel">
+        <div className="panel" ref={catPanel}>
           <h3 style={{ marginBottom: 2 }}>{SELL_PICK_CATEGORY_TITLE}</h3>
-          <p className="hint" style={{ margin: "0 0 14px" }}>{SELL_PICK_CATEGORY_HINT}</p>
-          <div className="crumbs" aria-live="polite">
-            {path.map((c, i) => (
-              <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                {i > 0 && <span className="crumb-sep">›</span>}
-                <span className={"crumb" + (i === path.length - 1 && stepTwo.length === 0 ? " leaf" : "")}>{c.name}</span>
+          <p className="hint" style={{ margin: "0 0 16px" }}>{SELL_PICK_CATEGORY_HINT}</p>
+
+          {(browse.length > 0 || path.length > 0) && (
+            <div className="crumbs" aria-live="polite">
+              {(path.length > 0 ? path : browse).map((c, i, chain) => (
+                <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                  {i > 0 && <span className="crumb-sep">›</span>}
+                  {i < chain.length - 1 ? (
+                    <button type="button" className="crumb crumb-btn" onClick={() => jumpTo(i)}>{c.name}</button>
+                  ) : (
+                    <span className={"crumb" + (path.length > 0 ? " leaf" : "")}>{c.name}</span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {path.length > 0 && (
+            <div className="chosen-bar">
+              <span className="chosen-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
               </span>
-            ))}
-          </div>
-          <div className="cat-tiles">
-            {roots.map((c) => (
-              <button key={c.id} type="button" className={"cat-tile" + (path[0]?.id === c.id ? " sel" : "")} onClick={() => void choose(c)}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" /></svg>
-                {c.name}
-              </button>
-            ))}
-          </div>
-          {stepTwo.length > 0 && (
-            <div>
-              <p className="meta lvl-label">{path[0]?.name}</p>
-              <div className="cat-level">
-                {stepTwo.map((c) => (
-                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id || path[1]?.id === c.id}
-                          onClick={() => void choose(c)}>
-                    <span className="grow">{c.name}</span>
-                    {childrenOf(c.id).length > 0 && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 6 6 6-6 6" /></svg>}
-                  </button>
-                ))}
-              </div>
+              <span className="chosen-name">{path.map((c) => c.name).join(" › ")}</span>
+              <button type="button" className="change-link" onClick={() => { setPath([]); setBrowse([]); }}>{SELL_CATEGORY_CHANGE}</button>
             </div>
           )}
-          {path[1] && stepThree.length > 0 && (
-            <div>
-              <p className="meta lvl-label">{path[1]?.name}</p>
-              <div className="cat-level">
-                {stepThree.map((c) => (
-                  <button key={c.id} type="button" className="cat-item" aria-current={leaf?.id === c.id} onClick={() => void choose(c)}>
-                    <span className="grow">{c.name}</span>
-                  </button>
-                ))}
-              </div>
+
+          {browse.length > 0 && (
+            <div className="cat-drill-head">
+              <button type="button" className="back-chip" onClick={backLevel}>{BACK_GLYPH}<span>{HOME_BACK}</span></button>
+              <span className="level-mark">{categoryGlyph(browse[browse.length - 1].id)}</span>
+              <h4 className="level-name">{browse[browse.length - 1].name}</h4>
             </div>
           )}
+
+          <div className="cat-level">
+            {(browse.length > 0 ? childrenOf(browse[browse.length - 1].id) : roots).map((c) => {
+              const sel = path[path.length - 1]?.id === c.id;
+              return (
+                <button key={c.id} type="button" className="cat-item" aria-current={sel} onClick={() => open(c)}>
+                  <span className="row-ico">{categoryGlyph(c.id)}</span>
+                  <span className="grow">{c.name}</span>
+                  {hasKids(c) ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  ) : sel ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {step === 2 && (
         <div className="panel">
           <h3 style={{ marginBottom: 2 }}>{SELL_ITEM_DETAILS_TITLE}</h3>
-          <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_ITEM_DETAILS_HINT}</p>
+          <p className="hint" style={{ margin: "0 0 10px" }}>{SELL_ITEM_DETAILS_HINT}</p>
+          {attrs.some((a) => a.required) && (
+            <p className="hint req-legend"><span className="req-mark" aria-hidden="true">*</span>{SELL_REQUIRED_LEGEND}</p>
+          )}
           {vehMakes.length > 0 && (
-            <div style={{ marginBottom: 20, padding: "14px 16px", border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface)" }}>
+            <div className="cascade-box">
               <p className="hint" style={{ margin: "0 0 12px" }}>{VEHICLE_PICKER_HINT}</p>
-              <div className="field">
-                <label htmlFor="veh-make">{MANUFACTURER_LABEL}</label>
-                <select className="select" id="veh-make" value={vehMake}
-                        onChange={(e) => void pickVehMake(e.target.value)}>
-                  <option value="">{SELECT_PLACEHOLDER}</option>
-                  {vehMakes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
+              <div className="field-grid">
+                <div className={"field" + (brandReq ? " req" : "")}>
+                  <label htmlFor="veh-make">{MANUFACTURER_LABEL}{brandReq ? <span className="req-mark" aria-hidden="true">*</span> : null}</label>
+                  <select className="select" id="veh-make" value={vehMake}
+                          onChange={(e) => void pickVehMake(e.target.value)}>
+                    <option value="">{SELECT_PLACEHOLDER}</option>
+                    {vehMakes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    <option value={OTHER_PICK}>{VEHICLE_OTHER_LABEL}</option>
+                  </select>
+                </div>
+                {modelCapable && (vehMake === OTHER_PICK ? (
+                  // "Ostalo" manufacturer: no catalog model list exists for
+                  // it, so the Model slot turns into free text (still right
+                  // next to Proizvođač, same column, no layout shift).
+                  <div className={"field" + (modelReq ? " req" : "")}>
+                    <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}{modelReq ? <span className="req-mark" aria-hidden="true">*</span> : null}</label>
+                    <input className="input" id="veh-model" value={attrValues["model"] ?? ""}
+                           placeholder={VEHICLE_MODEL_FREE_PLACEHOLDER}
+                           onChange={(e) => setAttrValues({ ...attrValues, model: e.target.value })} />
+                  </div>
+                ) : (
+                  <div className={"field" + (modelReq ? " req" : "")}>
+                    <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}{modelReq ? <span className="req-mark" aria-hidden="true">*</span> : null}</label>
+                    <select className="select" id="veh-model" value={vehModel}
+                            disabled={!vehMake || vehModels.length === 0}
+                            onChange={(e) => void pickVehModel(e.target.value)}>
+                      <option value="">{vehMake && vehModels.length > 0 ? SELECT_PLACEHOLDER : "\u2014"}</option>
+                      {vehModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                      {vehModels.length > 0 && <option value={OTHER_PICK}>{VEHICLE_OTHER_LABEL}</option>}
+                    </select>
+                  </div>
+                ))}
+                {vehModel && vehEngines.length > 0 && (
+                  <div className="field" style={{ gridColumn: "1 / -1" }}>
+                    <label htmlFor="veh-engine">{VEHICLE_ENGINE_LABEL}</label>
+                    <select className="select" id="veh-engine" value={vehEngine}
+                            onChange={(e) => pickVehEngine(e.target.value)}>
+                      <option value="">{SELECT_PLACEHOLDER}</option>
+                      {engineGroups.map((g) => (
+                        <optgroup key={g.generation || "none"} label={g.generation || "—"}>
+                          {g.engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
-              {vehModels.length > 0 && (
-                <div className="field">
-                  <label htmlFor="veh-model">{VEHICLE_MODEL_LABEL}</label>
-                  <select className="select" id="veh-model" value={vehModel}
-                          onChange={(e) => void pickVehModel(e.target.value)}>
-                    <option value="">{SELECT_PLACEHOLDER}</option>
-                    {vehModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select>
-                </div>
-              )}
-              {vehModel && vehEngines.length > 0 && (
-                <div className="field">
-                  <label htmlFor="veh-engine">{VEHICLE_ENGINE_LABEL}</label>
-                  <select className="select" id="veh-engine" value={vehEngine}
-                          onChange={(e) => pickVehEngine(e.target.value)}>
-                    <option value="">{SELECT_PLACEHOLDER}</option>
-                    {engineGroups.map((g) => (
-                      <optgroup key={g.generation || "none"} label={g.generation || "—"}>
-                        {g.engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
           )}
-          {attrs.length === 0 ? (
+          {visibleAttrs.length === 0 ? (
             <div className="panel" style={{ padding: "18px 20px", background: "var(--surface)", borderStyle: "dashed" }}>
               <strong style={{ fontWeight: 600 }}>{SELL_ATTR_EMPTY_TITLE}</strong>
               <p className="hint" style={{ margin: "4px 0 0" }}>{SELL_ATTR_EMPTY_HINT}</p>
             </div>
-          ) : attrs.map((a) => (
-            <div className="field" key={a.key}>
-              <label htmlFor={"attr-" + a.key}>{a.label}{a.required ? "" : ATTR_OPTIONAL_SUFFIX}</label>
-              {a.values?.length ? (
-                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
-                  <option value="">{SELECT_PLACEHOLDER}</option>
-                  {a.values.map((v) => <option key={v}>{v}</option>)}
-                </select>
-              ) : a.type === "number" ? (
-                <input className="input" id={"attr-" + a.key} type="number" value={attrValues[a.key] ?? ""}
-                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
-              ) : a.type === "boolean" ? (
-                <select className="select" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                        onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })}>
-                  <option value="">{SELECT_PLACEHOLDER}</option>
-                  <option value="true">{FILTERS_YES}</option>
-                  <option value="false">{FILTERS_NO}</option>
-                </select>
-              ) : (
-                <input className="input" id={"attr-" + a.key} value={attrValues[a.key] ?? ""}
-                       onChange={(e) => setAttrValues({ ...attrValues, [a.key]: e.target.value })} />
-              )}
+          ) : (
+            <div className="field-grid">
+              {(attrGroups ?? [{ title: "", items: visibleAttrs }]).map((g) => {
+                const fields = g.items.filter((a) => a.type !== "boolean");
+                const chips = g.items.filter((a) => a.type === "boolean");
+                return (
+                  <Fragment key={g.title || "attrs"}>
+                    {attrGroups && attrGroups.length > 1 && <h4 className="attr-group">{g.title}</h4>}
+                    {fields.map((a) => <Fragment key={a.key}>{fieldControl(a)}</Fragment>)}
+                    {chips.length > 0 && (
+                      <div className="ck-wrap">
+                        {chips.map((a) => <Fragment key={a.key}>{chipControl(a)}</Fragment>)}
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
             </div>
-          ))}
+          )}
           <div className="field" style={{ marginTop: 20 }}>
             <label htmlFor="desc">{SELL_DESC_LABEL}</label>
             <textarea className="textarea" id="desc" value={description} onChange={(e) => setDescription(e.target.value)}
@@ -525,10 +794,18 @@ export default function SellPage() {
           <h3 style={{ marginBottom: 2 }}>{SELL_LOCATION_TITLE}</h3>
           <p className="hint" style={{ margin: "0 0 18px" }}>{SELL_LOCATION_HINT}</p>
           <div className="field">
+            <label htmlFor="county">{SELL_COUNTY_LABEL}</label>
+            <select className="select" id="county" value={county} onChange={(e) => pickCounty(e.target.value)}>
+              <option value="">{SELL_COUNTY_PLACEHOLDER}</option>
+              {counties.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="field">
             <label htmlFor="city">{CITY_LABEL}</label>
-            <select className="select" id="city" value={city} onChange={(e) => void pickCity(e.target.value)}>
-              <option value="">{SELECT_CITY_PLACEHOLDER}</option>
-              {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <select className="select" id="city" value={city} disabled={!county}
+                    onChange={(e) => void pickCity(e.target.value)}>
+              <option value="">{county ? SELECT_CITY_PLACEHOLDER : "—"}</option>
+              {cityOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
           {hoods.length > 0 && (

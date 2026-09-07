@@ -37,6 +37,8 @@ type Repository interface {
 	LocationExists(ctx context.Context, id string) (bool, error)
 	CreateReport(ctx context.Context, rep *model.Report) error
 	CountReports(ctx context.Context, listingID string) (int, error)
+	RecordView(ctx context.Context, listingID, userID string) (bool, error)
+	ListBySeller(ctx context.Context, sellerID string) ([]model.Listing, error)
 }
 
 type Publisher interface {
@@ -253,8 +255,11 @@ func (s *Service) Report(ctx context.Context, userID, listingID, reason string) 
 	return rep, nil
 }
 
-// View records that a user viewed a listing by publishing a user.viewed event
-// (logged-not-fatal). No DB write here — the profile lives in search-service.
+// View records that a user viewed a listing. The unique view is persisted in
+// the listings DB (listing_views, at most once per person — see
+// repository.RecordView) and the user.viewed event is always published
+// (publish failures logged, not fatal): search-service keeps its recency +
+// recommendation profile on every event while deduplicating its own counter.
 func (s *Service) View(ctx context.Context, userID, listingID string) error {
 	l, err := s.repo.GetByID(ctx, listingID)
 	if err != nil {
@@ -262,6 +267,9 @@ func (s *Service) View(ctx context.Context, userID, listingID string) error {
 	}
 	if l == nil {
 		return sharederrors.ErrNotFound
+	}
+	if _, err := s.repo.RecordView(ctx, listingID, userID); err != nil {
+		return err
 	}
 	if err := s.pub.PublishViewed(ctx, model.UserViewedEvent{
 		UserID:     userID,
@@ -274,6 +282,19 @@ func (s *Service) View(ctx context.Context, userID, listingID string) error {
 		s.logger.Error("publish user viewed", "listing_id", listingID, "user_id", userID, "error", err)
 	}
 	return nil
+}
+
+// ListMine returns the caller's own listings (every status, newest first)
+// with their unique-view counters — the /api/v1/me/listings read.
+func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listing, error) {
+	list, err := s.repo.ListBySeller(ctx, sellerID)
+	if err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []model.Listing{}
+	}
+	return list, nil
 }
 
 func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) {

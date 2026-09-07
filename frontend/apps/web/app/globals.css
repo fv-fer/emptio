@@ -70,8 +70,8 @@ h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
 @media (max-width: 920px) { .grid-4, .grid-2-1 { grid-template-columns: 1fr; } }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; min-height: 44px; border-radius: 999px; border: 0; font-size: 14.5px; font-weight: 600; transition: transform 0.15s cubic-bezier(0.23,1,0.32,1), box-shadow 0.2s ease, background 0.15s ease; }
-.btn-primary { background: var(--accent); color: var(--surface); box-shadow: 0 8px 22px color-mix(in oklch, var(--accent) 30%, transparent), 3px 3px 0 var(--accent-strong); }
-.btn-primary:hover { background: var(--accent-strong); transform: translate(-2px, -2px); box-shadow: 0 12px 26px color-mix(in oklch, var(--accent) 38%, transparent), 5px 5px 0 var(--accent-strong); }
+.btn-primary { background: var(--accent); color: var(--surface); box-shadow: 0 8px 22px color-mix(in oklch, var(--accent) 30%, transparent); }
+.btn-primary:hover { background: var(--accent-strong); box-shadow: 0 12px 26px color-mix(in oklch, var(--accent) 38%, transparent); }
 .btn-primary:active { transform: scale(0.98); }
 .btn-secondary { background: var(--glass-surface); color: var(--fg); border: 1px solid var(--glass-border); backdrop-filter: blur(8px); }
 .btn-secondary:hover { border-color: var(--muted); transform: translateY(-2px); }
@@ -218,7 +218,7 @@ h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
 .chip.pick { padding: 7px 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--fg); cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
 .chip.pick:hover { border-color: var(--accent); }
 .chip.pick.sel { background: var(--accent); border-color: var(--accent); color: var(--surface); box-shadow: 0 4px 14px color-mix(in oklch, var(--accent) 35%, transparent); }
-.picker-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 50; min-width: 310px; max-width: min(420px, 88vw); max-height: 420px; overflow-y: auto; background: color-mix(in oklch, var(--surface) 88%, transparent); backdrop-filter: blur(16px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); box-shadow: 0 28px 60px color-mix(in oklch, var(--fg) 22%, transparent); padding: 8px; display: grid; gap: 2px; }
+.picker-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 50; min-width: 310px; max-width: min(420px, 88vw); max-height: 420px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: 0 28px 60px color-mix(in oklch, var(--fg) 22%, transparent); padding: 8px; display: grid; gap: 2px; }
 /* Drill pickers (shared by the home hero and the search sidebar). The
    "field" variant renders an input-like trigger for the sidebar; its popup
    stays inside the sidebar width instead of floating wide. */
@@ -242,6 +242,10 @@ h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
 .pkr-row-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 9px 12px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--fg); cursor: pointer; text-align: left; }
 .pkr-glyph { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--muted); }
 .pkr-glyph svg { width: 17px; height: 17px; }
+/* category rows in the drill pickers (home hero + search sidebar) carry a
+   small yellow glyph chip — same look as the sell rows and home tiles */
+.drill-cat .pkr-glyph { width: 27px; height: 27px; border-radius: 8px; background: var(--sun-soft); color: var(--sun-deep); }
+.drill-cat .pkr-glyph svg { width: 16px; height: 16px; }
 .pkr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pkr-chev { display: grid; place-items: center; width: 30px; height: 30px; flex: none; margin-right: 6px; border: 0; background: none; border-radius: 50%; color: var(--muted); cursor: pointer; }
 .pkr-chev:hover { background: var(--surface); color: var(--accent-strong); }
@@ -375,6 +379,36 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .radio-line:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 
 /* ── sell wizard ─────────────────────────────────────────────────── */
+/* The wizard shell gets bottom breathing room so the page footer line
+   never runs into the footer buttons ("Natrag" / "Nastavi"). */
+.sell-wizard { padding-bottom: clamp(28px, 5vw, 56px); }
+/* Post-publish success screen: the card is centered in the remaining
+   viewport, so the footer stays at the bottom of the screen. */
+.published { min-height: calc(100vh - 190px); display: grid; place-items: center; padding-block: clamp(36px, 7vh, 84px); }
+.published-card { width: min(500px, 100%); text-align: center; background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: clamp(36px, 5vw, 54px) clamp(24px, 6vw, 52px); }
+.published-badge { width: 88px; height: 88px; margin: 0 auto 26px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); box-shadow: 0 14px 32px color-mix(in oklch, var(--accent) 32%, transparent); }
+.published-badge svg { width: 44px; height: 44px; }
+.published-card h1 { font-size: clamp(27px, 4vw, 36px); margin-bottom: 12px; }
+.published-title { font-size: 16.5px; font-weight: 600; color: var(--muted); }
+.published-price { margin-top: 12px; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.published-id { margin-top: 16px; font-family: var(--font-mono); font-size: 11.5px; }
+.published-actions { margin-top: 30px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+/* Required attribute fields on the details step: the input keeps the plain
+   default border (no colored rim), but a soft yellow underglow — a faint
+   halo ring plus a gentle glow beneath the field — marks it as mandatory.
+   Labels carry the small asterisk and the "* obavezno polje" legend.
+   Optional fields stay completely plain. */
+.field.req > .input, .field.req > .select {
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--sun) 15%, transparent), 0 3px 12px color-mix(in oklch, var(--sun) 16%, transparent);
+}
+.field.req > .input:focus, .field.req > .select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 3px 12px color-mix(in oklch, var(--sun) 20%, transparent);
+}
+.ck.req { box-shadow: 0 0 0 3px color-mix(in oklch, var(--sun) 15%, transparent); }
+.req-mark { color: var(--sun-deep); font-style: normal; font-weight: 800; margin-left: 4px; }
+.req-legend { display: flex; align-items: center; gap: 5px; margin: -2px 0 14px; }
+.req-legend .req-mark { margin-left: 0; font-size: 14px; line-height: 1; }
 .stepper { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 0; margin: 26px 0 30px; }
 .stepper li { position: relative; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--muted); min-width: 0; }
 .stepper li .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -404,10 +438,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .crumb { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--border); background: var(--surface); padding: 4px 10px; border-radius: 999px; color: var(--muted); }
 .crumb.leaf { background: var(--sun-soft); border-color: transparent; color: var(--fg); font-weight: 600; }
 .crumb-sep { color: var(--muted); font-size: 12px; }
-.cat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.cat-tile.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.cat-tile.sel, .cat-tile:hover { transform: translateY(-1px); }
-.lvl-label { margin: 0 0 7px; }
 .cat-level { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 16px; background: var(--surface); }
 .cat-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; font-size: 14px; border-bottom: 1px solid var(--border); text-align: left; transition: background .15s ease; }
 .cat-item:last-child { border-bottom: 0; }
@@ -416,12 +446,66 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .cat-item .grow { flex: 1; }
 .cat-item svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .cat-item[aria-current="true"] svg { color: var(--accent-strong); }
+
+/* category picker drill-down (sell wizard) */
+.crumb-btn { cursor: pointer; transition: border-color .15s ease, color .15s ease; }
+.crumb-btn:hover { border-color: var(--accent); color: var(--accent-strong); }
+.cat-drill-head { display: flex; align-items: center; gap: 12px; margin: 2px 0 14px; flex-wrap: wrap; }
+.back-chip { display: inline-flex; align-items: center; gap: 7px; padding: 8px 15px 8px 11px; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; font-size: 13px; font-weight: 600; transition: border-color .15s ease; }
+.back-chip:hover { border-color: var(--muted); }
+.back-chip svg { width: 15px; height: 15px; color: var(--muted); }
+.level-mark { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 11px; background: var(--sun-soft); color: var(--sun-deep); }
+.level-mark svg { width: 19px; height: 19px; }
+.level-name { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 700; line-height: 1.25; }
+.chosen-bar { display: flex; align-items: center; gap: 11px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid color-mix(in oklch, var(--accent) 40%, var(--border)); background: var(--accent-soft); border-radius: var(--radius); font-size: 14px; }
+.chosen-ico { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--surface); }
+.chosen-ico svg { width: 14px; height: 14px; }
+.chosen-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.change-link { flex: none; margin-left: auto; padding: 7px 13px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--accent-strong); transition: background .15s ease; }
+.change-link:hover { background: color-mix(in oklch, var(--accent) 14%, transparent); }
+
+/* details step: compact two-column fields; booleans as checkboxes */
+.cascade-box { margin-bottom: 20px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 22px; align-items: start; }
+.field-grid .field { margin-bottom: 16px; }
+@media (max-width: 640px) { .field-grid { grid-template-columns: 1fr; } }
+/* topic heading spanning both columns (only for grouped big schemas) */
+.attr-group { grid-column: 1 / -1; margin: 22px 0 -4px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.field-grid > .attr-group:first-child { margin-top: 0; }
+.field-grid > .attr-group:not(:first-child) { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 24px; }
+/* boolean chips live in their own full-width wrap row per section, keeping
+   the two-column grid above it strictly label+control aligned */
+.ck-wrap { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.ck-wrap .ck { margin-bottom: 0; }
+.ck { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13.5px; cursor: pointer; user-select: none; transition: border-color .15s ease, background .15s ease; }
+.ck:hover { border-color: color-mix(in oklch, var(--accent) 55%, var(--border)); }
+.ck input { width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.ck.on { border-color: var(--accent); background: var(--accent-soft); }
+.ck .lbl { min-width: 0; }
+/* Boja (color) attribute: one pill per option — swatch dot + Croatian name.
+   Shared by the sell details grid, the search sidebar and the home widget
+   (.color-chips is the row; .field/.attr-field wrappers carry the label). */
+.color-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.color-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 500; color: var(--fg); cursor: pointer; user-select: none; transition: border-color .15s ease, background .15s ease, font-weight .15s ease; }
+.color-chip .swatch { width: 18px; height: 18px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .16); }
+.color-chip:hover { border-color: var(--accent); }
+.color-chip.sel { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.color-chip .check { color: var(--accent-strong); flex: none; }
+/* the pills row takes the full grid width so the 12 options wrap nicely */
+.field-grid > .field.color-field { grid-column: 1 / -1; }
+.attr-grid .attr-field.color-attr { grid-column: 1 / -1; }
+.field.req > .color-chips { box-shadow: 0 0 0 3px color-mix(in oklch, var(--sun) 15%, transparent), 0 3px 12px color-mix(in oklch, var(--sun) 16%, transparent); border-radius: 12px; padding: 5px; }
+/* yellow glyph chip shown on category rows that have a curated icon */
+.row-ico { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--sun-soft); color: var(--sun-deep); }
+.row-ico svg { width: 15px; height: 15px; }
 .dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius-lg); padding: 26px 20px; text-align: center; color: var(--muted); transition: border-color .15s ease, background .15s ease; cursor: pointer; }
 .dropzone:hover { border-color: var(--sun-deep); background: color-mix(in oklch, var(--sun) 12%, transparent); color: var(--fg); }
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; margin-top: 16px; }
-.pcell { position: relative; aspect-ratio: 1 / 1; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); display: grid; place-items: center; }
+.pcell { position: relative; aspect-ratio: 1 / 1; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); display: grid; place-items: center; cursor: grab; touch-action: pan-y; }
+.pcell.dragging { opacity: .55; transform: scale(1.06); z-index: 3; cursor: grabbing; box-shadow: 0 14px 30px color-mix(in oklch, var(--fg) 22%, transparent); }
+.pgrid.drag-active { user-select: none; -webkit-user-select: none; }
 .pcell > svg.g { width: 34%; max-width: 44px; color: color-mix(in oklch, var(--fg) 40%, transparent); }
-.pcell > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pcell > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .pcell.cover { outline: 2px solid var(--sun-deep); outline-offset: -2px; }
 .pcell.failed { border: 1.5px dashed color-mix(in oklch, var(--danger) 55%, var(--border)); }
 .pcover-chip { position: absolute; top: 6px; left: 6px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; background: var(--sun); color: var(--fg); padding: 3px 8px; border-radius: 999px; font-weight: 600; }
@@ -547,3 +631,20 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .attr-pool-item.on { color: var(--accent-strong); font-weight: 600; }
 /* attribute icons on the listing page */
 .attr-ico { display: inline-flex; margin-right: 8px; color: var(--accent-strong); vertical-align: -2px; opacity: .85; }
+
+/* Home "Moji oglasi" — seller dashboard rows (signed-in home page, unique views). */
+.myads { display: grid; gap: 10px; }
+.myad-row { display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; }
+.myad-row:hover { border-color: color-mix(in oklch, var(--sun-deep) 45%, var(--glass-border)); transform: translateY(-2px); box-shadow: 0 12px 26px color-mix(in oklch, var(--sun-deep) 14%, transparent); }
+.myad-thumb { width: 54px; height: 54px; border-radius: 12px; flex: none; display: grid; place-items: center; overflow: hidden; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); border: 1px solid var(--glass-border); color: var(--muted); }
+.myad-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.myad-thumb svg { width: 26px; height: 26px; }
+.myad-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.myad-title { font-size: 14.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myad-meta { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.myad-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.myad-price { font-weight: 750; font-size: 15px; font-variant-numeric: tabular-nums; }
+.myad-status { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.myad-status.st-active { background: var(--sun-soft); color: var(--fg); }
+.myad-status.st-sold { background: var(--sun-soft); color: var(--sun-deep); }
+.myad-status.st-archived { background: color-mix(in oklch, var(--muted) 12%, transparent); color: var(--muted); }

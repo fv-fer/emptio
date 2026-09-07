@@ -132,6 +132,16 @@ export class GatewayClient {
     // Backend returns {"views": [listing ids]} — no listing bodies.
     return this.request<{ views: string[] }>("/api/v1/me/viewed").then((r) => r.views);
   }
+  // Records a view of a listing (JWT). The backend counts each person at
+  // most once, so repeat calls by the same user are safe no-ops.
+  view(listingId: string) {
+    return this.request<void>("/api/v1/listings/" + listingId + "/view", { method: "POST" });
+  }
+  // The caller's own listings (every status, newest first) with their
+  // unique-view counters — the account-page "Moji oglasi" read (owner-only).
+  myListings() {
+    return this.request<Listing[]>("/api/v1/me/listings");
+  }
 
   // ── media ── media-service (multipart; returns asset with webp variants)
   async uploadMedia(file: File | Blob, name = "upload"): Promise<MediaAsset> {

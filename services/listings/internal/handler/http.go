@@ -23,6 +23,7 @@ type Service interface {
 	SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error)
 	Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error)
 	View(ctx context.Context, userID, listingID string) error
+	ListMine(ctx context.Context, sellerID string) ([]model.Listing, error)
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
 	CategoryManufacturers(ctx context.Context, categoryID string) ([]model.Manufacturer, error)
@@ -170,6 +171,22 @@ func (h *Handler) View(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Mine handles GET /api/v1/me/listings (JWT): the caller's own listings
+// (every status, newest first) with their unique-view counters.
+func (h *Handler) Mine(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	list, err := h.svc.ListMine(r.Context(), userID)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, list)
 }
 
 // ListCategories is a public taxonomy endpoint.

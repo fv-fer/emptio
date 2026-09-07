@@ -52,8 +52,12 @@ type Listing struct {
 	Attributes  map[string]string `json:"attributes"`
 	ImageURLs   []string          `json:"image_urls"`
 	Status      string            `json:"status"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	// Views counts unique viewers only: a (listing_id, user_id) row is
+	// inserted once in listing_views (see RecordView); the counter is bumped
+	// exactly when that insert actually lands.
+	Views     int64     `json:"views"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ListingEvent mirrors the listing_event.avsc record: taxonomy IDs plus
@@ -130,10 +134,13 @@ type Location struct {
 // "Toyota"). GroupName is the upstream dataset's grouping key (e.g.
 // "toyota"), kept for provenance and refresh runs. category_manufacturers
 // decides which manufacturers apply to which marketplace category.
+// HasModels tells whether this make ships a curated model list in THIS
+// category (false for brand-only picker categories such as televisions).
 type Manufacturer struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	GroupName string `json:"group_name"`
+	HasModels bool   `json:"has_models"`
 }
 
 // VehicleModel is one model of a manufacturer within one marketplace

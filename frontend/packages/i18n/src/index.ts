@@ -124,7 +124,6 @@ export const WRITE_MESSAGE_PLACEHOLDER = "Napišite poruku…";
 export const SELL_STEPS = ["Osnovno", "Kategorija", "Detalji", "Lokacija", "Pregled"] as const;
 export const WHAT_ARE_YOU_SELLING_PLACEHOLDER = "Što prodajete?";
 export const RETRY_UPLOAD_LINK = "ponovi učitavanje";
-export const ATTR_OPTIONAL_SUFFIX = " · neobavezno";
 export const SELECT_PLACEHOLDER = "Odaberite…";
 export const CITY_LABEL = "Grad";
 export const SELECT_CITY_PLACEHOLDER = "Odaberite grad…";
@@ -147,6 +146,7 @@ export const REVIEW_PHOTOS_READY_LABEL = "Spremne fotografije:";
 export const YOUR_AD_IS_LIVE = "Vaš oglas je objavljen";
 export const LISTING_ID_PREFIX = "ID oglasa ";
 export const VIEW_LISTING = "Pogledaj oglas";
+export const PUBLISH_ANOTHER = "Objavi još jedan oglas";
 export const BACK_BUTTON = "Natrag";
 export const CONTINUE_BUTTON = "Nastavi";
 export const PUBLISHING_STATUS = "Objavljivanje…";
@@ -251,10 +251,27 @@ export const SELL_DROPZONE_TITLE = "Dodirnite za dodavanje fotografija";
 export const SELL_DROPZONE_SUB = "ili ih povucite ovdje";
 export const SELL_COVER_CHIP = "naslovna";
 export const SELL_PHOTO_COUNT_PREFIX = "fotografija: ";
+export const SELL_PHOTOS_REORDER_HINT = "Povucite fotografije za promjenu redoslijeda — prva slika je naslovna.";
 export const SELL_PICK_CATEGORY_TITLE = "Odaberite kategoriju";
-export const SELL_PICK_CATEGORY_HINT = "Tri razine, ista taksonomija kao pretraga · GET /categories";
+export const SELL_PICK_CATEGORY_HINT = "Uđite u kategoriju i birajte do najdublje razine · GET /categories";
+export const SELL_CATEGORY_CHANGE = "Promijeni kategoriju";
+
+// Attribute section titles — big category schemas (>12 fields) are grouped
+// by topic in the sell details step instead of one flat list.
+export const SELL_ATTR_GROUP_BASIC = "Osnovno";
+export const SELL_ATTR_GROUP_ENGINE = "Motor i pogon";
+export const SELL_ATTR_GROUP_TYPE = "Tip i dimenzije";
+export const SELL_ATTR_GROUP_EXTERIOR = "Vanjski izgled";
+export const SELL_ATTR_GROUP_EQUIPMENT = "Oprema i pogodnosti";
+export const SELL_ATTR_GROUP_SAFETY = "Sigurnost";
+export const SELL_ATTR_GROUP_TECH = "Multimedija i povezivanje";
+export const SELL_ATTR_GROUP_HISTORY = "Stanje i povijest";
+export const SELL_ATTR_GROUP_OTHER = "Ostalo";
 export const SELL_ITEM_DETAILS_TITLE = "Detalji artikla";
 export const SELL_ITEM_DETAILS_HINT = "Polja se prilagođavaju kategoriji · GET /categories/{id}/attributes";
+/** Legend under the details-step header: the yellow asterisk marks required
+ *  fields; optional fields carry no marker at all. */
+export const SELL_REQUIRED_LEGEND = "obavezno polje";
 
 // manufacturer → model catalog cascade in the sell wizard (vehicles add an
 // engine step). Picking auto-fills the attribute fields below; every value
@@ -263,18 +280,25 @@ export const VEHICLE_PICKER_HINT = "Proizvođač → Model · odabir automatski 
 export const MANUFACTURER_LABEL = "Proizvođač";
 export const VEHICLE_MODEL_LABEL = "Model";
 export const VEHICLE_ENGINE_LABEL = "Motor";
+/** Trailing "Ostalo" entry in the manufacturer/model selects: choosing it in
+ *  the manufacturer list turns the Model field into free text (the make is
+ *  not in the catalog); choosing it as the model keeps the pick as-is. */
+export const VEHICLE_OTHER_LABEL = "Ostalo";
+export const VEHICLE_MODEL_FREE_PLACEHOLDER = "npr. model koji nije na popisu";
 export const SELL_ATTR_EMPTY_TITLE = "Ovdje nije potrebno ništa dodatno.";
 export const SELL_ATTR_EMPTY_HINT = "Ova kategorija nema polja atributa, nastavite dalje.";
-export const SELL_DESC_LABEL = "Opis · neobavezno";
+export const SELL_DESC_LABEL = "Opis";
 export const SELL_DESC_PLACEHOLDER = "Stanje, starost, mane, što je uključeno…";
 export const SELL_LOCATION_TITLE = "Gdje se artikal nalazi?";
-export const SELL_LOCATION_HINT = "Grad i kvart se koriste za pretragu u blizini.";
+export const SELL_LOCATION_HINT = "Županija i grad — isto kao na pretrazi.";
+export const SELL_COUNTY_LABEL = "Županija";
+export const SELL_COUNTY_PLACEHOLDER = "Odaberite županiju…";
 export const SELL_REVIEW_TITLE = "Pregled";
 export const SELL_REVIEW_HINT = "Ovako će oglas izgledati nakon objave.";
 export const SELL_GATE_TITLE = "Napišite naslov od najmanje 5 znakova i dodajte barem jednu fotografiju.";
 export const SELL_GATE_CATEGORY = "Odaberite kategoriju do posljednje razine.";
 export const SELL_GATE_DETAILS = "Ispunite obavezna polja kategorije.";
-export const SELL_GATE_LOCATION = "Odaberite grad i unesite cijenu.";
+export const SELL_GATE_LOCATION = "Odaberite županiju i grad te unesite cijenu.";
 
 // ── account ───────────────────────────────────────────────────────────────────
 export const ACCOUNT_HEADING = "Račun";
@@ -290,8 +314,13 @@ export const MY_ADS_BLOCKED_BODY =
   "Gateway nema način za dohvat vlastitih oglasa: GET /listings filtrira samo po lokaciji i kategoriji. Dodavanje JWT parametra seller_id=me otključava ovaj zaslon: upravljanje oglasima, oznaka prodano ili arhivirano (PATCH /listings/{id}/status već postoji).";
 export const MY_ADS_BLOCKED_TODO = "praćeno kao TODO(open-gap1) u emptio-marketplace-plan.md";
 export const RECENTLY_VIEWED_HEADING = "Nedavno pregledano";
-export const VIEWED_SOURCE = "GET /me/viewed";
 export const VIEWED_EMPTY = "Još niste pregledali nijedan oglas.";
+
+// Account page "Moji oglasi" (owner-only view counters) + status chips.
+export const STATUS_ACTIVE = "Aktivan";
+export const STATUS_ARCHIVED = "Arhivirano";
+export const MY_ADS_EMPTY = "Još nemate objavljenih oglasa.";
+export const MY_ADS_EMPTY_CTA = "Objavi prvi oglas";
 
 // ── auth ──────────────────────────────────────────────────────────────────────
 export const AUTH_EYEBROW = ACCOUNT_HEADING;
