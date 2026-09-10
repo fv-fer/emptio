@@ -61,6 +61,12 @@ export interface Listing {
   category_name?: string;
   location_id?: string;
   location_name?: string;
+  /** The location row's type ("country"|"county"|"city"|"neighbourhood") —
+   *  map views size the approximate-area circle from it. */
+  location_type?: string;
+  /** Seller-entered street line (free text, display-only; empty when unset).
+   *  Never geocoded — the map pin stays at the location centroid. */
+  street?: string;
   seller_id?: string;
   status?: "active" | "sold" | "archived";
   attributes?: Record<string, string>;
@@ -74,6 +80,8 @@ export interface Listing {
   image_urls?: string[];
   lat?: number;
   lon?: number;
+  /** Meilisearch geo object present on search hits (map pins). */
+  _geo?: { lat: number; lng: number };
   created_at?: string;
   updated_at?: string;
 }

@@ -28,6 +28,10 @@ interface Props {
   counties: LocationNode[];
   open: boolean;
   onToggle: (open: boolean) => void;
+  /** Route the built filter URLs navigate to — /search (results page) and
+   *  /map share one param contract, so the same form works as a sheet over
+   *  the map view. Defaults to the results page. */
+  path?: string;
 }
 
 // Resolve the location filter from the URL: exact location first, then the
@@ -71,7 +75,7 @@ const FORM_OWNED = new Set([
   "location_id", "location_ids", "city_id", "county_id", "lat", "lon",
 ]);
 
-export function SearchFilters({ q, categoryId, categories, defs: initialDefs, current, cities, counties, open, onToggle }: Props) {
+export function SearchFilters({ q, categoryId, categories, defs: initialDefs, current, cities, counties, open, onToggle, path = "/search" }: Props) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const gw = useRef(gwClient());
@@ -290,7 +294,8 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
       }
     }
     applyLocation(params, locNode, radius, cities, locHoods);
-    return "/search?" + params.toString();
+    const qs = params.toString();
+    return path + (qs ? "?" + qs : "");
   }
 
   const num = (s: string | undefined) => s ?? "";
@@ -458,7 +463,7 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
         </p>
 
         {applied.length > 0 && (
-          <a href={filterClearHref(q, catId, current["category_ids"])} className="text-xs font-medium text-muted underline hover:text-fg">{FILTERS_CLEAR}</a>
+          <a href={filterClearHref(path, q, catId, current["category_ids"])} className="text-xs font-medium text-muted underline hover:text-fg">{FILTERS_CLEAR}</a>
         )}
       </form>
       <button type="button" className={"sheet-backdrop" + (open ? " open" : "")} aria-label={FILTERS_CLOSE_ARIA}
@@ -467,11 +472,11 @@ export function SearchFilters({ q, categoryId, categories, defs: initialDefs, cu
   );
 }
 
-function filterClearHref(q: string, categoryId: string, categoryIds?: string): string {
+function filterClearHref(path: string, q: string, categoryId: string, categoryIds?: string): string {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (categoryIds) params.set("category_ids", categoryIds);
   else if (categoryId) params.set("category_id", categoryId);
   const qs = params.toString();
-  return "/search" + (qs ? "?" + qs : "");
+  return path + (qs ? "?" + qs : "");
 }

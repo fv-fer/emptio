@@ -365,13 +365,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .attrs { width: 100%; border-collapse: collapse; font-size: 14px; }
 .attrs th, .attrs td { text-align: left; padding: 11px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .attrs th { width: 38%; color: var(--muted); font-weight: 500; }
-.loc-card { display: flex; gap: 14px; align-items: flex-start; background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 18px; }
-.mini-map { width: 74px; height: 74px; flex: none; border-radius: 10px; border: 1px dashed var(--border); position: relative; overflow: hidden; background: linear-gradient(var(--fg-soft), transparent); }
-.mini-map::after { content: ''; position: absolute; inset: 0; background:
-  linear-gradient(color-mix(in oklch, var(--fg) 10%, transparent) 1px, transparent 1px),
-  linear-gradient(90deg, color-mix(in oklch, var(--fg) 10%, transparent) 1px, transparent 1px);
-  background-size: 12px 12px; opacity: .6; }
-.pin { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); color: var(--sun-deep); z-index: 1; }
 .modal-backdrop { display: none; position: fixed; inset: 0; z-index: 50; background: color-mix(in oklch, var(--fg) 34%, transparent); padding: 20px; align-items: center; justify-content: center; }
 .modal-backdrop.open { display: flex; }
 .modal { background: var(--surface); border-radius: var(--radius-lg); max-width: 440px; width: 100%; padding: 26px; box-shadow: 0 24px 64px color-mix(in oklch, var(--fg) 30%, transparent); }
@@ -648,3 +641,93 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .myad-status.st-active { background: var(--sun-soft); color: var(--fg); }
 .myad-status.st-sold { background: var(--sun-soft); color: var(--sun-deep); }
 .myad-status.st-archived { background: color-mix(in oklch, var(--muted) 12%, transparent); color: var(--muted); }
+
+/* ── maps: listing-detail location card + /map browse surface ──────────── */
+/* Location card on the detail page: the interactive map is full width
+   (~280px tall), the caption below shows street/location + the
+   "search in this area" action. MapLibre GL canvas/controls stack inside
+   the map container, so floating UI over a map sits at 1050+ (the shell
+   isolates its context, keeping the sticky topnav above everything). */
+.loc-card { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 16px; }
+.loc-card-map { display: grid; gap: 14px; }
+.loc-card-static { display: flex; gap: 14px; align-items: flex-start; }
+.loc-card-static .pin-glyph { width: 22px; height: 22px; flex: none; color: var(--sun-deep); margin-top: 2px; }
+.loc-static-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.loc-static-text strong { font-weight: 650; }
+.loc-static-text span { font-size: 14.5px; }
+.loc-static-text .meta { margin-top: 4px; }
+.listing-map { position: relative; height: 280px; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; }
+.listing-map .maplibregl-map { width: 100%; height: 100%; font-family: var(--font-body); background: color-mix(in oklch, var(--sky) 22%, var(--surface)); }
+.map-caption { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.map-caption-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.map-caption-text strong { font-weight: 650; font-size: 14.5px; }
+.map-caption-text span { color: var(--muted); font-size: 13px; }
+@media (max-width: 560px) {
+  .map-caption { flex-direction: column; align-items: stretch; }
+  .map-caption .btn { justify-content: center; width: 100%; }
+}
+
+/* MapLibre chrome: frosted zoom buttons + compact attribution matching the
+   app's glass look (the attribution itself is required by the OSM data
+   licence; pins/clusters are WebGL layers now, no CSS icons). */
+.maplibregl-ctrl-group { border: 1px solid var(--glass-border); border-radius: 10px; overflow: hidden; box-shadow: 0 4px 16px rgb(0 0 0 / 0.14); }
+.maplibregl-ctrl-group button { width: 34px; height: 34px; background: var(--surface); }
+.maplibregl-ctrl-group button + button { border-top: 1px solid var(--glass-border); }
+.maplibregl-ctrl-group button:hover { background: var(--fg-soft); }
+.maplibregl-ctrl-attrib { background: color-mix(in oklch, var(--surface) 74%, transparent); backdrop-filter: blur(8px); border-radius: 8px 0 0 0; font-size: 10.5px; }
+.maplibregl-ctrl-attrib a { color: var(--muted); }
+.maplibregl-ctrl-attrib a:hover { color: var(--accent-strong); }
+
+/* /map browse: one full-height map shell with floating controls. */
+.map-page .map-shell { position: relative; isolation: isolate; height: calc(100dvh - 235px); min-height: 480px; border-radius: var(--radius-lg); border: 1px solid var(--glass-border); overflow: hidden; background: color-mix(in oklch, var(--sky) 22%, var(--surface)); }
+.map-page .map-canvas { position: absolute; inset: 0; }
+.map-page .maplibregl-map { width: 100%; height: 100%; font-family: var(--font-body); background: color-mix(in oklch, var(--sky) 22%, var(--surface)); }
+.map-page .map-toolbar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1100; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; pointer-events: none; }
+.map-page .map-toolbar > * { pointer-events: auto; }
+.map-page .map-toolbar .btn { min-height: 42px; padding-block: 8px; font-size: 14px; }
+.map-page .map-toolbar .map-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.map-toolbar .map-total { background: var(--glass-surface); backdrop-filter: blur(8px); border: 1px solid var(--glass-border); border-radius: 999px; padding: 7px 13px; white-space: nowrap; }
+/* loading / error / empty overlays above the panes (below the toolbar) */
+.map-page .map-state { position: absolute; inset: 0; z-index: 1050; display: grid; place-items: center; padding: 20px; text-align: center; background: color-mix(in oklch, var(--surface) 45%, transparent); backdrop-filter: blur(3px); }
+.map-page .map-state-inner { display: grid; justify-items: center; gap: 12px; max-width: 440px; }
+.map-page .map-state-inner p { margin: 0; }
+/* hover/tap mini card anchored NEXT to its marker (position set inline from
+   the marker's container point); parked off-screen until measured */
+.map-page .map-card { position: absolute; z-index: 1100; width: min(330px, calc(100% - 20px)); background: var(--surface); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); box-shadow: 0 18px 44px rgb(0 0 0 / 0.24); }
+.map-page .map-card-main { display: flex; gap: 10px; padding: 10px; }
+.map-page .map-card-thumb { position: relative; width: 96px; height: 72px; flex: none; border-radius: var(--radius); overflow: hidden; display: grid; place-items: center; background: color-mix(in oklch, var(--fg) 4%, var(--surface)); color: var(--muted); }
+.map-page .map-card-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.map-page .map-card-thumb > svg { width: 26px; }
+.map-page .map-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.map-page .map-card-title { font-weight: 600; font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.map-page .map-card-price { font-family: var(--font-display); font-weight: 800; font-variant-numeric: tabular-nums; font-size: 15px; }
+.map-page .map-card-loc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-page .map-card-open { margin-top: auto; color: var(--accent-strong); font-size: 12.5px; font-weight: 600; }
+.map-page .map-card.is-sold .map-card-thumb img { opacity: 0.55; }
+.map-page .map-card-x { position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; background: color-mix(in oklch, var(--surface) 82%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--glass-border); color: var(--muted); }
+.map-page .map-card-x:hover { color: var(--fg); }
+.map-page .map-cap-note { margin: 8px 2px 0; }
+
+/* /map filters: the shared SearchFilters panel opens as a NARROW LEFT-side
+   drawer on wide screens (the map page has no sidebar; a full-width sheet
+   would swallow the map) and as a bottom sheet on phones. It starts below
+   the sticky topnav (76px, the app-wide offset under the nav) so the nav
+   never covers the panel. These rules must come after the .search-layout
+   media block to win the tie-break. */
+.map-page .filters { display: none; position: fixed; top: 76px; left: 0; bottom: 0; right: auto; width: min(340px, 88vw); z-index: 40; background: var(--surface); border: 1px solid var(--glass-border); border-left: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; overflow-y: auto; }
+.map-page .filters.open { display: grid; align-content: start; }
+.map-page .sheet-backdrop { display: block; position: fixed; inset: 0; z-index: 39; border: 0; padding: 0; background: color-mix(in oklch, var(--fg) 32%, transparent); }
+.map-page .sheet-backdrop:not(.open) { display: none; }
+
+@media (max-width: 720px) {
+  .map-page .map-shell { height: calc(100dvh - 205px); min-height: 380px; }
+  .map-page .map-card { width: min(300px, calc(100% - 20px)); }
+  /* phones: filters take the whole width as a bottom sheet again */
+  .map-page .filters { top: auto; left: 0; right: 0; bottom: 0; width: auto; border-left: 1px solid var(--glass-border); border-right: 1px solid var(--glass-border); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; max-height: 78vh; }
+}
+
+/* results toolbar: let the action row wrap on narrow screens (the swap-link
+   button joined the view toggle / sort / filters row) */
+@media (max-width: 920px) {
+  .toolbar .row { flex-wrap: wrap; }
+}

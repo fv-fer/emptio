@@ -13,7 +13,7 @@ import {
   PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISH_ANOTHER,
   PUBLISHING_STATUS,
   RETRY_UPLOAD_LINK, REVIEW_CATEGORY_LABEL, REVIEW_PHOTOS_READY_LABEL,
-  REVIEW_PRICE_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
+  REVIEW_PRICE_LABEL, REVIEW_STREET_LABEL, REVIEW_TITLE_LABEL, SELECT_CITY_PLACEHOLDER,
   SELECT_PLACEHOLDER, SELL_ATTR_EMPTY_HINT, SELL_ATTR_EMPTY_TITLE,
   SELL_ATTR_GROUP_BASIC, SELL_ATTR_GROUP_ENGINE, SELL_ATTR_GROUP_EQUIPMENT,
   SELL_ATTR_GROUP_EXTERIOR, SELL_ATTR_GROUP_HISTORY, SELL_ATTR_GROUP_OTHER,
@@ -27,7 +27,7 @@ import {
   SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
   SELL_REVIEW_TITLE, SELL_STEPS,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
-  SOMETHING_WENT_WRONG, VEHICLE_ENGINE_LABEL,
+  SOMETHING_WENT_WRONG, STREET_LABEL, STREET_PLACEHOLDER, VEHICLE_ENGINE_LABEL,
   VEHICLE_MODEL_FREE_PLACEHOLDER, VEHICLE_MODEL_LABEL, VEHICLE_OTHER_LABEL,
   VEHICLE_PICKER_HINT, VIEW_LISTING, YOUR_AD_IS_LIVE,
 } from "@emptio/i18n";
@@ -104,6 +104,9 @@ export default function SellPage() {
   const [county, setCounty] = useState("");
   const [city, setCity] = useState("");
   const [hood, setHood] = useState("");
+  // Optional free-text street line ("Ulica (neobavezno)") — display-only,
+  // never geocoded: the pin/circle stay at the location centroid.
+  const [street, setStreet] = useState("");
   // Manufacturer → model catalog cascade (with an engine step for vehicles).
   // Visible when the chosen category has manufacturers; picking fills
   // brand/model (and, for vehicles, the normalized engine spec attributes)
@@ -285,11 +288,13 @@ export default function SellPage() {
     setCity("");
     setHood("");
     setHoods([]);
+    setStreet("");
   }
 
   async function pickCity(id: string) {
     const seq = ++reqSeq.current;
     setCity(id); setHood("");
+    setStreet("");
     try {
       const kids = await gw.locations(id);
       if (seq === reqSeq.current) setHoods(kids);
@@ -430,6 +435,10 @@ export default function SellPage() {
   }, [vehEngines]);
 
   const leaf = path[path.length - 1];
+  // Review/preview derivations: the resolved location name (neighbourhood
+  // first, then its city) and the trimmed optional street line.
+  const locName = hoods.find((h) => h.id === hood)?.name ?? cities.find((c) => c.id === city)?.name ?? "";
+  const streetValue = street.trim();
   const readyPhotos = photos.filter((p) => p.status === "ready");
   // The cover/thumbnail is the first *ready* photo (its array position) —
   // reordering by drag moves the chip along with it.
@@ -540,6 +549,8 @@ export default function SellPage() {
         location_id: hood || city,
         attributes: attrValues,
         image_urls: readyPhotos.map((p) => p.url ?? p.id),
+        // Street is optional: empty/absent = unset on the backend.
+        ...(streetValue ? { street: streetValue } : {}),
       });
       setPublished(created);
     } catch {
@@ -817,6 +828,19 @@ export default function SellPage() {
               </select>
             </div>
           )}
+          {/* Optional street line — appears once a city is chosen (under the
+              neighbourhood select, or under the city select when the city has
+              no neighbourhoods). Display-only: no geocoding, the map pin stays
+              on the location centroid. */}
+          {city && (
+            <div className="field">
+              <label htmlFor="street">{STREET_LABEL}</label>
+              <input className="input" id="street" value={street}
+                     onChange={(e) => setStreet(e.target.value)}
+                     placeholder={STREET_PLACEHOLDER} maxLength={120}
+                     autoComplete="street-address" />
+            </div>
+          )}
           <div className="field">
             <label htmlFor="price">{PRICE_LABEL}</label>
             <input className="input num" id="price" type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)}
@@ -847,12 +871,18 @@ export default function SellPage() {
               <div className="lcard-body">
                 <div className="price">{CURRENCY_SYMBOL}{price || "na upit"}</div>
                 <div className="lcard-title">{title || "nije postavljeno"}</div>
-                <div className="lcard-meta"><span>{hood || city ? (hoods.find((h) => h.id === hood)?.name ?? cities.find((c) => c.id === city)?.name ?? "") : ""}</span><span className="num">{readyPhotos.length}</span></div>
+                <div className="lcard-meta">
+                  <span>{streetValue ? streetValue + " · " : ""}{locName}</span>
+                  <span className="num">{readyPhotos.length}</span>
+                </div>
               </div>
             </div>
             <dl>
               <div className="review-row"><dt>{REVIEW_TITLE_LABEL}</dt><dd>{title || "nije postavljeno"}</dd></div>
               <div className="review-row"><dt>{REVIEW_CATEGORY_LABEL}</dt><dd>{path.map((c) => c.name).join(" › ")}</dd></div>
+              {streetValue && (
+                <div className="review-row"><dt>{REVIEW_STREET_LABEL}</dt><dd>{streetValue}</dd></div>
+              )}
               <div className="review-row"><dt>{REVIEW_PRICE_LABEL}</dt><dd>{CURRENCY_SYMBOL}{price || "na upit"} · {CONDITION_LABELS[condition]}</dd></div>
               <div className="review-row"><dt>{REVIEW_PHOTOS_READY_LABEL}</dt><dd className="num">{readyPhotos.length}</dd></div>
             </dl>

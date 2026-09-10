@@ -1,12 +1,26 @@
 import type { LocationNode } from "@emptio/api";
 
-/** Merge URL params with overrides, dropping empty values → "/search?…"
- *  (no trailing "?" when the result is empty). */
-export function hrefFor(current: Record<string, string>, extra: Record<string, string>): string {
+/**
+ * Merge URL params with overrides, dropping empty values → `{path}?…`
+ * (no trailing "?" when the result is empty). `path` is the target route —
+ * /search and /map share one param contract, so swap links preserve every
+ * active filter.
+ */
+export function pathHref(path: string, current: Record<string, string>, extra: Record<string, string>): string {
   const all = { ...current, ...extra };
   for (const k of Object.keys(all)) if (all[k] === undefined || all[k] === "") delete all[k];
   const s = new URLSearchParams(all).toString();
-  return "/search" + (s ? "?" + s : "");
+  return path + (s ? "?" + s : "");
+}
+
+/** @see pathHref — list-page flavor (also the default for new callers). */
+export function hrefFor(current: Record<string, string>, extra: Record<string, string>): string {
+  return pathHref("/search", current, extra);
+}
+
+/** @see pathHref — map-page flavor (the /search ⇄ /map swap link). */
+export function mapHref(current: Record<string, string>, extra: Record<string, string>): string {
+  return pathHref("/map", current, extra);
 }
 
 /**

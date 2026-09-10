@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Bricolage_Grotesque, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+// MapLibre GL styles live app-wide (maps render on the listing detail page
+// and the /map browse page); the JS is still only ever loaded client-side
+// by the map components themselves.
+import "maplibre-gl/dist/maplibre-gl.css";
 import { TopNav } from "@/components/top-nav";
 import {
   BRAND_NAME, FOOTER_NOTICE, FOOTER_SIGN_IN_LINK, HTML_LANG,
