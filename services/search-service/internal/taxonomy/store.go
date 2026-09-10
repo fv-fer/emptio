@@ -37,6 +37,18 @@ type Category struct {
 	CardAttrs  []string
 }
 
+// Location is one row of the unified locations hierarchy (country → county →
+// city → neighbourhood) as carried by the taxonomy event. The store keeps the
+// row's name and type (doc enrichment) plus its parent link; coordinates are
+// deliberately NOT carried here — a listing's pin comes from the listing
+// event, which already resolves the location row's centroid at publish time.
+type Location struct {
+	ID       string
+	Type     string
+	Name     string
+	ParentID *string
+}
+
 // Store is a concurrency-safe snapshot of the taxonomy. It is rebuilt
 // wholesale on every taxonomy.changed event (snapshot semantics).
 type Store struct {
@@ -55,6 +67,8 @@ type Store struct {
 	allKeys map[string][]string
 	// root ids, sorted (stable index ordering)
 	roots []string
+	// locationID → location row (name/type lookup for doc enrichment)
+	locations map[string]Location
 }
 
 func NewStore() *Store {
@@ -64,11 +78,12 @@ func NewStore() *Store {
 		cardAttrs:  map[string][]string{},
 		searchable: map[string][]string{},
 		allKeys:    map[string][]string{},
+		locations:  map[string]Location{},
 	}
 }
 
-// Apply replaces the whole taxonomy snapshot.
-func (s *Store) Apply(cats []Category) {
+// Apply replaces the whole taxonomy snapshot (categories + locations).
+func (s *Store) Apply(cats []Category, locs []Location) {
 	// Build the tree.
 	children := map[string][]string{}
 	byID := map[string]Category{}
@@ -167,6 +182,11 @@ func (s *Store) Apply(cats []Category) {
 	s.searchable = newSearchable
 	s.allKeys = newAllKeys
 	s.roots = roots
+	newLocations := make(map[string]Location, len(locs))
+	for _, l := range locs {
+		newLocations[l.ID] = l
+	}
+	s.locations = newLocations
 }
 
 // Roots returns the sorted root category ids (one index per root).
@@ -183,6 +203,15 @@ func (s *Store) RootOf(categoryID string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.root[categoryID]
+}
+
+// Location returns the location row for an id (name/type lookup used to
+// enrich listing docs), or false when the snapshot has no such location.
+func (s *Store) Location(id string) (Location, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	l, ok := s.locations[id]
+	return l, ok
 }
 
 // Schema returns the resolved (inherited) attribute schema for a category, or

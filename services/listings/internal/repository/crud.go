@@ -13,12 +13,13 @@ import (
 )
 
 // listingCols are the writable listings columns (used by INSERT/UPDATE).
-const listingCols = `id, seller_id, title, description, price_cents, condition, category_id, location_id, attributes, image_urls, status, created_at, updated_at`
+const listingCols = `id, seller_id, title, description, price_cents, condition, category_id, location_id, attributes, image_urls, status, street, created_at, updated_at`
 
 // listingSelectCols adds the JOIN-resolved display fields: category name,
-// location name, and the location's own lat/lon (a neighbourhood row when the
-// listing points at one, else the city row).
-const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
+// location name, the location's own lat/lon (a neighbourhood row when the
+// listing points at one, else the city row) and its type. COALESCE keeps
+// pre-street rows (NULL column) reading back as "".
+const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon, loc.type, COALESCE(l.street, '')`
 
 const listingJoins = `FROM listings l
 	JOIN categories c ON l.category_id = c.id
@@ -56,9 +57,9 @@ func (r *PostgresRepository) CreateListing(ctx context.Context, l *model.Listing
 		return fmt.Errorf("marshal attributes: %w", err)
 	}
 	_, err = r.pool.Exec(ctx,
-		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 		l.ID, l.SellerID, l.Title, l.Description, l.PriceCents, l.Condition, l.CategoryID, l.LocationID,
-		attrs, l.ImageURLs, l.Status, l.CreatedAt, l.UpdatedAt)
+		attrs, l.ImageURLs, l.Status, streetParam(l.Street), l.CreatedAt, l.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -163,9 +164,9 @@ func (r *PostgresRepository) Update(ctx context.Context, l *model.Listing) error
 	}
 	_, err = r.pool.Exec(ctx,
 		`UPDATE listings SET title=$2, description=$3, price_cents=$4, condition=$5, category_id=$6, location_id=$7,
-		 attributes=$8, image_urls=$9, status=$10, updated_at=$11 WHERE id=$1`,
+		 attributes=$8, image_urls=$9, status=$10, street=$11, updated_at=$12 WHERE id=$1`,
 		l.ID, l.Title, l.Description, l.PriceCents, l.Condition, l.CategoryID, l.LocationID,
-		attrs, l.ImageURLs, l.Status, l.UpdatedAt)
+		attrs, l.ImageURLs, l.Status, streetParam(l.Street), l.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("update listing: %w", err)
 	}
@@ -477,7 +478,7 @@ func scanListing(s scanner) (*model.Listing, error) {
 	var categoryName, locationName string
 	err := s.Scan(&l.ID, &l.SellerID, &l.Title, &l.Description, &l.PriceCents, &l.Condition, &l.CategoryID,
 		&l.LocationID, &attrs, &l.ImageURLs, &l.Status, &l.Views, &l.CreatedAt, &l.UpdatedAt,
-		&categoryName, &locationName, &l.Lat, &l.Lon)
+		&categoryName, &locationName, &l.Lat, &l.Lon, &l.LocationType, &l.Street)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -495,4 +496,13 @@ func scanListing(s scanner) (*model.Listing, error) {
 		l.Attributes = map[string]string{}
 	}
 	return &l, nil
+}
+
+// streetParam turns an empty street into NULL (the column is nullable and
+// "not set" should read back as "" via COALESCE, not as a literal empty row).
+func streetParam(street string) any {
+	if street == "" {
+		return nil
+	}
+	return street
 }

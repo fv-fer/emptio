@@ -176,7 +176,28 @@ func (c *Consumer) processTaxonomy(ctx context.Context, msg kafka.Message) error
 		}
 		cats = append(cats, cat)
 	}
-	c.Taxonomy.Apply(cats)
+	// The locations array is optional (snapshots predating it have none) —
+	// older consumers already tolerated that shape, and a missing array just
+	// means docs cannot be name-enriched until the next snapshot.
+	var locs []taxonomy.Location
+	if rawLocs, ok := data["locations"].([]interface{}); ok {
+		for _, rl := range rawLocs {
+			lm, ok := rl.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			loc := taxonomy.Location{
+				ID:   sharedavro.GetString(lm, "id"),
+				Type: sharedavro.GetString(lm, "type"),
+				Name: sharedavro.GetString(lm, "name"),
+			}
+			if p, ok := lm["parent_id"].(string); ok {
+				loc.ParentID = &p
+			}
+			locs = append(locs, loc)
+		}
+	}
+	c.Taxonomy.Apply(cats, locs)
 	return c.EnsureIndex(ctx)
 }
 
@@ -322,6 +343,15 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 			if lon, ok := data["lon"].(float64); ok {
 				doc["_geo"] = map[string]any{"lat": lat, "lng": lon}
 			}
+		}
+		// Display-only location enrichment: stamp the location row's name and
+		// type (neighbourhood vs city) so map popups and cards can show
+		// "Osijek". Docs written before the enrichment carried no
+		// location_name — consumers render gracefully without it until the
+		// listing is re-published.
+		if loc, ok := c.Taxonomy.Location(sharedavro.GetString(data, "location_id")); ok {
+			doc["location_name"] = loc.Name
+			doc["location_type"] = loc.Type
 		}
 		if attrs := typedAttrs(data, schema); len(attrs) > 0 {
 			doc["attrs"] = attrs

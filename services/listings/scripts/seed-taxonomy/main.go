@@ -81,7 +81,7 @@ func main() {
 		fmt.Printf("seeded %d locations\n", len(locs))
 	}
 
-	if err := seedtaxonomy.Publish(ctx, *brokers, *srURL, cats); err != nil {
+	if err := seedtaxonomy.Publish(ctx, *brokers, *srURL, cats, locs); err != nil {
 		log.Fatalf("publish taxonomy.changed: %v", err)
 	}
 	fmt.Println("published taxonomy.changed")

@@ -223,7 +223,7 @@ func TestCreateSuccess(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Road bike", "Lightweight", "used", 150000, "vehicles", "gornji-grad", map[string]string{"brand": "cannondale"}, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Road bike", "Lightweight", "used", 150000, "vehicles", "gornji-grad", "", map[string]string{"brand": "cannondale"}, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestCreateUnknownLocation(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "no-such-location", nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -278,12 +278,62 @@ func TestCreateUnknownLocation(t *testing.T) {
 	}
 }
 
+// street is optional free text: trimmed on store, empty when unset.
+func TestCreateStreetTrimmedAndStored(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "  Ulica grada 12  ", nil, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if l.Street != "Ulica grada 12" {
+		t.Fatalf("street = %q, want trimmed value", l.Street)
+	}
+	if repo.listing == nil || repo.listing.Street != "Ulica grada 12" {
+		t.Fatalf("repo did not receive the trimmed street: %+v", repo.listing)
+	}
+}
+
+func TestCreateStreetWhitespaceBecomesEmpty(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	svc := newSvc(repo, &mockPub{})
+
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "   ", nil, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if l.Street != "" {
+		t.Fatalf("street = %q, want empty", l.Street)
+	}
+}
+
+func TestCreateStreetTooLongRejected(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	long := strings.Repeat("a", 121)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", long, nil, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if repo.createCount != 0 {
+		t.Fatal("repo.CreateListing called with overlong street")
+	}
+	if len(pub.createdEvents) != 0 {
+		t.Fatal("published with overlong street")
+	}
+}
+
 func TestCreateUnknownLocationOnUpdate(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}, locExists: false}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "no-such-location", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -312,7 +362,7 @@ func TestCreateValidationFailures(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
-			_, err := svc.Create(context.Background(), "user-1", tc.title, "desc", "used", tc.priceCents, tc.categoryID, tc.locationID, nil, nil)
+			_, err := svc.Create(context.Background(), "user-1", tc.title, "desc", "used", tc.priceCents, tc.categoryID, tc.locationID, "", nil, nil)
 			var appErr *sharederrors.AppError
 			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 				t.Fatalf("expected invalid input, got %v", err)
@@ -331,7 +381,7 @@ func TestCreateNilAttributesPersistedAsEmptyMap(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if repo.listing == nil {
@@ -349,7 +399,7 @@ func TestCreatePublishFailureLoggedNotFatal(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{err: errors.New("kafka down")}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil); err != nil {
 		t.Fatalf("create must succeed despite publish failure, got %v", err)
 	}
 	if repo.createCount != 1 {
@@ -394,7 +444,7 @@ func TestUpdateNotFound(t *testing.T) {
 	repo := &mockRepo{}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "nope", "New title", "", "used", 100, "vehicles", "osijek", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "nope", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("expected not found, got %v", err)
@@ -408,7 +458,7 @@ func TestUpdateNotOwner(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "other-user", Status: model.StatusActive}}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "New title", "", "used", 100, "vehicles", "osijek", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("expected not found, got %v", err)
@@ -424,7 +474,7 @@ func TestUpdateNotOwner(t *testing.T) {
 func TestUpdateValidationFailures(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	svc := newSvc(repo, &mockPub{})
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "", "", "used", 100, "vehicles", "osijek", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "", "", "used", 100, "vehicles", "osijek", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -443,7 +493,7 @@ func TestUpdateSuccess(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Mountain bike", "hardtail", "used", 99900, "bikes", "centar", map[string]string{"size": "L"}, nil)
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Mountain bike", "hardtail", "used", 99900, "bikes", "centar", "", map[string]string{"size": "L"}, nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -632,7 +682,7 @@ func TestCreateNilImageURLsPersistedAsEmptySlice(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if repo.listing == nil {
@@ -658,7 +708,7 @@ func TestCreateInvalidImageURLs(t *testing.T) {
 		repo := &mockRepo{locExists: true}
 		pub := &mockPub{}
 		svc := newSvc(repo, pub)
-		_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", nil, urls)
+		_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, urls)
 		var appErr *sharederrors.AppError
 		if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 			t.Fatalf("urls %v: expected invalid input, got %v", urls, err)
@@ -680,7 +730,7 @@ func TestCreateValidImageURLsPassThrough(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 	urls := []string{"https://example.com/a.jpg", "http://localhost:8080/b.png"}
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", nil, urls)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, urls)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -696,7 +746,7 @@ func TestUpdateInvalidImageURLs(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "osijek", nil, []string{"not-a-url"})
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, []string{"not-a-url"})
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -725,7 +775,7 @@ func TestCreateValidAttributesPassSchema(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek",
+	l, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "true"}, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -745,7 +795,7 @@ func TestCreateMissingRequiredAttribute(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek",
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"fuel": "diesel"}, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -766,7 +816,7 @@ func TestCreateUnknownAttributeRejected(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek",
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"mileage_km": "45000", "fuel": "diesel", "horsepower": "300"}, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -785,7 +835,7 @@ func TestCreateInvalidAttributeType(t *testing.T) {
 	svc := newSvc(repo, &mockPub{})
 
 	// mileage_km is a number; a non-numeric value must be rejected.
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek",
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"mileage_km": "lots", "fuel": "diesel"}, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -796,7 +846,7 @@ func TestCreateInvalidAttributeType(t *testing.T) {
 	}
 
 	// Boolean attribute with a non-boolean value must be rejected.
-	_, err = svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek",
+	_, err = svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "yes"}, nil)
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input for boolean attr, got %v", err)
@@ -810,7 +860,7 @@ func TestCreateUnknownCategoryRejected(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(false)}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "nope", "osijek", nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "nope", "osijek", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -829,7 +879,7 @@ func TestUpdateValidAttributesPassSchema(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek",
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"mileage_km": "45000", "fuel": "diesel"}, nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
@@ -851,7 +901,7 @@ func TestUpdateInvalidAttributesRejected(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek",
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"fuel": "diesel"}, nil) // missing required mileage_km
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -871,7 +921,7 @@ func TestUpdateInvalidEnumValueRejected(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek",
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "",
 		map[string]string{"mileage_km": "45000", "fuel": "kerosene"}, nil) // not in allowed set
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -980,7 +1030,7 @@ func TestCreateConditionRoundTrip(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
-			l, err := svc.Create(context.Background(), "user-1", "Bike", "", cond, 100, "vehicles", "osijek", nil, nil)
+			l, err := svc.Create(context.Background(), "user-1", "Bike", "", cond, 100, "vehicles", "osijek", "", nil, nil)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}
@@ -995,7 +1045,7 @@ func TestCreateConditionDefaultsToUsed(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "", 100, "vehicles", "osijek", nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "", 100, "vehicles", "osijek", "", nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1008,7 +1058,7 @@ func TestCreateInvalidCondition(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "refurbished", 100, "vehicles", "osijek", nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "refurbished", 100, "vehicles", "osijek", "", nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -1019,7 +1069,7 @@ func TestUpdateCondition(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, Condition: model.ConditionUsed}, locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", model.ConditionNew, 100, "vehicles", "osijek", nil, nil)
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", model.ConditionNew, 100, "vehicles", "osijek", "", nil, nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}

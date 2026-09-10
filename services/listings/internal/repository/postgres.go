@@ -74,6 +74,9 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		// Unique-view counter: each (listing_id, user_id) row is inserted once,
 		// so views counts each person at most once (max 1 per person).
 		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS views BIGINT NOT NULL DEFAULT 0`,
+		// Optional seller-entered street name (free text, display-only — the
+		// map pin stays at the location centroid; never geocoded in v1).
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS street TEXT`,
 		`CREATE TABLE IF NOT EXISTS listing_views (
 			listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
 			user_id TEXT NOT NULL,

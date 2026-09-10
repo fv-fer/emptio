@@ -16,10 +16,10 @@ import (
 
 // Service is the handler's view of the listings service.
 type Service interface {
-	Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
+	Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
 	Get(ctx context.Context, id string) (*model.Listing, error)
 	List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error)
-	Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
+	Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, attributes map[string]string, imageURLs []string) (*model.Listing, error)
 	SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error)
 	Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error)
 	View(ctx context.Context, userID, listingID string) error
@@ -49,6 +49,7 @@ type listingBody struct {
 	PriceCents  int64             `json:"price_cents"`
 	CategoryID  string            `json:"category_id"`
 	LocationID  string            `json:"location_id"`
+	Street      string            `json:"street"`
 	Attributes  map[string]string `json:"attributes"`
 	ImageURLs   []string          `json:"image_urls"`
 }
@@ -64,7 +65,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
 		return
 	}
-	l, err := h.svc.Create(r.Context(), userID, b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Attributes, b.ImageURLs)
+	l, err := h.svc.Create(r.Context(), userID, b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Street, b.Attributes, b.ImageURLs)
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -105,7 +106,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
 		return
 	}
-	l, err := h.svc.Update(r.Context(), userID, r.PathValue("id"), b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Attributes, b.ImageURLs)
+	l, err := h.svc.Update(r.Context(), userID, r.PathValue("id"), b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Street, b.Attributes, b.ImageURLs)
 	if err != nil {
 		h.writeError(w, err)
 		return

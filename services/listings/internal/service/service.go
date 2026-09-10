@@ -59,10 +59,14 @@ func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
 	return &Service{repo: repo, pub: pub, logger: logger}
 }
 
-func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err
 	}
+	if err := validateStreet(street); err != nil {
+		return nil, err
+	}
+	street = strings.TrimSpace(street)
 	if condition == "" {
 		condition = model.ConditionUsed
 	}
@@ -94,6 +98,7 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 		Condition:   condition,
 		CategoryID:  categoryID,
 		LocationID:  locationID,
+		Street:      street,
 		Attributes:  attributes,
 		ImageURLs:   imageURLs,
 		Status:      model.StatusActive,
@@ -130,7 +135,7 @@ func (s *Service) List(ctx context.Context, locationID, categoryID string) ([]mo
 	return s.repo.List(ctx, locationID, categoryID)
 }
 
-func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -144,6 +149,10 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description, co
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err
 	}
+	if err := validateStreet(street); err != nil {
+		return nil, err
+	}
+	street = strings.TrimSpace(street)
 	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
@@ -164,6 +173,7 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description, co
 	}
 	l.Title, l.Description = title, description
 	l.PriceCents, l.Condition, l.CategoryID, l.LocationID = priceCents, condition, categoryID, locationID
+	l.Street = street
 	l.Attributes = attributes
 	l.ImageURLs = imageURLs
 	l.UpdatedAt = time.Now().UTC()
@@ -565,6 +575,21 @@ func validate(title string, priceCents int64, categoryID, locationID string) err
 func validateCondition(condition string) error {
 	if condition != model.ConditionNew && condition != model.ConditionUsed {
 		return sharederrors.ErrInvalidInput("condition must be new or used")
+	}
+	return nil
+}
+
+// maxStreetLen caps the optional seller-entered street line (free text,
+// display-only — a street name plus number fits comfortably; anything longer
+// is almost certainly a paste of a whole address block).
+const maxStreetLen = 120
+
+// validateStreet trims the optional street and rejects overlong input. Empty
+// (missing or whitespace-only) is valid and means "not set".
+func validateStreet(street string) error {
+	street = strings.TrimSpace(street)
+	if len(street) > maxStreetLen {
+		return sharederrors.ErrInvalidInput("street must be at most 120 characters")
 	}
 	return nil
 }

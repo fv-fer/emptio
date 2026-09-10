@@ -47,7 +47,7 @@ func TestRecordViewIncrementsIndexViews(t *testing.T) {
 	store.Apply([]taxonomy.Category{
 		{ID: "vehicles", Name: "Vehicles"},
 		{ID: "cars", Name: "Cars", ParentID: ptr("vehicles")},
-	})
+	}, nil)
 	idx := &indexerSearcher{}
 	svc := service.New(idx, store, nil, nil)
 	if err := svc.RecordView(context.Background(), "user-1", "lst-1", "cars", "loc-1", nil, time.Now()); err != nil {

@@ -18,7 +18,7 @@ func TestStoreInheritanceResolvedPerCategory(t *testing.T) {
 		{ID: "bikes", Name: "Bikes", ParentID: ptr("vehicles"), Attributes: []taxonomy.AttrDef{
 			{Key: "wheel_size_inch", Label: "Wheel", Type: taxonomy.TypeNumber, Searchable: true},
 		}},
-	})
+	}, nil)
 
 	if got := s.RootOf("cars"); got != "vehicles" {
 		t.Fatalf("RootOf(cars) = %q, want vehicles", got)
@@ -49,7 +49,7 @@ func TestStoreChildOverridesParentAttr(t *testing.T) {
 		{ID: "child", Name: "Child", ParentID: ptr("root"), Attributes: []taxonomy.AttrDef{
 			{Key: "material", Label: "Material (override)", Type: taxonomy.TypeString, Required: true},
 		}},
-	})
+	}, nil)
 
 	got := s.Schema("child")
 	if len(got) != 1 || got[0].Label != "Material (override)" || !got[0].Required {
@@ -73,7 +73,7 @@ func TestStoreGrandchildInheritsThroughParent(t *testing.T) {
 		{ID: "leaf", Name: "Leaf", ParentID: ptr("mid"), Attributes: []taxonomy.AttrDef{
 			{Key: "own", Label: "Own", Type: taxonomy.TypeBoolean, Searchable: true},
 		}},
-	})
+	}, nil)
 
 	got := s.Schema("leaf")
 	byKey := map[string]taxonomy.AttrDef{}
@@ -95,8 +95,8 @@ func TestStoreGrandchildInheritsThroughParent(t *testing.T) {
 
 func TestStoreApplyReplacesSnapshot(t *testing.T) {
 	s := taxonomy.NewStore()
-	s.Apply([]taxonomy.Category{{ID: "old", Name: "Old"}})
-	s.Apply([]taxonomy.Category{{ID: "new", Name: "New"}})
+	s.Apply([]taxonomy.Category{{ID: "old", Name: "Old"}}, nil)
+	s.Apply([]taxonomy.Category{{ID: "new", Name: "New"}}, nil)
 
 	if got := s.RootOf("old"); got != "" {
 		t.Fatalf("stale category must vanish after Apply, RootOf(old) = %q", got)
@@ -124,7 +124,7 @@ func TestStoreCardAttrsCuratedAndDerived(t *testing.T) {
 		// No curated card attrs: derived from the resolved (inherited)
 		// schema — non-boolean searchable first, booleans as padding.
 		{ID: "leaf", Name: "Leaf", ParentID: ptr("root")},
-	})
+	}, nil)
 
 	if got := s.CardAttrs("cars"); len(got) != 3 || got[0] != "year" || got[1] != "mileage_km" || got[2] != "color" {
 		t.Fatalf("CardAttrs(cars) = %v, want [year mileage_km color]", got)
@@ -134,5 +134,32 @@ func TestStoreCardAttrsCuratedAndDerived(t *testing.T) {
 	}
 	if got := s.CardAttrs("nope"); len(got) != 0 {
 		t.Fatalf("CardAttrs(nope) = %v, want empty", got)
+	}
+}
+
+// Locations ride the same snapshot: name/type lookups drive doc enrichment.
+func TestStoreLocationLookupAndSnapshotReplace(t *testing.T) {
+	s := taxonomy.NewStore()
+	s.Apply(nil, []taxonomy.Location{
+		{ID: "loc-osijek", Type: "city", Name: "Osijek"},
+		{ID: "loc-retfala", Type: "neighbourhood", Name: "Retfala", ParentID: ptr("loc-osijek")},
+	})
+
+	got, ok := s.Location("loc-retfala")
+	if !ok || got.Name != "Retfala" || got.Type != "neighbourhood" || got.ParentID == nil || *got.ParentID != "loc-osijek" {
+		t.Fatalf("Location(loc-retfala) = %+v, %v", got, ok)
+	}
+	got, ok = s.Location("loc-osijek")
+	if !ok || got.Name != "Osijek" || got.Type != "city" {
+		t.Fatalf("Location(loc-osijek) = %+v, %v", got, ok)
+	}
+	if _, ok := s.Location("nope"); ok {
+		t.Fatal("unknown location must not resolve")
+	}
+
+	// Snapshot semantics: a new Apply without locations clears the map.
+	s.Apply(nil, nil)
+	if _, ok := s.Location("loc-osijek"); ok {
+		t.Fatal("stale location must vanish after Apply")
 	}
 }

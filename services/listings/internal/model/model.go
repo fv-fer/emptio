@@ -35,23 +35,28 @@ var ValidReportReasons = map[string]bool{
 // Listing carries normalized taxonomy IDs (category_id/location_id) plus
 // display-only fields resolved by the repository JOINs: Category/Location are
 // the lookup names, Lat/Lon come from the location row (a neighbourhood row
-// when the listing points at one, else the city row).
+// when the listing points at one, else the city row). LocationType is that
+// row's type (country|county|city|neighbourhood) — map views size the
+// "approximate area" circle from it. Street is seller-entered free text
+// (display-only, never geocoded); empty when unset.
 type Listing struct {
-	ID          string            `json:"id"`
-	SellerID    string            `json:"seller_id"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	PriceCents  int64             `json:"price_cents"`
-	Condition   string            `json:"condition"`
-	CategoryID  string            `json:"category_id"`
-	LocationID  string            `json:"location_id"`
-	Category    string            `json:"category_name"`
-	Location    string            `json:"location_name"`
-	Lat         *float64          `json:"lat"`
-	Lon         *float64          `json:"lon"`
-	Attributes  map[string]string `json:"attributes"`
-	ImageURLs   []string          `json:"image_urls"`
-	Status      string            `json:"status"`
+	ID           string            `json:"id"`
+	SellerID     string            `json:"seller_id"`
+	Title        string            `json:"title"`
+	Description  string            `json:"description"`
+	PriceCents   int64             `json:"price_cents"`
+	Condition    string            `json:"condition"`
+	CategoryID   string            `json:"category_id"`
+	LocationID   string            `json:"location_id"`
+	Category     string            `json:"category_name"`
+	Location     string            `json:"location_name"`
+	LocationType string            `json:"location_type"`
+	Lat          *float64          `json:"lat"`
+	Lon          *float64          `json:"lon"`
+	Street       string            `json:"street"`
+	Attributes   map[string]string `json:"attributes"`
+	ImageURLs    []string          `json:"image_urls"`
+	Status       string            `json:"status"`
 	// Views counts unique viewers only: a (listing_id, user_id) row is
 	// inserted once in listing_views (see RecordView); the counter is bumped
 	// exactly when that insert actually lands.

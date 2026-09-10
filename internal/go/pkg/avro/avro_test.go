@@ -99,10 +99,75 @@ func TestEncodeStringKey(t *testing.T) {
 }
 
 func TestAllSchemasParse(t *testing.T) {
-	for _, name := range []string{"listing_event", "user_event", "media_event", "message_event", "payment_event", "trust_event"} {
+	for _, name := range []string{"listing_event", "user_event", "media_event", "message_event", "payment_event", "trust_event", "taxonomy_event"} {
 		if _, err := sharedavro.ParseSchema(name); err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}
+	}
+}
+
+// The taxonomy snapshot now carries the full location hierarchy. Rows carry
+// display fields + the parent link only: coordinates deliberately stay out of
+// this event (a listing's pin comes from the listing event, which resolves
+// the location row's centroid at publish time).
+func TestTaxonomyEventLocationsRoundTrip(t *testing.T) {
+	schema := sharedavro.TaxonomyEventSchema()
+	data := map[string]interface{}{
+		"type": "changed",
+		"categories": []map[string]interface{}{
+			{"id": "vehicles", "name": "Vehicles", "parent_id": nil, "attributes": []map[string]interface{}{}, "card_attrs": []interface{}{}},
+		},
+		"locations": []map[string]interface{}{
+			{"id": "hr-21-zagreb", "name": "Zagreb", "type": "city", "parent_id": nil},
+			{"id": "hr-21-zagreb-centar", "name": "Centar", "type": "neighbourhood", "parent_id": "hr-21-zagreb"},
+		},
+	}
+	raw, err := sharedavro.Encode(schema, data)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	got, err := sharedavro.Decode(schema, raw)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	locs, ok := got["locations"].([]interface{})
+	if !ok || len(locs) != 2 {
+		t.Fatalf("locations = %#v", got["locations"])
+	}
+	z := locs[0].(map[string]interface{})
+	if sharedavro.GetString(z, "id") != "hr-21-zagreb" || sharedavro.GetString(z, "type") != "city" {
+		t.Fatalf("location city = %#v", z)
+	}
+	if sharedavro.GetString(z, "name") != "Zagreb" {
+		t.Fatalf("location city name = %#v", z["name"])
+	}
+	if _, ok := z["lat"]; ok {
+		t.Fatalf("taxonomy locations must not carry coordinates: %#v", z)
+	}
+	hood := locs[1].(map[string]interface{})
+	if p := sharedavro.GetString(hood, "parent_id"); p != "hr-21-zagreb" {
+		t.Fatalf("hood parent_id = %q", p)
+	}
+}
+
+// Producers predating the locations field still encode (the field has a
+// default); consumers must not choke on its absence.
+func TestTaxonomyEventWithoutLocationsDecodes(t *testing.T) {
+	schema := sharedavro.TaxonomyEventSchema()
+	data := map[string]interface{}{
+		"type":       "changed",
+		"categories": []map[string]interface{}{},
+	}
+	raw, err := sharedavro.Encode(schema, data)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	got, err := sharedavro.Decode(schema, raw)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if _, ok := got["categories"]; !ok {
+		t.Fatalf("categories missing: %#v", got)
 	}
 }
 
