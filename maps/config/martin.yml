@@ -1,0 +1,35 @@
+# Martin config (v1.16.0) — self-hosted vector tiles for the web map
+# (Stage A of docs/plans/maps-selfhost.md).
+#
+# Mounted into the maps-tiles container (docker/maps.yml) at /config/martin.yml.
+# Container paths below match that fragment's volume mounts. PMTiles archives
+# are hot-reloaded from the data dir (build them with `make maps-build`).
+#
+# Endpoints this produces (browser-side, all on :3005):
+#   /croatia/{z}/{x}/{y}.pbf  + TileJSON at /croatia  (z0-14 detail archive)
+#   /region/{z}/{x}/{y}.pbf   + TileJSON at /region   (z0-8 basic neighbours)
+#   /style/bright             the map style (maps/style/bright.json)
+#   /font/Noto%20Sans...      glyphs generated from the Noto TTFs
+#   /sprite/ofm(.json|.png|@2x.*)  sprites generated from maps/sprites SVGs
+listen_addresses: "0.0.0.0:3000"
+
+pmtiles:
+  paths:
+    - /maps/data
+
+styles:
+  paths:
+    - /maps/style
+
+fonts:
+  paths:
+    - /maps/fonts
+
+sprites:
+  sources:
+    ofm: /maps/sprites
+
+cache:
+  # tiles are immutable per archive; browsers/CDNs may hold them
+  tile_expiry: 24h
+  expiry: 1h

@@ -1,0 +1,32 @@
+# Maps: self-hosted vector tiles (Stage A of docs/plans/maps-selfhost.md).
+# Included from the root docker-compose.yml. NOT routed through the
+# api-gateway (:8080 rate-limits 100 req/min, burst 10 — a panning map would
+# hammer it); the container gets its own host port :3005 (dev).
+#
+# One off-the-shelf container (Martin, single Rust binary) serves the whole
+# map asset surface: PMTiles as /{source}/{z}/{x}/{y}.pbf, the style, glyphs
+# (generated from Noto TTFs) and sprites (generated from SVGs) — see
+# maps/config/martin.yml. Archives are built with `make maps-build`.
+#
+# Profile "maps": NOT started by `make up` (needs built archives first) —
+# start with `make maps-up`. Bind mounts are read-only; archives swap by
+# restarting the container (or Martin's PMTiles hot reload).
+services:
+  maps-tiles:
+    image: ghcr.io/maplibre/martin:1.16.0
+    profiles: ["maps"]
+    command: ["--config", "/config/martin.yml"]
+    ports:
+      - "3005:3000"
+    volumes:
+      - ../maps/config/martin.yml:/config/martin.yml:ro
+      - ../maps/data:/maps/data:ro
+      - ../maps/style:/maps/style:ro
+      - ../maps/fonts:/maps/fonts:ro
+      - ../maps/sprites:/maps/sprites:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped

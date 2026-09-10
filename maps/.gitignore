@@ -1,0 +1,14 @@
+# maps/ (self-hosted tiles, docs/plans/maps-selfhost.md)
+#
+# Committed: style/bright.json + build-style.py (regenerate with
+# `make maps-style`), config/martin.yml, sprites/ SVGs (vendored from
+# OpenFreeMap styles, MIT — see sprites/README.md), fonts/ fetched by
+# `make maps-fonts` (OFL), scripts/*.sh, planetiler jar fetched by
+# `make maps-tools`.
+#
+# Ignored: everything that is downloaded/built/generated.
+data/
+scripts/planetiler.jar
+scripts/bin/
+scripts/out/
+fonts/*.ttf

@@ -2,7 +2,7 @@ COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
 TOPICS := listings.created listings.updated listings.status_changed listings.reported user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq
 
-.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run
+.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run maps
 
 up: ## start all infra + services, then create databases + topics
 	$(COMPOSE) up -d --wait --build
@@ -90,3 +90,16 @@ gen-schemas: ## copy canonical schemas into the shared avro package
 
 build:
 	$(COMPOSE) build
+
+# --- maps (Stage A: self-hosted tiles, docs/plans/maps-selfhost.md) --------
+# The maps pipeline + tile server live in maps/Makefile; the root only
+# forwards, so the pipeline's stages stay next to the assets they build.
+#   make maps              list the tasks
+#   make maps-<task>       download | tools | fonts | style | build |
+#                          up | down | logs
+# Command-line variables still reach the sub-make (`make maps-build FORCE=1`).
+maps-%:
+	@$(MAKE) --no-print-directory -C maps $*
+
+maps: ## list the maps tasks (make maps-<task>)
+	@$(MAKE) --no-print-directory -C maps help
