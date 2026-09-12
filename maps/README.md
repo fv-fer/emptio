@@ -57,6 +57,32 @@ JVM memory for planetiler: `JAVA_MEM=-Xmx5g` (default) — measured fits on a
 16-core/15 GB machine; Croatia ≈ 5 min, region ≈ 8 min, ~25 GB disk
 (extracts ~4.2 GB + merged ~4 GB + planetiler sources/temp).
 
+## When the map goes blank
+
+`/catalog` answering 200 proves nothing: Martin lists its sources from the
+config it parsed at startup, so a container that can no longer *read* the
+assets still reports a healthy catalog.
+
+The likely cause is the bind mounts. `maps/style`, `maps/config` and
+`maps/sprites` are mounted as directories, and a container keeps the inode it
+bound at start. A `git checkout` / `git pull` that takes the last file out of
+one of them makes git delete the (now empty) directory; putting the files back
+creates a new one, and the running container is left looking at a directory
+that no longer exists. Symptom: blank map, `/style/bright` → 404 while
+`/catalog` → 200, and `/maps/style` empty *inside* the container while the host
+sees the file.
+
+```bash
+docker compose exec maps-tiles ls /maps/style   # empty after a branch switch?
+make maps-up                                    # recreates the container
+curl -s -o /dev/null -w '%{http_code}\n' localhost:3005/style/bright
+```
+
+`make maps-up` force-recreates the container for exactly this reason, and the
+healthcheck in `docker/maps.yml` fetches the style and the sprite rather than
+`/health` — so a container in this state reports **unhealthy** (visible in
+`make ps`, and fatal to an `up --wait`) instead of quietly serving a 404.
+
 ## Style provenance
 
 `style/bright.json` is generated, not hand-edited: `build-style.py` rewrites

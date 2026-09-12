@@ -61,7 +61,14 @@ streets: ## data/streets.jsonl.gz — named streets for the sell-page autocomple
 	./scripts/build-streets.sh
 
 up: fonts ## (re)start just the tiles container — `make up` starts it too (archives must exist first)
-	$(COMPOSE) up -d --wait maps-tiles
+	@# --force-recreate, not a plain `up -d`: the style/sprites/fonts are bind
+	@# mounts of DIRECTORIES, and a running container keeps the inode it bound at
+	@# start. `git checkout` that empties maps/style (or config/sprites) makes git
+	@# delete the directory; bringing the files back creates a new one, and the
+	@# container then serves 404 for the style — a blank map, with /catalog still
+	@# answering 200. Recreating the container rebinds the current directories,
+	@# which makes this target the remedy for exactly that.
+	$(COMPOSE) up -d --wait --force-recreate maps-tiles
 	@echo "map tiles: http://localhost:3005 (style: http://localhost:3005/style/bright)"
 
 down: ## stop the tiles container
