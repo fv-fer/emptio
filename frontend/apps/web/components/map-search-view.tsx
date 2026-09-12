@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { AttributeField, Category, Listing, LocationNode, SearchQuery } from "@emptio/api";
 import { price } from "@emptio/api";
-import { geoFrom } from "@emptio/geo";
+import { geoFrom, PIN_VARIANT } from "@emptio/geo";
 import { gwClient } from "@/lib/gateway";
 import { hrefFor, pathHref } from "@/lib/search-params";
 import { SearchFilters } from "@/components/search-filters";
@@ -15,7 +15,7 @@ import {
 } from "@/components/map-base";
 import {
   CONDITION_LABELS, CURRENCY_SYMBOL, FILTERS_REMOVE_ARIA, LIST_VIEW,
-  MAP_ARIA_LABEL, MAP_CAP_NOTE, MAP_CLOSE_CARD_ARIA, MAP_EMPTY,
+  MAP_ARIA_LABEL, MAP_CAP_NOTE, MAP_EMPTY,
   MAP_EMPTY_LIST_CTA, MAP_ERROR, MAP_FILTERS_BUTTON, MAP_LOADING, MAP_NO_COORDS,
   MAP_OPEN_LISTING, MSG_RETRY, RESULTS_FOUND_SUFFIX, SOLD_BADGE,
 } from "@emptio/i18n";
@@ -37,12 +37,10 @@ interface Chip {
   href: string;
 }
 
-/** The mini listing card: hit plus the marker coordinate it anchors to
- *  (marker position in map space → card position on screen). `pinned` cards
- *  stay after the pointer leaves; hover cards are transient. */
+/** The mini listing card: the hovered hit plus the marker coordinate it
+ *  anchors to (marker position in map space → card position on screen). */
 interface CardState {
   hit: Listing;
-  pinned: boolean;
   lat: number;
   lng: number;
 }
@@ -51,7 +49,7 @@ interface CardState {
  *  pulling @types/geojson into the bundle). */
 interface PinFeature {
   type: "Feature";
-  properties: { id: string; status: string };
+  properties: { id: string };
   geometry: { type: "Point"; coordinates: [number, number] };
 }
 
@@ -103,11 +101,8 @@ export function MapSearchView({ initialParams }: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [taxo, setTaxo] = useState<{ cats: Category[]; cities: LocationNode[]; counties: LocationNode[] } | null>(null);
   const [defs, setDefs] = useState<AttributeField[]>([]);
-  const [pinnedCard, setPinnedCard] = useState<CardState | null>(null);
   const [hoveredCard, setHoveredCard] = useState<CardState | null>(null);
   const [cardPos, setCardPos] = useState<{ left: number; top: number } | null>(null);
-  // Bumped after map move/zoom so a pinned card re-anchors to its marker.
-  const [cardTick, setCardTick] = useState(0);
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MlMap | null>(null);
   const cardElRef = useRef<HTMLDivElement | null>(null);
@@ -116,10 +111,14 @@ export function MapSearchView({ initialParams }: Props) {
   // cancelled while the pointer sits on the card itself.
   const closeTimer = useRef<number | null>(null);
   const itemsRef = useRef<Listing[]>([]);
-  const pinnedRef = useRef<CardState | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const gw = useMemo(gwClient, []);
   const seq = useRef(0);
+  // The map's own click handlers outlive a render, so they navigate through a
+  // ref (same reason the hit list is mirrored in `itemsRef`).
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => { routerRef.current = router; }, [router]);
 
   // URL → params state. The hook re-renders on every (client-side)
   // navigation — chips, filters, back/forward — so the map refetches.
@@ -161,7 +160,6 @@ export function MapSearchView({ initialParams }: Props) {
   useEffect(() => {
     const run = ++seq.current;
     setPhase("loading");
-    setPinnedCard(null);
     setHoveredCard(null);
     const q = queryFromParams(params);
     void (async () => {
@@ -216,9 +214,8 @@ export function MapSearchView({ initialParams }: Props) {
       }
       if (!alive) return;
 
-      // Sources: `listings` is the clustered pin set; `selected` carries the
-      // one pinned card's marker so it can render above clusters and never
-      // merge into them.
+      // One clustered source holds every pin; `listings` is also what the
+      // click/hover handlers query for the listing under the pointer.
       map.addSource("listings", {
         type: "geojson",
         data: emptyFeatureCollection(),
@@ -226,7 +223,6 @@ export function MapSearchView({ initialParams }: Props) {
         clusterMaxZoom: 15,
         clusterRadius: 48,
       });
-      map.addSource("selected", { type: "geojson", data: emptyFeatureCollection() });
 
       map.addLayer({
         id: "clusters",
@@ -259,61 +255,33 @@ export function MapSearchView({ initialParams }: Props) {
         source: "listings",
         filter: ["!", ["has", "point_count"]],
         layout: {
-          "icon-image": ["case", ["==", ["get", "status"], "sold"], "pin-sold", "pin"],
+          // Every listing draws the same gold pin: status and pin precision
+          // are the card's business, not the glyph's (`@emptio/geo`).
+          "icon-image": PIN_VARIANT.id,
           "icon-size": 1,
           "icon-anchor": "bottom",
           "icon-allow-overlap": false,
         },
       });
-      // Rendered last → always on top; icon overlaps allowed so the pinned
-      // marker stays visible even in dense areas.
-      map.addLayer({
-        id: "pin-selected",
-        type: "symbol",
-        source: "selected",
-        layout: {
-          "icon-image": "pin-selected",
-          "icon-size": 1,
-          "icon-anchor": "bottom",
-          "icon-allow-overlap": true,
-        },
-      });
-
-      // Clicking empty map dismisses the pinned card (layer-targeted clicks
-      // below never run the map-level dismiss — the guard re-checks what is
-      // actually under the pointer).
-      map.on("click", (e) => {
-        const under = map!.queryRenderedFeatures(e.point, {
-          layers: ["pin-points", "pin-selected", "clusters"],
-        });
-        if (under.length === 0) {
-          setPinnedCard(null);
-          setHoveredCard(null);
-        }
-      });
 
       const hitById = (id: unknown): Listing | undefined =>
         itemsRef.current.find((i) => i.id === id);
 
-      // Click a pin → pin its card next to the marker.
+      // Click a pin → open that listing. The map is a viewport on the results,
+      // not a place to park a card: hovering previews, clicking navigates.
       map.on("click", "pin-points", (e) => {
         const f = e.features?.[0];
         if (!f || f.geometry.type !== "Point") return;
         const hit = hitById(f.properties?.id);
         if (!hit) return;
-        const [lng, lat] = f.geometry.coordinates as [number, number];
-        if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
-        setHoveredCard(null);
-        setPinnedCard({ hit, pinned: true, lat, lng });
+        routerRef.current.push("/listing/" + hit.id);
       });
 
       // Click a cluster → zoom in until it expands.
       map.on("click", "clusters", (e) => {
         const f = e.features?.[0];
         if (!f) return;
-        const top = map!.queryRenderedFeatures(e.point, {
-          layers: ["pin-points", "pin-selected"],
-        });
+        const top = map!.queryRenderedFeatures(e.point, { layers: ["pin-points"] });
         if (top.length > 0) return; // pointer actually hit a pin over the cluster
         const clusterId = f.properties?.cluster_id;
         if (typeof clusterId !== "number") return;
@@ -333,7 +301,7 @@ export function MapSearchView({ initialParams }: Props) {
         if (!hit) return;
         if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
         const [lng, lat] = f.geometry.coordinates as [number, number];
-        setHoveredCard({ hit, pinned: false, lat, lng });
+        setHoveredCard({ hit, lat, lng });
         map!.getCanvas().style.cursor = "pointer";
       });
       map.on("mouseleave", "pin-points", () => {
@@ -341,23 +309,18 @@ export function MapSearchView({ initialParams }: Props) {
         if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
         closeTimer.current = window.setTimeout(() => {
           closeTimer.current = null;
-          setHoveredCard((h) => (h && !h.pinned ? null : h));
+          setHoveredCard(null);
         }, 150);
       });
 
-      // Pan/zoom: transient hover cards close; a pinned card re-anchors to
-      // its marker once the view settles.
+      // Pan/zoom: the hover card belongs to a marker position, which a moving
+      // camera invalidates.
       const clearHover = () => {
         if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
         setHoveredCard(null);
       };
       map.on("movestart", clearHover);
       map.on("zoomstart", clearHover);
-      const settle = () => {
-        if (pinnedRef.current) setCardTick((t) => t + 1);
-      };
-      map.on("moveend", settle);
-      map.on("zoomend", settle);
 
       mapRef.current = map;
       // ?debug on the URL exposes the instance for console inspection.
@@ -379,9 +342,6 @@ export function MapSearchView({ initialParams }: Props) {
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
-  useEffect(() => {
-    pinnedRef.current = pinnedCard;
-  }, [pinnedCard]);
 
   // (Re)plot pins whenever the result set changes; fit the viewport to them.
   useEffect(() => {
@@ -396,7 +356,7 @@ export function MapSearchView({ initialParams }: Props) {
       if (!g) continue;
       feats.push({
         type: "Feature",
-        properties: { id: hit.id, status: hit.status ?? "active" },
+        properties: { id: hit.id },
         geometry: { type: "Point", coordinates: [g.lon, g.lat] },
       });
       minLat = Math.min(minLat, g.lat); maxLat = Math.max(maxLat, g.lat);
@@ -411,30 +371,9 @@ export function MapSearchView({ initialParams }: Props) {
     }
   }, [items, mapReady]);
 
-  // The pinned card's marker rides its own source so it never clusters and
-  // always draws on top.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const src = map.getSource("selected") as GeoJSONSource | undefined;
-    if (!src) return;
-    src.setData(
-      pinnedCard
-        ? {
-            type: "FeatureCollection",
-            features: [{
-              type: "Feature",
-              properties: { id: pinnedCard.hit.id, status: pinnedCard.hit.status ?? "active" },
-              geometry: { type: "Point", coordinates: [pinnedCard.lng, pinnedCard.lat] },
-            }],
-          }
-        : emptyFeatureCollection(),
-    );
-  }, [pinnedCard, mapReady]);
-
   // Anchor the mini card next to its marker, clamped to the map container
   // (flips to the other side of the pin when it would overflow the edge).
-  const card = hoveredCard ?? pinnedCard;
+  const card = hoveredCard;
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !card) {
@@ -462,7 +401,7 @@ export function MapSearchView({ initialParams }: Props) {
       setCardPos({ left, top });
     });
     return () => cancelAnimationFrame(raf);
-  }, [card, cardTick, mapReady]);
+  }, [card, mapReady]);
 
   const active = taxo?.cats.find((c) => c.id === selId);
   const mapHref = (extra: Record<string, string>) => pathHref("/map", params, extra);
@@ -573,11 +512,10 @@ export function MapSearchView({ initialParams }: Props) {
               if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
             }}
             onMouseLeave={() => {
-              if (card.pinned) return;
               if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
               closeTimer.current = window.setTimeout(() => {
                 closeTimer.current = null;
-                setHoveredCard((h) => (h && !h.pinned ? null : h));
+                setHoveredCard(null);
               }, 150);
             }}
           >
@@ -600,10 +538,6 @@ export function MapSearchView({ initialParams }: Props) {
                 <span className="map-card-open">{MAP_OPEN_LISTING} →</span>
               </span>
             </Link>
-            <button type="button" className="map-card-x" aria-label={MAP_CLOSE_CARD_ARIA}
-                    onClick={() => { setPinnedCard(null); setHoveredCard(null); }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="m6 6 12 12M18 6 6 18" /></svg>
-            </button>
           </div>
         )}
       </div>

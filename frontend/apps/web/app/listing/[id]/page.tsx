@@ -81,6 +81,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
                 locationType={l.location_type ?? null}
                 locationId={l.location_id ?? null}
                 categoryId={l.category_id}
+                pinSource={l.pin_source}
               />
             ) : (
               <div className="loc-card loc-card-static">

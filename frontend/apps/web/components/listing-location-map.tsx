@@ -2,15 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { boundsFor, radiusKmFor } from "@emptio/geo";
+import { boundsFor, PIN_VARIANT, radiusKmFor } from "@emptio/geo";
 import { pathHref } from "@/lib/search-params";
 import {
-  addPinIcons, circleFeature, COLORS, emptyFeatureCollection, initMapWorker,
+  addPinIcons, COLORS, emptyFeatureCollection, initMapWorker, locationMapFeatures,
   MAP_ATTRIBUTION, MAP_STYLE_URL, waitForStyleLoad,
 } from "@/components/map-base";
 import {
-  MAP_AREA_CAPTION, MAP_DETAIL_ARIA, MAP_LOCATION_UNAVAILABLE,
-  MAP_SEARCH_IN_AREA,
+  MAP_APPROX_NOTE, MAP_DETAIL_ARIA, MAP_LOCATION_UNAVAILABLE,
+  MAP_PIN_EXACT_NOTE, MAP_PIN_STREET_NOTE, MAP_SEARCH_IN_AREA,
 } from "@emptio/i18n";
 import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 
@@ -22,26 +22,35 @@ interface Props {
   locationType?: string | null;
   locationId?: string | null;
   categoryId?: string;
+  /** How the API resolved lat/lon: "location" (a per-listing spread around the
+   *  location centroid — approximate), "seller" (the seller placed it) or
+   *  "street" (resolved from the street name). */
+  pinSource?: string;
 }
 
 /**
  * Detail-page location map: pin at the listing's location centroid plus a
  * translucent "approximate area" ring sized from the location type (drawn
  * as a 96-gon — MapLibre has no geographic-radius circle), viewport fitted
- * to the area. The listing itself never stores exact coordinates — the pin
- * marks the centroid of its `locations` row.
+ * to the area.
  *
- * MapLibre GL is imported lazily inside an effect, so this module never
- * touches the DOM/`window` during SSR (the detail page is a server
- * component). A country-level listing (no sensible circle) gets the static
- * placeholder instead of a map.
+ * When the seller placed the point themselves (`pin_source` !== "location") the
+ * map tells the truth about it: no ring — an area circle around a point the
+ * seller marked would overstate nothing while the pin itself is exact — and a
+ * caption that says so. The glyph stays the same gold pin: how precise the
+ * coordinate is belongs in the caption, not in the marker. MapLibre GL is
+ * imported lazily inside an effect, so this module never touches the DOM/`window`
+ * during SSR (the detail page is a server component). A country-level listing
+ * (no sensible circle) gets the static placeholder instead of a map.
  */
 export function ListingLocationMap({
-  lat, lon, locationName, street, locationType, locationId, categoryId,
+  lat, lon, locationName, street, locationType, locationId, categoryId, pinSource,
 }: Props) {
   const elRef = useRef<HTMLDivElement | null>(null);
+  const exact = pinSource === "seller" || pinSource === "street";
   const radiusKm = radiusKmFor(locationType, locationId);
   const hasCircle = radiusKm != null && boundsFor(lat, lon, radiusKm) != null;
+  const note = exact ? (pinSource === "street" ? MAP_PIN_STREET_NOTE : MAP_PIN_EXACT_NOTE) : MAP_APPROX_NOTE;
 
   useEffect(() => {
     if (!hasCircle || radiusKm == null) return;
@@ -61,7 +70,7 @@ export function ListingLocationMap({
         style: MAP_STYLE_URL,
         attributionControl: false,
         center: [lon, lat],
-        zoom: 12,
+        zoom: exact ? 15 : 12,
       });
       map.addControl(new ml.NavigationControl({ showCompass: false }), "top-left");
       map.addControl(new ml.AttributionControl({ compact: true, customAttribution: MAP_ATTRIBUTION }), "bottom-right");
@@ -74,53 +83,55 @@ export function ListingLocationMap({
       }
       if (!alive) return;
       map.addSource("listing", { type: "geojson", data: emptyFeatureCollection() });
-      // Ring + fill for the approximate area, pin on top.
-      map.addLayer({
-        id: "area-fill",
-        type: "fill",
-        source: "listing",
-        filter: ["==", ["get", "kind"], "area"],
-        paint: { "fill-color": COLORS.accentStrong, "fill-opacity": 0.12 },
-      });
-      map.addLayer({
-        id: "area-line",
-        type: "line",
-        source: "listing",
-        filter: ["==", ["get", "kind"], "area"],
-        paint: {
-          "line-color": COLORS.accentStrong,
-          "line-width": 1.5,
-          "line-opacity": 0.55,
-        },
-      });
+      // Ring + fill for the approximate area (exact pins draw none), pin on top.
+      if (!exact) {
+        map.addLayer({
+          id: "area-fill",
+          type: "fill",
+          source: "listing",
+          filter: ["==", ["get", "kind"], "area"],
+          paint: { "fill-color": COLORS.accentStrong, "fill-opacity": 0.12 },
+        });
+        map.addLayer({
+          id: "area-line",
+          type: "line",
+          source: "listing",
+          filter: ["==", ["get", "kind"], "area"],
+          paint: {
+            "line-color": COLORS.accentStrong,
+            "line-width": 1.5,
+            "line-opacity": 0.55,
+          },
+        });
+      }
       map.addLayer({
         id: "pin",
         type: "symbol",
         source: "listing",
         filter: ["==", ["get", "kind"], "pin"],
         layout: {
-          "icon-image": "pin",
+          "icon-image": PIN_VARIANT.id,
           "icon-size": 1,
           "icon-anchor": "bottom",
           "icon-allow-overlap": true,
         },
       });
-      const area = circleFeature(lat, lon, radiusKm * 1000);
-      (map.getSource("listing") as GeoJSONSource).setData({
-        type: "FeatureCollection",
-        features: [
-          area,
-          {
-            type: "Feature",
-            properties: { kind: "pin" },
-            geometry: { type: "Point", coordinates: [lon, lat] },
-          },
-        ],
-      });
-      map.fitBounds([[bounds.west, bounds.south], [bounds.east, bounds.north]], {
-        padding: 26,
-        maxZoom: 14,
-      });
+      // Ring first (drawn under), pin on top — the same feature set the mobile
+      // detail map feeds into its own ShapeSource (`locationMapFeatures`), minus
+      // the ring when the point is exact.
+      (map.getSource("listing") as GeoJSONSource).setData(
+        locationMapFeatures(lat, lon, exact ? null : radiusKm),
+      );
+      if (exact) {
+        // Street-level view around a point the seller marked: the area fit would
+        // zoom out to the whole city and hide what the pin is claiming.
+        map.jumpTo({ center: [lon, lat], zoom: 15 });
+      } else {
+        map.fitBounds([[bounds.west, bounds.south], [bounds.east, bounds.north]], {
+          padding: 26,
+          maxZoom: 14,
+        });
+      }
       // The container has a fixed CSS height, but a late layout pass (fonts,
       // images) can still leave the map at 0×0 — re-measure on the next frame.
       raf = requestAnimationFrame(() => map?.resize());
@@ -134,7 +145,7 @@ export function ListingLocationMap({
       cancelAnimationFrame(raf);
       map?.remove();
     };
-  }, [lat, lon, radiusKm, hasCircle, locationName]);
+  }, [lat, lon, radiusKm, hasCircle, locationName, exact]);
 
   if (!hasCircle) {
     return (
@@ -165,7 +176,7 @@ export function ListingLocationMap({
       <div className="map-caption">
         <div className="map-caption-text">
           {street ? <strong>{street}</strong> : null}
-          {locationName ? <span>{MAP_AREA_CAPTION(locationName)}</span> : null}
+          {locationName ? <span>{`${locationName} (${note})`}</span> : null}
         </div>
         <Link className="btn btn-secondary" href={areaHref}>{MAP_SEARCH_IN_AREA}</Link>
       </div>

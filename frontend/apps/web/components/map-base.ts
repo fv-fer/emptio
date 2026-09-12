@@ -11,7 +11,17 @@
  * fallback (NEXT_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/bright
  * at build time). Data © OpenStreetMap contributors (ODbL), schema
  * © OpenMapTiles — every surface adds an AttributionControl.
+ *
+ * The palette, pin glyph and the map's GeoJSON payload builders live in
+ * `@emptio/geo` so the mobile app draws the identical icons and geometry
+ * (docs/plans/maps-mobile-parity.md); this module only holds what is
+ * web-specific: the style URL, the worker shim and canvas rasterization.
  */
+
+import { MAP_COLORS, PIN_SIZE, PIN_VARIANT, pinSvg } from "@emptio/geo";
+
+export { circleFeature, emptyFeatureCollection, locationMapFeatures } from "@emptio/geo";
+export type { AreaFeature, MapFeature, MapFeatureCollection, PinFeature } from "@emptio/geo";
 
 /**
  * Where the map style JSON lives. Defaults to the self-hosted Martin
@@ -20,7 +30,10 @@
  * path or the OpenFreeMap fallback).
  */
 export const MAP_STYLE_URL =
-  process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "http://localhost:3005/style/bright";
+  // `||`, not `??`: a set-but-empty value (a blank line copied into .env, a
+  // blank --build-arg) must fall back to the self-hosted default instead of
+  // producing an empty style URL and a silently blank map.
+  process.env.NEXT_PUBLIC_MAP_STYLE_URL || "http://localhost:3005/style/bright";
 
 export const MAP_ATTRIBUTION =
   '&copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> ' +
@@ -40,41 +53,10 @@ export function initMapWorker(ml: { setWorkerUrl(value: string): void }): void {
 }
 
 /**
- * Brand palette as hex. MapLibre paint/icon values are data (not CSS), so
- * they cannot read the oklch CSS variables — these are the token values
- * converted to sRGB (#0c72cb = --accent, #0058b6 = --accent-strong,
- * #5c646f = --muted).
+ * Brand palette as hex — re-exported from `@emptio/geo` (MapLibre paint/icon
+ * values are data, not CSS, so they cannot read the oklch CSS variables).
  */
-export const COLORS = {
-  accent: "#0c72cb",
-  accentStrong: "#0058b6",
-  muted: "#5c646f",
-  surface: "#ffffff",
-} as const;
-
-/** Logical pin size in CSS pixels (SVG viewBox is 24×26, drawn 36×40). */
-const PIN_W = 36;
-const PIN_H = 40;
-
-/** Teardrop pin markup, filled inline (a data-URI image cannot use classes
- *  or outer CSS). White outline + drop shadow keep it readable on any
- *  basemap; the tip (bottom-center) sits on the exact coordinate. */
-function pinMarkup(fill: string): string {
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${PIN_W}" height="${PIN_H}" viewBox="0 0 24 26" fill="none">` +
-    `<defs><filter id="s" x="-60%" y="-60%" width="220%" height="220%">` +
-    `<feDropShadow dx="0" dy="1" stdDeviation="1.6" flood-color="#000" flood-opacity="0.35"/></filter></defs>` +
-    `<g filter="url(#s)">` +
-    `<path d="M12 25s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z" fill="${fill}" stroke="#fff" stroke-width="1.5"/>` +
-    `<circle cx="12" cy="14" r="2.7" fill="#fff"/></g></svg>`
-  );
-}
-
-const PIN_IMAGES: Array<[string, string]> = [
-  ["pin", COLORS.accent],
-  ["pin-sold", COLORS.muted],
-  ["pin-selected", COLORS.accentStrong],
-];
+export const COLORS = MAP_COLORS;
 
 type AnyMap = { addImage(id: string, image: ImageBitmap, options?: { pixelRatio?: number }): void };
 
@@ -106,12 +88,12 @@ export async function addSvgIcon(
   map.addImage(id, await createImageBitmap(canvas), { pixelRatio: ratio });
 }
 
-/** Register the three pin variants (active / sold / selected) once the map
- *  style is loaded — layers referencing them must be added afterwards. */
+/** Register the pin icon once the map style is loaded — layers referencing it
+ *  must be added afterwards. The id, colour and glyph come from `@emptio/geo`,
+ *  shared with the mobile app, which ships the same pin as a PNG (`<Images>`
+ *  instead of `addImage`). */
 export async function addPinIcons(map: AnyMap): Promise<void> {
-  for (const [id, fill] of PIN_IMAGES) {
-    await addSvgIcon(map, id, pinMarkup(fill), PIN_W, PIN_H);
-  }
+  await addSvgIcon(map, PIN_VARIANT.id, pinSvg(PIN_VARIANT.fill), PIN_SIZE.width, PIN_SIZE.height);
 }
 
 type StyleMap = { isStyleLoaded(): boolean | void; once(type: string, listener: () => void): unknown };
@@ -125,41 +107,7 @@ export function waitForStyleLoad(map: StyleMap): Promise<void> {
   });
 }
 
-/** Approximate circle around a center, as an equirectangular polygon
- *  (111.32 km per degree; longitude scaled by cos(lat)) — MapLibre has no
- *  geographic-radius circle fill, so the "approximate area" ring of the
- *  detail map is drawn as a 96-gon. Radius error stays < 0.1% at 25 km. */
-export function circleFeature(
-  lat: number,
-  lon: number,
-  radiusM: number,
-  segments = 96,
-): {
-  type: "Feature";
-  properties: { kind: "area" };
-  geometry: { type: "Polygon"; coordinates: number[][][] };
-} {
-  const mPerDegLat = 111_320;
-  const mPerDegLng = 111_320 * Math.cos((lat * Math.PI) / 180);
-  const dLat = radiusM / mPerDegLat;
-  const dLng = radiusM / mPerDegLng;
-  const ring: number[][] = [];
-  for (let i = 0; i < segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    ring.push([lon + dLng * Math.sin(a), lat + dLat * Math.cos(a)]);
-  }
-  ring.push([...ring[0]]);
-  return {
-    type: "Feature",
-    properties: { kind: "area" },
-    geometry: { type: "Polygon", coordinates: [ring] },
-  };
-}
-
-/** Empty feature collection for sources that start with nothing plotted. */
-export function emptyFeatureCollection(): {
-  type: "FeatureCollection";
-  features: { type: "Feature"; geometry: { type: "Point" }; properties: Record<string, unknown> }[];
-} {
-  return { type: "FeatureCollection", features: [] };
-}
+/* The GeoJSON payload builders (`circleFeature`, `emptyFeatureCollection`,
+ * `locationMapFeatures`) are re-exported from `@emptio/geo` at the top of
+ * this file — they are deliberately not web-specific: the mobile app feeds
+ * the same features into its own `<ShapeSource>`. */
