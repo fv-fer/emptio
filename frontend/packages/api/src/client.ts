@@ -1,7 +1,8 @@
 import type {
   AttributeField, AuthUser, Category, ChatAttachment, Conversation, Listing,
-  LocationNode, MediaAsset, Message, RecommendationPage, RecommendationQuery,
-  SearchQuery, Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
+  ListingWrite, LocationNode, MediaAsset, Message, RecommendationPage,
+  RecommendationQuery, SearchQuery, Street, Tokens, VehicleEngine,
+  VehicleManufacturer, VehicleModel,
 } from "./types";
 
 export interface GatewayOptions {
@@ -113,9 +114,17 @@ export class GatewayClient {
   // ── listings ──
   listing(id: string) {
     return this.request<Listing>("/api/v1/listings/" + id);
-  }
-  createListing(body: Record<string, unknown>) {
+  }  createListing(body: ListingWrite) {
     return this.request<Listing>("/api/v1/listings", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** Street suggestions for the sell page's autocomplete, scoped to a location
+   *  (a city, or a neighbourhood that resolves to its city). Passing fewer than
+   *  two characters returns an empty list rather than every street in the city. */
+  streets(locationId: string, q: string, limit = 8) {
+    return this.request<{ streets: Street[] }>(
+      `/api/v1/locations/${encodeURIComponent(locationId)}/streets` + GatewayClient.qs({ q, limit }),
+    ).then((r) => r.streets ?? []);
   }
 
   // ── discovery ── search-service (params verified against the Go handlers)

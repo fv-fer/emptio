@@ -667,6 +667,37 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   .map-caption .btn { justify-content: center; width: 100%; }
 }
 
+/* Sell page: exact-location picker (drag or click the pin into place). The
+   marker is a DOM element because dragging is a DOM affordance in MapLibre GL;
+   its artwork still comes from @emptio/geo's pin, so it matches the pins the
+   browse and detail maps draw. */
+.pin-picker { display: grid; gap: 10px; }
+.pin-picker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pin-picker-label { font-size: 13px; font-weight: 650; }
+.pin-picker-hint { color: var(--muted); font-size: 12.5px; }
+.pin-picker-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pin-picker-state-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pin-picker-state-text strong { font-weight: 650; font-size: 14px; }
+.pin-picker-state-text span { color: var(--muted); font-size: 12.5px; }
+.pin-picker-warn { margin: 0; color: var(--danger); font-size: 12.5px; }
+.pin-picker-marker { cursor: grab; touch-action: none; background-repeat: no-repeat; background-size: contain; }
+.pin-picker-marker.is-dragging { cursor: grabbing; }
+
+/* Sell page: street autocomplete — a free-text input with suggestions from the
+   OSM street table of the chosen city (docs/plans/listing-pins.md, P2). Typing
+   a street the table does not know is always allowed: the pin is placed by
+   dragging, not by the text. */
+.combo { position: relative; }
+.combo .input { width: 100%; }
+.combo-list {
+  position: absolute; z-index: 1200; left: 0; right: 0; top: calc(100% + 4px);
+  max-height: 260px; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.14);
+}
+.combo-item { padding: 8px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.combo-item:hover, .combo-item.is-active { background: var(--fg-soft); }
+
 /* MapLibre chrome: frosted zoom buttons + compact attribution matching the
    app's glass look (the attribution itself is required by the OSM data
    licence; pins/clusters are WebGL layers now, no CSS icons). */

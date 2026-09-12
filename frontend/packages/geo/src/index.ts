@@ -3,25 +3,36 @@
  * surfaces. No dependencies, no platform APIs: everything here is math over
  * the location taxonomy + search hit shapes.
  *
- * emptio never stores per-listing coordinates: a listing points at a
- * `locations` row (country → county → city → neighbourhood) and the map
- * renders that row's centroid plus an "approximate area" circle. Exactness
- * is deliberately approximate — the circle only communicates scale
- * (whole city vs. one neighbourhood).
+ * A listing points at a `locations` row (country → county → city →
+ * neighbourhood), but the coordinates that reach the clients are the LISTING's
+ * resolved pin, not that row's raw centroid: the API spreads the centroid
+ * deterministically per listing (so listings sharing a location do not stack on
+ * one marker) and reports how it got there in `pin_source`. See
+ * docs/plans/listing-pins.md. The "approximate area" circle still communicates
+ * scale (whole city vs. one neighbourhood), so exactness stays deliberately
+ * approximate.
+ *
+ * Three sibling modules make up the package: this one (taxonomy + hit math),
+ * `map-style` (palette + pin glyph) and `map-features` (GeoJSON payloads).
  */
+
+export * from "./map-features";
+export * from "./map-style";
 
 /** The four `locations.type` values as carried by the listings API and the
  *  taxonomy snapshot. */
 export type LocationType = "country" | "county" | "city" | "neighbourhood";
 
-/** Default approximate radius (km) for each location type.
- *  - neighbourhood ≈ 1.75 km (a walkable quarter)
- *  - city ≈ 3 km default; big cities get a curated, larger radius
+/** Default approximate radius (km) for each location type. Deliberately
+ *  generous: the ring says "somewhere in this part of town", so a pin dropped
+ *  anywhere inside it stays a plausible place for the listing.
+ *  - neighbourhood ≈ 3 km (a walkable quarter, generously drawn)
+ *  - city ≈ 4.5 km default; big cities get a curated, larger radius
  *  - county ≈ 25 km (the whole županija)
  *  - country → no circle (null) */
 export const DEFAULT_RADIUS_KM: Record<Exclude<LocationType, "country">, number> = {
-  neighbourhood: 1.75,
-  city: 3,
+  neighbourhood: 3,
+  city: 4.5,
   county: 25,
 };
 
@@ -32,18 +43,18 @@ export const DEFAULT_RADIUS_KM: Record<Exclude<LocationType, "country">, number>
  * values are chosen so the circle roughly covers the built-up city.
  */
 export const CITY_RADII_KM: Record<string, number> = {
-  "hr-21-zagreb": 10.5,
-  "hr-17-split": 7,
-  "hr-08-rijeka": 5,
-  "hr-14-osijek": 4.5,
-  "hr-13-zadar": 4,
-  "hr-18-pula": 3.5,
-  "hr-19-dubrovnik": 3,
-  "hr-05-varazdin": 3.5,
-  "hr-04-karlovac": 3,
-  "hr-12-slavonski-brod": 3,
-  "hr-03-sisak": 3,
-  "hr-01-velika-gorica": 3,
+  "hr-21-zagreb": 15,
+  "hr-17-split": 10,
+  "hr-08-rijeka": 7.5,
+  "hr-14-osijek": 6.5,
+  "hr-13-zadar": 6,
+  "hr-18-pula": 5,
+  "hr-19-dubrovnik": 4.5,
+  "hr-05-varazdin": 5,
+  "hr-04-karlovac": 4.5,
+  "hr-12-slavonski-brod": 4.5,
+  "hr-03-sisak": 4.5,
+  "hr-01-velika-gorica": 4.5,
 };
 
 /**

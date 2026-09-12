@@ -257,6 +257,25 @@ export const SELL_PICK_CATEGORY_TITLE = "Odaberite kategoriju";
 export const SELL_PICK_CATEGORY_HINT = "Uđite u kategoriju i birajte do najdublje razine · GET /categories";
 export const SELL_CATEGORY_CHANGE = "Promijeni kategoriju";
 
+// Pin picker (docs/plans/listing-pins.md): the seller can place an exact point
+// on the map at any moment, and the location stays approximate until they do.
+export const SELL_PIN_LABEL = "Točna lokacija na karti";
+export const SELL_PIN_HINT = "Povucite iglu ili kliknite bilo gdje na karti.";
+export const SELL_PIN_STATE_APPROX = "Približna lokacija";
+export const SELL_PIN_STATE_APPROX_HINT = "Oglas se prikazuje u približnom području dok ne postavite iglu.";
+export const SELL_PIN_STATE_EXACT = "Točna lokacija";
+export const SELL_PIN_STATE_EXACT_HINT = "Kupci će vidjeti upravo ovu točku.";
+export const SELL_PIN_RESET = "Vrati na predloženu lokaciju";
+export const SELL_PIN_OUTSIDE_AREA = "Iglu ste postavili izvan približnog područja odabrane lokacije.";
+export const SELL_PIN_ARIA = "Karta za odabir točne lokacije oglasa";
+
+// Street autocomplete (P2): the field stays free text — suggestions come from
+// the OpenStreetMap street table of the chosen city, and typing something the
+// table does not know is always allowed.
+export const SELL_STREET_SUGGEST_ARIA = "Predložene ulice";
+export const SELL_STREET_SUGGEST_HINT = "Odaberite ulicu s popisa ili upišite svoju.";
+export const SELL_STREET_NO_MATCH = "Nema predložene ulice — upišite naziv i povucite iglu na kartu.";
+
 // Attribute section titles — big category schemas (>12 fields) are grouped
 // by topic in the sell details step instead of one flat list.
 export const SELL_ATTR_GROUP_BASIC = "Osnovno";
@@ -363,15 +382,25 @@ export const MAP_EMPTY_LIST_CTA = "Pogledaj rezultate kao listu";
 /** Shown when more matches exist than the map displays (fetch cap ~1000). */
 export const MAP_CAP_NOTE = (total: number) =>
   `Karta prikazuje prvih ${total} oglasa — suzite pretragu za cijeli popis.`;
-/** Hover/tap card on the map opens the listing. */
+/** Hover card on the map opens the listing (clicking a pin goes straight
+ *  there; the card is the browser's preview of that click). */
 export const MAP_OPEN_LISTING = "Otvori oglas";
-/** Close button on the map's pinned mini card. */
-export const MAP_CLOSE_CARD_ARIA = "Zatvori karticu";
 export const MAP_ARIA_LABEL = "Karta oglasa";
+/** Visible map credit (tiles © OpenMapTiles / data © OpenStreetMap, ODbL).
+ *  The web renders it through MapLibre's AttributionControl; the native map
+ *  has no equivalent for a self-hosted style that carries no `attribution`
+ *  field (embedding one there would double the credit in the browser), so
+ *  the mobile screens draw this line themselves. */
+export const MAP_ATTRIBUTION = "© OpenMapTiles © OpenStreetMap contributors";
 /** Marker/tile status fallback when a hit lacks coordinates. */
 export const MAP_NO_COORDS = "Oglas bez lokacije na karti";
 /** Detail-page map: the circle is approximate, not the exact address. */
 export const MAP_APPROX_NOTE = "približno područje";
+/** ...unless the seller placed the point themselves ("seller") or it resolved
+ *  to a street ("street") — then the pin IS the location and no area circle is
+ *  drawn around it (docs/plans/listing-pins.md). */
+export const MAP_PIN_EXACT_NOTE = "točna lokacija";
+export const MAP_PIN_STREET_NOTE = "ulica, približno";
 export const MAP_AREA_CAPTION = (name: string) => `${name} (${MAP_APPROX_NOTE})`;
 export const MAP_AREA_CAPTION_WITH_STREET = (street: string, name: string) =>
   `${street} · ${name} (${MAP_APPROX_NOTE})`;

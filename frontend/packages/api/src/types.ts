@@ -65,7 +65,7 @@ export interface Listing {
    *  map views size the approximate-area circle from it. */
   location_type?: string;
   /** Seller-entered street line (free text, display-only; empty when unset).
-   *  Never geocoded — the map pin stays at the location centroid. */
+   *  Never geocoded: the map point comes from pin_source below, not this text. */
   street?: string;
   seller_id?: string;
   status?: "active" | "sold" | "archived";
@@ -80,10 +80,57 @@ export interface Listing {
   image_urls?: string[];
   lat?: number;
   lon?: number;
+  /** How lat/lon were resolved: "location" = the deterministic per-listing
+   *  spread around the location row's centroid (approximate, and what the maps
+   *  label as such); "seller" = the point the seller placed on the sell page;
+   *  "street" = resolved from the street name. */
+  pin_source?: PinSource;
   /** Meilisearch geo object present on search hits (map pins). */
   _geo?: { lat: number; lng: number };
   created_at?: string;
   updated_at?: string;
+}
+
+/** Provenance of a listing's map point — see Listing.pin_source. */
+export type PinSource = "seller" | "street" | "location";
+
+/** One street suggested by the sell page's autocomplete
+ *  (`GET /api/v1/locations/{id}/streets`). Derived from OpenStreetMap and
+ *  scoped to the chosen city; `lat`/`lon` are the street's own point, which the
+ *  picker offers as the pin position. */
+export interface Street {
+  id: string;
+  city_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  /** How many OSM way pieces were merged into this street — a popularity proxy
+   *  the ranking uses, and a hint that the name is a real, mapped street. */
+  segment_count: number;
+}
+
+/** The two conditions the API accepts. */
+export type ListingCondition = "new" | "used";
+
+/** Body for creating or updating a listing. Typed rather than a loose record so
+ *  the compiler catches the required quartet — the mobile sell screen shipped
+ *  without location_id, which the API rejects with a 400. `pin_lat` + `pin_lon`
+ *  are optional and must be sent together; omitting both means "no exact point"
+ *  (the API then spreads the location centroid, and an update clears any
+ *  existing pin). */
+export interface ListingWrite {
+  title: string;
+  price_cents: number;
+  category_id: string;
+  location_id: string;
+  description?: string;
+  condition?: ListingCondition;
+  street?: string;
+  attributes?: Record<string, string>;
+  image_urls?: string[];
+  pin_lat?: number;
+  pin_lon?: number;
+  pin_source?: PinSource;
 }
 
 export interface RecommendationPage {

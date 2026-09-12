@@ -1,10 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { AttributeField, Category, Listing, LocationNode, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { AttributeField, Category, Listing, ListingCondition, LocationNode, PinSource, Street, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { price as formatPrice } from "@emptio/api";
+import { radiusKmFor } from "@emptio/geo";
 import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
 import { ColorChips } from "@/components/color-field";
+import { PinPickerMap, type PickedPin } from "@/components/pin-picker-map";
 import { gwClient } from "@/lib/gateway";
 import {
   BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
@@ -24,7 +26,9 @@ import {
   SELL_GATE_TITLE, SELL_ITEM_DETAILS_HINT, SELL_ITEM_DETAILS_TITLE,
   SELL_LOCATION_HINT, SELL_LOCATION_TITLE, SELL_PHOTO_COUNT_PREFIX,
   SELL_PHOTOS_HINT, SELL_PHOTOS_LABEL, SELL_PHOTOS_REORDER_HINT, SELL_PICK_CATEGORY_HINT,
-  SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
+  SELL_PICK_CATEGORY_TITLE, SELL_CATEGORY_CHANGE, SELL_PIN_ARIA, SELL_PIN_LABEL,
+  SELL_PIN_STATE_APPROX, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
+  SELL_STREET_NO_MATCH, SELL_STREET_SUGGEST_ARIA, SELL_STREET_SUGGEST_HINT,
   SELL_REVIEW_TITLE, SELL_STEPS,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
   SOMETHING_WENT_WRONG, STREET_LABEL, STREET_PLACEHOLDER, VEHICLE_ENGINE_LABEL,
@@ -105,8 +109,87 @@ export default function SellPage() {
   const [city, setCity] = useState("");
   const [hood, setHood] = useState("");
   // Optional free-text street line ("Ulica (neobavezno)") — display-only,
-  // never geocoded: the pin/circle stay at the location centroid.
+  // never geocoded: it does not move the pin (docs/plans/listing-pins.md).
   const [street, setStreet] = useState("");
+  // The seller's own point, placed on the map (drag or click). Null = the
+  // listing stays approximate and the API spreads its location centroid.
+  // `source` records how it got there: "seller" once the seller placed it
+  // themselves, "street" when they accepted a suggestion — and a suggestion
+  // never overrides a seller-placed point (docs/plans/listing-pins.md).
+  const [pin, setPin] = useState<(PickedPin & { source: PinSource }) | null>(null);
+  // Street autocomplete state: the field stays free text, suggestions are the
+  // OSM street table of the chosen city.
+  const [suggestions, setSuggestions] = useState<Street[]>([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeSuggest, setActiveSuggest] = useState(-1);
+  const [suggestEmpty, setSuggestEmpty] = useState(false);
+
+  // Debounced street suggestions (docs/plans/listing-pins.md, P2). Scoped to the
+  // chosen city; anything shorter than two characters is not worth asking for
+  // (the API answers with an empty list anyway). A missing suggestion is a
+  // normal outcome, never an error: the seller types what they want and drags
+  // the pin.
+  useEffect(() => {
+    const q = street.trim();
+    if (!city || q.length < 2) {
+      setSuggestions([]);
+      setSuggestOpen(false);
+      setSuggestEmpty(false);
+      return;
+    }
+    const seq = ++suggestSeq.current;
+    const timer = setTimeout(() => {
+      gwClient()
+        .streets(city, q, 6)
+        .then((list) => {
+          if (seq !== suggestSeq.current) return;
+          setSuggestions(list);
+          setSuggestEmpty(list.length === 0);
+          setSuggestOpen(list.length > 0);
+          setActiveSuggest(-1);
+        })
+        .catch(() => {
+          if (seq !== suggestSeq.current) return;
+          setSuggestions([]);
+          setSuggestOpen(false);
+          setSuggestEmpty(false);
+        });
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [street, city]);
+
+  /** Accepting a suggestion fills the canonical street name and PROPOSES a
+   *  position — it never overrides a point the seller placed themselves. */
+  function pickStreet(s: Street) {
+    setStreet(s.name);
+    setSuggestions([]);
+    setSuggestOpen(false);
+    setSuggestEmpty(false);
+    setActiveSuggest(-1);
+    setPin((prev) =>
+      prev?.source === "seller" ? prev : { lat: s.lat, lon: s.lon, source: "street" },
+    );
+  }
+
+  function onStreetKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") {
+      setSuggestOpen(false);
+      setActiveSuggest(-1);
+      return;
+    }
+    if (suggestions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSuggestOpen(true);
+      setActiveSuggest((i) => Math.min(i + 1, suggestions.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggest((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter" && suggestOpen && activeSuggest >= 0) {
+      e.preventDefault();
+      pickStreet(suggestions[activeSuggest]);
+    }
+  }
   // Manufacturer → model catalog cascade (with an engine step for vehicles).
   // Visible when the chosen category has manufacturers; picking fills
   // brand/model (and, for vehicles, the normalized engine spec attributes)
@@ -119,7 +202,7 @@ export default function SellPage() {
   const [vehModel, setVehModel] = useState("");
   const [vehEngine, setVehEngine] = useState("");
   const [price, setPrice] = useState("");
-  const [condition, setCondition] = useState("new");
+  const [condition, setCondition] = useState<ListingCondition>("new");
   const [publishing, setPublishing] = useState(false);
   const [publishFailed, setPublishFailed] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
@@ -128,6 +211,9 @@ export default function SellPage() {
   // Monotonic request counter: stale category/location responses (a slow
   // fetch resolving after the user moved on) must not overwrite newer ones.
   const reqSeq = useRef(0);
+  // Separate sequence for the street lookups: a slow suggestion response must
+  // never overwrite a newer one (or a newer category/location fetch).
+  const suggestSeq = useRef(0);
   // Attribute keys currently filled by the catalog cascade; clearing the
   // cascade (or re-picking) removes exactly these before applying new fills.
   const autoKeys = useRef<string[]>([]);
@@ -289,12 +375,14 @@ export default function SellPage() {
     setHood("");
     setHoods([]);
     setStreet("");
+    setPin(null);
   }
 
   async function pickCity(id: string) {
     const seq = ++reqSeq.current;
     setCity(id); setHood("");
     setStreet("");
+    setPin(null);
     try {
       const kids = await gw.locations(id);
       if (seq === reqSeq.current) setHoods(kids);
@@ -435,9 +523,12 @@ export default function SellPage() {
   }, [vehEngines]);
 
   const leaf = path[path.length - 1];
-  // Review/preview derivations: the resolved location name (neighbourhood
-  // first, then its city) and the trimmed optional street line.
-  const locName = hoods.find((h) => h.id === hood)?.name ?? cities.find((c) => c.id === city)?.name ?? "";
+  // Review/preview derivations: the resolved location row (neighbourhood first,
+  // then its city) — its name for the caption and its centroid/type for the pin
+  // picker (the ring is sized from the type exactly like the detail map's).
+  const locRow = hoods.find((h) => h.id === hood) ?? cities.find((c) => c.id === city);
+  const locName = locRow?.name ?? "";
+  const pinRadiusKm = radiusKmFor(locRow?.type, locRow?.id);
   const streetValue = street.trim();
   const readyPhotos = photos.filter((p) => p.status === "ready");
   // The cover/thumbnail is the first *ready* photo (its array position) —
@@ -551,6 +642,10 @@ export default function SellPage() {
         image_urls: readyPhotos.map((p) => p.url ?? p.id),
         // Street is optional: empty/absent = unset on the backend.
         ...(streetValue ? { street: streetValue } : {}),
+        // The seller's own point ("seller"), or one proposed by a street
+        // suggestion they accepted ("street"). Absent = the listing keeps its
+        // approximate location and the API spreads the location centroid.
+        ...(pin ? { pin_lat: pin.lat, pin_lon: pin.lon, pin_source: pin.source } : {}),
       });
       setPublished(created);
     } catch {
@@ -822,23 +917,59 @@ export default function SellPage() {
           {hoods.length > 0 && (
             <div className="field">
               <label htmlFor="hood">{NEIGHBOURHOOD_LABEL}</label>
-              <select className="select" id="hood" value={hood} onChange={(e) => setHood(e.target.value)}>
+              <select className="select" id="hood" value={hood} onChange={(e) => { setHood(e.target.value); setPin(null); }}>
                 <option value="">{NEIGHBOURHOOD_OPTIONAL}</option>
                 {hoods.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
               </select>
             </div>
           )}
-          {/* Optional street line — appears once a city is chosen (under the
-              neighbourhood select, or under the city select when the city has
-              no neighbourhoods). Display-only: no geocoding, the map pin stays
-              on the location centroid. */}
+          {/* Optional street line — appears once a city is chosen. Free text
+              with suggestions from the OSM street table of that city; picking
+              one only *proposes* the pin, and typing something the table does
+              not know is always allowed (the seller drags the pin instead). */}
           {city && (
             <div className="field">
               <label htmlFor="street">{STREET_LABEL}</label>
-              <input className="input" id="street" value={street}
-                     onChange={(e) => setStreet(e.target.value)}
-                     placeholder={STREET_PLACEHOLDER} maxLength={120}
-                     autoComplete="street-address" />
+              <div className="combo">
+                <input className="input" id="street" value={street}
+                       onChange={(e) => setStreet(e.target.value)}
+                       onKeyDown={onStreetKeyDown}
+                       onFocus={() => { if (suggestions.length > 0) setSuggestOpen(true); }}
+                       placeholder={STREET_PLACEHOLDER} maxLength={120}
+                       autoComplete="off" role="combobox" aria-expanded={suggestOpen}
+                       aria-autocomplete="list" aria-controls="street-suggestions"
+                       aria-activedescendant={activeSuggest >= 0 ? `street-suggestion-${activeSuggest}` : undefined} />
+                {suggestOpen && (
+                  <ul className="combo-list" id="street-suggestions" role="listbox" aria-label={SELL_STREET_SUGGEST_ARIA}>
+                    {suggestions.map((s, i) => (
+                      <li key={s.id} id={`street-suggestion-${i}`} role="option" aria-selected={i === activeSuggest}
+                          className={i === activeSuggest ? "combo-item is-active" : "combo-item"}
+                          onMouseDown={(e) => { e.preventDefault(); pickStreet(s); }}>
+                        {s.name}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              {(suggestOpen || suggestEmpty) && (
+                <span className="hint">{suggestOpen ? SELL_STREET_SUGGEST_HINT : SELL_STREET_NO_MATCH}</span>
+              )}
+            </div>
+          )}
+          {/* Exact-location picker: the area the listing belongs to, plus a pin
+              the seller can drag or click into place at any moment. Absent for
+              locations without coordinates (none in the seeded taxonomy). */}
+          {locRow?.lat != null && locRow?.lon != null && (
+            <div className="field" style={{ marginTop: 18 }}>
+              <PinPickerMap
+                lat={locRow.lat}
+                lon={locRow.lon}
+                radiusKm={pinRadiusKm}
+                pin={pin}
+                onPinChange={(p) => setPin({ ...p, source: "seller" })}
+                onPinReset={() => setPin(null)}
+                ariaLabel={SELL_PIN_ARIA}
+              />
             </div>
           )}
           <div className="field">
@@ -847,7 +978,7 @@ export default function SellPage() {
                    placeholder={PRICE_EXAMPLE_PLACEHOLDER} style={{ maxWidth: 180 }} />
           </div>
           <div className="seg" style={{ marginBottom: 18 }}>
-            {["new", "used"].map((c) => (
+            {(["new", "used"] as const).map((c) => (
               <label key={c}>
                 <input type="radio" name="cond" checked={condition === c} onChange={() => setCondition(c)} />
                 {CONDITION_LABELS[c]}
@@ -884,6 +1015,10 @@ export default function SellPage() {
                 <div className="review-row"><dt>{REVIEW_STREET_LABEL}</dt><dd>{streetValue}</dd></div>
               )}
               <div className="review-row"><dt>{REVIEW_PRICE_LABEL}</dt><dd>{CURRENCY_SYMBOL}{price || "na upit"} · {CONDITION_LABELS[condition]}</dd></div>
+              <div className="review-row">
+                <dt>{SELL_PIN_LABEL}</dt>
+                <dd className="num">{pin ? `${pin.lat.toFixed(5)}, ${pin.lon.toFixed(5)}` : SELL_PIN_STATE_APPROX}</dd>
+              </div>
               <div className="review-row"><dt>{REVIEW_PHOTOS_READY_LABEL}</dt><dd className="num">{readyPhotos.length}</dd></div>
             </dl>
           </div>
