@@ -113,6 +113,44 @@ services:
       postgres:
         condition: service_healthy
 
+  # One-shot search-index refresh (make republish). Not a seeder: it re-emits
+  # listings.updated for every live listing so the index picks up the re-resolved
+  # pin coordinates (docs/plans/listing-pins.md). Shares the "seed" profile so
+  # `make up` never starts it as a daemon.
+  republish:
+    build:
+      context: ..
+      dockerfile: services/listings/Dockerfile
+      target: republish
+    profiles: ["seed"]
+    environment:
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+
+  # One-shot street-name loader (make load-streets): converges the streets table
+  # to the artifact built by `make maps-streets` (docs/plans/listing-pins.md).
+  # maps/data is gitignored, so the artifact is mounted rather than baked in.
+  load-streets:
+    build:
+      context: ..
+      dockerfile: services/listings/Dockerfile
+      target: load-streets
+    profiles: ["seed"]
+    environment:
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      STREETS_FILE: /streets/streets.jsonl.gz
+    volumes:
+      - ../maps/data:/streets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   search-service:
     build:
       context: ..
@@ -224,6 +262,10 @@ services:
         # Baked into the browser bundle at build time; browsers reach the
         # gateway through the host-mapped :8080 port.
         NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:8080}
+        # Same story for the map style: the browser fetches the style — and
+        # the vector tiles it references — from the self-hosted Martin
+        # container (docker/maps.yml, its own host port, never the gateway).
+        NEXT_PUBLIC_MAP_STYLE_URL: ${NEXT_PUBLIC_MAP_STYLE_URL:-http://localhost:3005/style/bright}
     environment:
       # Server components resolve the gateway inside the compose network.
       GATEWAY_URL: http://api-gateway:8080

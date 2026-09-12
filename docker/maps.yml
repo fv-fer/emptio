@@ -8,13 +8,19 @@
 # (generated from Noto TTFs) and sprites (generated from SVGs) — see
 # maps/config/martin.yml. Archives are built with `make maps-build`.
 #
-# Profile "maps": NOT started by `make up` (needs built archives first) —
-# start with `make maps-up`. Bind mounts are read-only; archives swap by
-# restarting the container (or Martin's PMTiles hot reload).
+# Part of the DEFAULT stack (no compose profile): `make up` / `make setup`
+# start it with everything else, because both apps fetch the style — and the
+# tiles it points at — straight from this container. A stack without it renders
+# blank maps, which is exactly the failure mode a profile gate caused.
+# Archives are built with `make maps-build`; without them Martin still starts
+# and still serves the style, but every tile request 404s, so `make up` prints
+# a reminder when maps/data/*.pmtiles is missing.
+#
+# Bind mounts are read-only; archives swap by restarting the container (or
+# Martin's PMTiles hot reload).
 services:
   maps-tiles:
     image: ghcr.io/maplibre/martin:1.16.0
-    profiles: ["maps"]
     command: ["--config", "/config/martin.yml"]
     ports:
       - "3005:3000"

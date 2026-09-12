@@ -1,8 +1,10 @@
 # maps/ — self-hosted map tiles (Stage A)
 
 Tile pipeline + assets for the web map. **Not a service** — serving is one
-off-the-shelf container (Martin) wired in `docker/maps.yml`; the pipeline
-runs on the host (java/curl/python + a cached osmium image). Plan + numbers:
+off-the-shelf container (Martin) wired into the default stack in
+`docker/maps.yml`, so `make up` / `make setup` start it with everything else
+(the apps render blank maps without it); the pipeline runs on the host
+(java/curl/python + a cached osmium image). Plan + numbers:
 `docs/plans/maps-selfhost.md`.
 
 ## What is served (Martin, host port :3005)
@@ -31,7 +33,9 @@ make maps-download   # 10 Geofabrik extracts -> maps/data (resume-friendly)
 make maps-build      # osmium merge 9 neighbours -> planetiler x2 -> both .pmtiles
                      #   (FORCE=1 rebuilds existing archives)
 make maps-style      # regenerate maps/style/bright.json from upstream
-make maps-up         # start the maps-tiles container (compose profile "maps")
+make maps-streets    # data/streets.jsonl.gz — named streets, for the sell page's
+                     #   street autocomplete (load with `make load-streets`)
+make maps-up         # (re)start just the maps-tiles container — `make up` does too
 ```
 
 `make maps-<task>` from the root and `make <task>` inside `maps/` are the
@@ -39,10 +43,13 @@ same thing, and command-line variables travel with it (`make maps-build
 FORCE=1`, `make maps-style MAP_BASE=http://tiles.example`).
 
 `maps/data/` and the font/jar artifacts are gitignored — everything
-regenerates from the three make targets above. Fresh clone:
+regenerates from the targets above. The tiles container, by contrast, is part
+of the default stack (no compose profile): `make up` / `make setup` start it
+alongside the services, and a stack without it renders blank maps. Fresh clone:
 
 ```bash
-make maps-tools maps-download maps-build maps-up
+make maps-tools maps-download maps-build
+make up                      # starts maps-tiles with the rest of the stack
 # verify: http://localhost:3005/style/bright (and /catalog)
 ```
 

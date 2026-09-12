@@ -106,11 +106,14 @@ comma/space-separated lists. Key entries:
 
 | Target | What it does |
 |---|---|
-| `setup` | First-boot bootstrap: infra → dbs/topics → services → taxonomy seed |
-| `up` / `down` / `ps` / `logs` / `clean` | Stack lifecycle |
+| `setup` | First-boot bootstrap: infra → dbs/topics → services → taxonomy + street lookup seeds |
+| `up` / `down` / `ps` / `logs` / `clean` | Stack lifecycle (includes the `maps-tiles` tile server the maps fetch from) |
 | `db` / `topics` | Create per-service databases + Kafka topics (idempotent, auto-create is off) |
 | `seed-taxonomy` | Decrypt + load `seed/*.enc` categories/attributes/locations, publish `taxonomy.changed` (docker) |
 | `seed-vehicles` | Decrypt + load the model catalogs (`seed/catalogs/**/*.enc`) into listings |
+| `republish` | Re-emit `listings.updated` for every live listing — refreshes the search index after pin coordinates change (idempotent) |
+| `load-streets` | Load `maps/data/streets.jsonl.gz` into PG: the sell page's street autocomplete (requires `make maps-streets`) |
+| `maps-*` | Map tile pipeline (`make maps` lists them): `download` / `tools` / `fonts` / `style` / `build` / `streets` / `up` / `down` / `logs` |
 | `seed-encrypt` / `seed-decrypt` | Seal/unseal EVERYTHING under `seed/` (plaintext `*.json` ⇄ `*.enc`; `SEED_PASSPHRASE`) |
 | `test` | `go test` in `internal/go` + every service's `tests/` (no infra needed) |
 | `test-repo` | Repository tests against real postgres (`TEST_DATABASE_URL`) |
@@ -133,6 +136,13 @@ in Confluent wire format. Canonical schemas live in `schemas/*.avsc` (edit
 there, run `make gen-schemas`). Topics: `listings.created/updated/status_changed`,
 `users.created/updated`, `media.processed`, `messages.created`, `trust.flagged`,
 `trust.category_suggested`, `taxonomy.changed`, plus per-service DLQs.
+
+A listing's map coordinates are resolved by the API (per-listing so that
+listings sharing a location do not stack on one marker), and the search
+document's `_geo` only changes when a listing is published — so after any change
+to how pins are resolved (today: the spread radius/algorithm in
+`services/listings/internal/model/pin.go`), run `make republish` to refresh the
+index. See `docs/plans/listing-pins.md`.
 
 ## Tests
 

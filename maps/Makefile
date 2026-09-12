@@ -6,8 +6,9 @@
 # `make -C maps <task>`. Same task names in both places.
 #
 # The pipeline runs on the host (java/curl/python3 + a cached local osmium
-# image); only `up` starts something long-running (Martin, compose profile
-# "maps", host port :3005). Server config: config/martin.yml; assets:
+# image); only `up` starts something long-running — Martin on host port :3005,
+# which the main stack already starts (docker/maps.yml carries no profile), so
+# `up` here just (re)starts that one container. Server config: config/martin.yml; assets:
 # style/, fonts/, sprites/. Everything downloaded/built is gitignored — see
 # .gitignore and README.md.
 
@@ -21,7 +22,7 @@ MAPS_PLANETILER_VER := v0.10.2
 MAPS_PMTILES_VER := v1.31.2
 
 .DEFAULT_GOAL := help
-.PHONY: help download tools fonts style build up down logs
+.PHONY: help download tools fonts style build streets up down logs
 
 help: ## list the maps tasks (root: `make maps`, here: `make help`)
 	@echo "maps tasks — root: make maps-<task> · here: make <task>"
@@ -56,8 +57,11 @@ style: ## regenerate style/bright.json from upstream OpenFreeMap bright (MAP_BAS
 build: ## merge neighbours + planetiler -> data/{croatia,region}.pmtiles (needs download + tools + java; FORCE=1 rebuilds)
 	./scripts/build.sh
 
-up: fonts ## start the tiles container (compose profile "maps"; archives must exist first)
-	$(COMPOSE) --profile maps up -d --wait maps-tiles
+streets: ## data/streets.jsonl.gz — named streets for the sell-page autocomplete (needs download; FORCE=1 rebuilds)
+	./scripts/build-streets.sh
+
+up: fonts ## (re)start just the tiles container — `make up` starts it too (archives must exist first)
+	$(COMPOSE) up -d --wait maps-tiles
 	@echo "map tiles: http://localhost:3005 (style: http://localhost:3005/style/bright)"
 
 down: ## stop the tiles container
