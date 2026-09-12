@@ -1,27 +1,27 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
-import MapView, { Circle, Marker } from "react-native-maps";
+import {
+  Camera, FillLayer, LineLayer, ShapeSource, SymbolLayer, type Expression,
+} from "@maplibre/maplibre-react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { price } from "@emptio/api";
 import { gw } from "@/src/api";
-import { boundsFor, geoFrom, radiusKmFor } from "@emptio/geo";
 import {
-  CURRENCY_SYMBOL, MAP_AREA_CAPTION, MAP_AREA_CAPTION_WITH_STREET, MAP_DETAIL_ARIA,
-  MAP_SEARCH_IN_AREA, SAMPLE_PHOTO,
+  boundsFor, geoFrom, locationMapFeatures, radiusKmFor, type MapFeatureCollection,
+} from "@emptio/geo";
+import {
+  MAP_AREA_RING, MAP_DETAIL_FIT_PADDING, MAP_DETAIL_HEIGHT, MapAttribution, MapCanvas,
+  fitBoundsStop, fitPointsStop, MAP_PIN_IMAGES, PIN_ICON,
+} from "@/lib/map";
+import {
+  CURRENCY_SYMBOL, MAP_APPROX_NOTE, MAP_DETAIL_ARIA, MAP_LOCATION_UNAVAILABLE,
+  MAP_PIN_EXACT_NOTE, MAP_PIN_STREET_NOTE, MAP_SEARCH_IN_AREA, SAMPLE_PHOTO,
 } from "@emptio/i18n";
 
-/** Initial viewport for the detail map: fit the approximate-area circle with a
- *  little padding; fall back to ~0.05° when the radius is null (country-level
- *  listings get a pin-only view). Deliberately approximate. */
-function regionForListing(lat: number, lon: number, radiusKm: number | null) {
-  const bounds = boundsFor(lat, lon, radiusKm);
-  return {
-    latitude: lat,
-    longitude: lon,
-    latitudeDelta: bounds ? (bounds.north - bounds.south) * 1.15 : 0.05,
-    longitudeDelta: bounds ? (bounds.east - bounds.west) * 1.15 : 0.05,
-  };
-}
+/** The ring and the pin travel in one source, told apart by their `kind`
+ *  property — same two filters the web layers use. */
+const AREA_FILTER: Expression = ["==", ["get", "kind"], "area"];
+const PIN_FILTER: Expression = ["==", ["get", "kind"], "pin"];
 
 export default function ListingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,10 +34,28 @@ export default function ListingDetail() {
 
   if (!listing) return <ActivityIndicator className="mt-10" color="#0c72cb" />;
 
-  // The pin sits on the location row's centroid; radiusKm scales the
-  // approximate-area circle (null = whole country → no circle).
+  // The pin sits on the resolved listing point; radiusKm scales the
+  // approximate-area ring (null = whole country → nothing to frame, so the
+  // card falls back to the static placeholder, exactly like the web).
   const coords = geoFrom(listing);
   const radiusKm = radiusKmFor(listing.location_type, listing.location_id);
+  const bounds = coords ? boundsFor(coords.lat, coords.lon, radiusKm) : null;
+  // A point the seller placed (or that resolved to a street) is exact: a
+  // neighbourhood-sized ring around it would misrepresent what the pin claims,
+  // so the card draws the pin alone and frames it tightly — the same rule the
+  // web's detail map follows (docs/plans/listing-pins.md).
+  const exact = listing.pin_source === "seller" || listing.pin_source === "street";
+  const note = exact
+    ? (listing.pin_source === "street" ? MAP_PIN_STREET_NOTE : MAP_PIN_EXACT_NOTE)
+    : MAP_APPROX_NOTE;
+  const area: MapFeatureCollection | null = coords
+    ? locationMapFeatures(coords.lat, coords.lon, exact ? null : radiusKm)
+    : null;
+  const cameraStop = coords && (exact || !bounds)
+    ? fitPointsStop([coords])
+    : bounds
+      ? fitBoundsStop(bounds, MAP_DETAIL_FIT_PADDING)
+      : null;
 
   return (
     <ScrollView className="flex-1 bg-surface" contentContainerClassName="p-4 gap-4">
@@ -62,32 +80,54 @@ export default function ListingDetail() {
           </Text>
         ) : null}
       </View>
-      {coords ? (
+      {area && coords && cameraStop ? (
         <View className="gap-2">
-          {/* react-native-maps works in Expo Go out of the box (bundled keys);
-              a standalone Android build needs a Google Maps API key (app.json). */}
+          {/* MapLibre React Native renders the same self-hosted style as the
+              web (lib/map/config.ts resolves Martin for this device), so the
+              card is the browser's: the resolved point plus a translucent ring
+              sized by location type — no ring when the seller placed the point
+              themselves. */}
           <View accessible accessibilityLabel={MAP_DETAIL_ARIA} className="overflow-hidden rounded-lg border border-border">
-            <MapView
-              style={{ height: 224 }}
-              initialRegion={regionForListing(coords.lat, coords.lon, radiusKm)}
-            >
-              <Marker coordinate={{ latitude: coords.lat, longitude: coords.lon }} pinColor="#0058b6" />
-              {radiusKm != null ? (
-                <Circle
-                  center={{ latitude: coords.lat, longitude: coords.lon }}
-                  radius={radiusKm * 1000}
-                  fillColor="rgba(12,114,203,0.12)"
-                  strokeColor="#0c72cb"
-                  strokeWidth={2}
+            <MapCanvas style={{ height: MAP_DETAIL_HEIGHT }}>
+              <Camera {...cameraStop} />
+              <ShapeSource id="listing" shape={area}>
+                {!exact && (
+                  <>
+                    <FillLayer
+                      id="area-fill"
+                      filter={AREA_FILTER}
+                      style={{ fillColor: MAP_AREA_RING.color, fillOpacity: MAP_AREA_RING.fillOpacity }}
+                    />
+                    <LineLayer
+                      id="area-line"
+                      filter={AREA_FILTER}
+                      style={{
+                        lineColor: MAP_AREA_RING.color,
+                        lineWidth: MAP_AREA_RING.lineWidth,
+                        lineOpacity: MAP_AREA_RING.lineOpacity,
+                      }}
+                    />
+                  </>
+                )}
+                <SymbolLayer
+                  id="listing-pin"
+                  filter={PIN_FILTER}
+                  style={{
+                    iconImage: PIN_ICON,
+                    iconSize: 1,
+                    iconAnchor: "bottom",
+                    iconAllowOverlap: true,
+                  }}
                 />
-              ) : null}
-            </MapView>
+              </ShapeSource>
+            </MapCanvas>
+            <MapAttribution className="bottom-1 right-2" />
           </View>
           {listing.location_name ? (
             <Text className="text-xs text-muted">
               {listing.street
-                ? MAP_AREA_CAPTION_WITH_STREET(listing.street, listing.location_name)
-                : MAP_AREA_CAPTION(listing.location_name)}
+                ? `${listing.street} · ${listing.location_name} (${note})`
+                : `${listing.location_name} (${note})`}
             </Text>
           ) : null}
           <Pressable
@@ -108,7 +148,20 @@ export default function ListingDetail() {
             <Text className="font-semibold text-accent">{MAP_SEARCH_IN_AREA}</Text>
           </Pressable>
         </View>
-      ) : null}
+      ) : (
+        /* Country-level listing (no sensible radius) or a location row
+           without coordinates: the web shows a static card instead of a map,
+           and so does this screen — a pin on the country centroid would
+           suggest a precision the listing does not have. */
+        <View className="flex-row items-center gap-3 rounded-lg border border-border p-3">
+          <Image source={MAP_PIN_IMAGES.pin} style={{ width: 22, height: 24 }} />
+          <View className="flex-1 gap-0.5">
+            {listing.street ? <Text className="font-semibold text-fg">{listing.street}</Text> : null}
+            {listing.location_name ? <Text className="text-sm text-muted">{listing.location_name}</Text> : null}
+            <Text className="text-xs text-muted">{MAP_LOCATION_UNAVAILABLE}</Text>
+          </View>
+        </View>
+      )}
       {listing.description ? <Text className="text-fg">{listing.description}</Text> : null}
       {listing.attributes && Object.keys(listing.attributes).length > 0 ? (
         <View className="rounded-lg border border-border">
