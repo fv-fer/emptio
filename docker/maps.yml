@@ -17,7 +17,15 @@
 # a reminder when maps/data/*.pmtiles is missing.
 #
 # Bind mounts are read-only; archives swap by restarting the container (or
-# Martin's PMTiles hot reload).
+# Martin's PMTiles hot reload). Because these are bind mounts of DIRECTORIES,
+# the container keeps whatever inode it bound at start: a `git checkout` that
+# removes the last file of maps/style, maps/config or maps/sprites makes git
+# delete the (now empty) directory, and re-creating it on the way back leaves
+# the running container looking at a removed inode — it answers /catalog and
+# /health normally while 404ing every style request, i.e. a blank map with no
+# error anywhere. Recreating the container rebinds the current directories
+# (`make maps-up` does exactly that); the healthcheck below fails loudly in the
+# meantime instead of letting the map silently stay empty.
 services:
   maps-tiles:
     image: ghcr.io/maplibre/martin:1.16.0
@@ -31,8 +39,19 @@ services:
       - ../maps/fonts:/maps/fonts:ro
       - ../maps/sprites:/maps/sprites:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      # Not `/health`, which only proves the process is up: fetch what the
+      # clients actually need from the mounts. The style is the first thing a
+      # map requests, so an empty maps/style is a blank map; the sprite covers
+      # the same failure for maps/sprites. Deliberately no tile check — a first
+      # boot without `make maps-build` has no archives yet and is still a
+      # usable stack (style serves, tiles 404 with a reminder from `make up`).
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/style/bright >/dev/null && wget -qO- http://127.0.0.1:3000/sprite/ofm.json >/dev/null"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      # Martin boots in about a second (the PMTiles index is lazy), so a short
+      # start period is plenty; four consecutive failures then report the
+      # container as unhealthy within a minute instead of staying "healthy"
+      # for two.
+      start_period: 20s
+      retries: 4
     restart: unless-stopped
