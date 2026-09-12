@@ -186,10 +186,16 @@ func toMap(evt model.ListingEvent) map[string]interface{} {
 	if condition == "" {
 		condition = "used"
 	}
+	pinSource := evt.PinSource
+	if pinSource == "" {
+		// Events built by hand (tests, scripts) predate pin_source: "approximate"
+		// is the safe reading, never "exact".
+		pinSource = model.PinSourceLocation
+	}
 	return map[string]interface{}{
 		"type": evt.Type, "id": evt.ID, "seller_id": evt.SellerID, "title": evt.Title,
 		"description": evt.Description, "price_cents": evt.PriceCents, "condition": condition, "category_id": evt.CategoryID,
-		"location_id": evt.LocationID, "lat": lat, "lon": lon,
+		"location_id": evt.LocationID, "lat": lat, "lon": lon, "pin_source": pinSource,
 		"attributes": attrs, "image_urls": imageURLs, "status": evt.Status,
 		"created_at": evt.CreatedAt.Unix(), "updated_at": evt.UpdatedAt.Unix(),
 	}

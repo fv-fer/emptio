@@ -18,6 +18,12 @@
     {"name": "image_urls", "type": {"type": "array", "items": "string"}, "default": []},
     {"name": "status", "type": {"type": "enum", "name": "ListingStatus", "symbols": ["active", "sold", "archived"]}},
     {"name": "created_at", "type": "long"},
-    {"name": "updated_at", "type": "long"}
+    {"name": "updated_at", "type": "long"},
+    {
+      "name": "pin_source",
+      "type": "string",
+      "default": "location",
+      "doc": "How lat/lon were resolved: 'location' = the deterministic per-listing spread around the location row's centroid; 'street' / 'seller' once the sell page can place a pin. Append new fields at the END of this record: consumers decode with their own embedded copy of the schema (sharedavro.DecodeKafka ignores the registry schema id), so a field inserted mid-record shifts every later field for a consumer that has not been rebuilt yet and the message decodes as garbage (observed: trust-service DLQ'd every event)."
+    }
   ]
 }

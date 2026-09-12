@@ -80,4 +80,5 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.HandleFunc("GET /api/v1/locations", h.ListCities)
 	mux.HandleFunc("GET /api/v1/locations/counties", h.ListCounties)
 	mux.HandleFunc("GET /api/v1/locations/{id}/children", h.ListNeighbourhoods)
+	mux.HandleFunc("GET /api/v1/locations/{id}/streets", h.Streets)
 }

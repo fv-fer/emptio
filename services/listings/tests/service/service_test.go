@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,17 @@ type mockRepo struct {
 	reportCountErr     error
 	viewFirst          bool
 	viewErr            error
+	reindexErr         error
+	reindexDone        bool
+	reindexCalls       int
+	location           *model.Location
+	locationErr        error
+	noLocation         bool
+	streets            []model.Street
+	streetErr          error
+	streetQuery        string
+	streetCity         string
+	streetLimit        int
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -157,6 +169,30 @@ func (m *mockRepo) LocationExists(_ context.Context, _ string) (bool, error) {
 	return m.locExists, nil
 }
 
+// LocationByID serves the pin sanity check and the street scope: tests that
+// submit a pin or look up streets either set m.location explicitly or fall back
+// to the Osijek fixture the others use.
+func (m *mockRepo) LocationByID(_ context.Context, id string) (*model.Location, error) {
+	if m.locationErr != nil {
+		return nil, m.locationErr
+	}
+	if m.noLocation {
+		return nil, nil
+	}
+	if m.location != nil {
+		return m.location, nil
+	}
+	lat, lon := 45.5549, 18.6955
+	return &model.Location{ID: id, Type: model.LocationTypeCity, Name: "Osijek", Lat: &lat, Lon: &lon}, nil
+}
+
+func (m *mockRepo) SearchStreets(_ context.Context, cityID, q string, limit int) ([]model.Street, error) {
+	m.streetQuery = q
+	m.streetCity = cityID
+	m.streetLimit = limit
+	return m.streets, m.streetErr
+}
+
 func (m *mockRepo) CreateReport(_ context.Context, _ *model.Report) error {
 	return m.reportErr
 }
@@ -171,6 +207,21 @@ func (m *mockRepo) RecordView(_ context.Context, _, _ string) (bool, error) {
 
 func (m *mockRepo) ListBySeller(_ context.Context, _ string) ([]model.Listing, error) {
 	return m.listings, m.listErr
+}
+
+// ListForReindex hands out the stored listings as one page and then an empty
+// one: enough to exercise Republish's publish loop and its termination without
+// a real keyset cursor.
+func (m *mockRepo) ListForReindex(_ context.Context, _ time.Time, _ string, _ int) ([]model.Listing, error) {
+	m.reindexCalls++
+	if m.reindexErr != nil {
+		return nil, m.reindexErr
+	}
+	if m.reindexDone || len(m.listings) == 0 {
+		return nil, nil
+	}
+	m.reindexDone = true
+	return m.listings, nil
 }
 
 type mockPub struct {
@@ -223,7 +274,7 @@ func TestCreateSuccess(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Road bike", "Lightweight", "used", 150000, "vehicles", "gornji-grad", "", map[string]string{"brand": "cannondale"}, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Road bike", "Lightweight", "used", 150000, "vehicles", "gornji-grad", "", nil, map[string]string{"brand": "cannondale"}, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -262,7 +313,7 @@ func TestCreateUnknownLocation(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -284,7 +335,7 @@ func TestCreateStreetTrimmedAndStored(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "  Ulica grada 12  ", nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "  Ulica grada 12  ", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -300,7 +351,7 @@ func TestCreateStreetWhitespaceBecomesEmpty(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	svc := newSvc(repo, &mockPub{})
 
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "   ", nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "   ", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -315,7 +366,7 @@ func TestCreateStreetTooLongRejected(t *testing.T) {
 	svc := newSvc(repo, pub)
 
 	long := strings.Repeat("a", 121)
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", long, nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", long, nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -333,7 +384,7 @@ func TestCreateUnknownLocationOnUpdate(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -362,7 +413,7 @@ func TestCreateValidationFailures(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
-			_, err := svc.Create(context.Background(), "user-1", tc.title, "desc", "used", tc.priceCents, tc.categoryID, tc.locationID, "", nil, nil)
+			_, err := svc.Create(context.Background(), "user-1", tc.title, "desc", "used", tc.priceCents, tc.categoryID, tc.locationID, "", nil, nil, nil)
 			var appErr *sharederrors.AppError
 			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 				t.Fatalf("expected invalid input, got %v", err)
@@ -381,7 +432,7 @@ func TestCreateNilAttributesPersistedAsEmptyMap(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if repo.listing == nil {
@@ -399,7 +450,7 @@ func TestCreatePublishFailureLoggedNotFatal(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{err: errors.New("kafka down")}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil); err != nil {
 		t.Fatalf("create must succeed despite publish failure, got %v", err)
 	}
 	if repo.createCount != 1 {
@@ -444,7 +495,7 @@ func TestUpdateNotFound(t *testing.T) {
 	repo := &mockRepo{}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "nope", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "nope", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("expected not found, got %v", err)
@@ -458,7 +509,7 @@ func TestUpdateNotOwner(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "other-user", Status: model.StatusActive}}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("expected not found, got %v", err)
@@ -474,7 +525,7 @@ func TestUpdateNotOwner(t *testing.T) {
 func TestUpdateValidationFailures(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	svc := newSvc(repo, &mockPub{})
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "", "", "used", 100, "vehicles", "osijek", "", nil, nil)
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -493,7 +544,7 @@ func TestUpdateSuccess(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Mountain bike", "hardtail", "used", 99900, "bikes", "centar", "", map[string]string{"size": "L"}, nil)
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Mountain bike", "hardtail", "used", 99900, "bikes", "centar", "", nil, map[string]string{"size": "L"}, nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -682,7 +733,7 @@ func TestCreateNilImageURLsPersistedAsEmptySlice(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if repo.listing == nil {
@@ -708,7 +759,7 @@ func TestCreateInvalidImageURLs(t *testing.T) {
 		repo := &mockRepo{locExists: true}
 		pub := &mockPub{}
 		svc := newSvc(repo, pub)
-		_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, urls)
+		_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, urls)
 		var appErr *sharederrors.AppError
 		if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 			t.Fatalf("urls %v: expected invalid input, got %v", urls, err)
@@ -730,7 +781,7 @@ func TestCreateValidImageURLsPassThrough(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 	urls := []string{"https://example.com/a.jpg", "http://localhost:8080/b.png"}
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, urls)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, urls)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -746,7 +797,7 @@ func TestUpdateInvalidImageURLs(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, []string{"not-a-url"})
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, []string{"not-a-url"})
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -775,7 +826,7 @@ func TestCreateValidAttributesPassSchema(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	l, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "true"}, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -795,7 +846,7 @@ func TestCreateMissingRequiredAttribute(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"fuel": "diesel"}, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -816,7 +867,7 @@ func TestCreateUnknownAttributeRejected(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"mileage_km": "45000", "fuel": "diesel", "horsepower": "300"}, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -835,7 +886,7 @@ func TestCreateInvalidAttributeType(t *testing.T) {
 	svc := newSvc(repo, &mockPub{})
 
 	// mileage_km is a number; a non-numeric value must be rejected.
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"mileage_km": "lots", "fuel": "diesel"}, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -846,7 +897,7 @@ func TestCreateInvalidAttributeType(t *testing.T) {
 	}
 
 	// Boolean attribute with a non-boolean value must be rejected.
-	_, err = svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	_, err = svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "yes"}, nil)
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input for boolean attr, got %v", err)
@@ -860,7 +911,7 @@ func TestCreateUnknownCategoryRejected(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(false)}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "nope", "osijek", "", nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "nope", "osijek", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -879,7 +930,7 @@ func TestUpdateValidAttributesPassSchema(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"mileage_km": "45000", "fuel": "diesel"}, nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
@@ -901,7 +952,7 @@ func TestUpdateInvalidAttributesRejected(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"fuel": "diesel"}, nil) // missing required mileage_km
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -921,7 +972,7 @@ func TestUpdateInvalidEnumValueRejected(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "",
+	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
 		map[string]string{"mileage_km": "45000", "fuel": "kerosene"}, nil) // not in allowed set
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
@@ -1030,7 +1081,7 @@ func TestCreateConditionRoundTrip(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
-			l, err := svc.Create(context.Background(), "user-1", "Bike", "", cond, 100, "vehicles", "osijek", "", nil, nil)
+			l, err := svc.Create(context.Background(), "user-1", "Bike", "", cond, 100, "vehicles", "osijek", "", nil, nil, nil)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}
@@ -1045,7 +1096,7 @@ func TestCreateConditionDefaultsToUsed(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "", 100, "vehicles", "osijek", "", nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "", 100, "vehicles", "osijek", "", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1058,7 +1109,7 @@ func TestCreateInvalidCondition(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "refurbished", 100, "vehicles", "osijek", "", nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "refurbished", 100, "vehicles", "osijek", "", nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -1069,7 +1120,7 @@ func TestUpdateCondition(t *testing.T) {
 	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, Condition: model.ConditionUsed}, locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", model.ConditionNew, 100, "vehicles", "osijek", "", nil, nil)
+	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", model.ConditionNew, 100, "vehicles", "osijek", "", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -1167,5 +1218,268 @@ func TestManufacturerModelsEmptyListNotNil(t *testing.T) {
 	}
 	if ms == nil {
 		t.Fatal("models must be an empty slice, not nil")
+	}
+}
+
+func TestRepublishPublishesEveryListingAsUpdated(t *testing.T) {
+	repo := &mockRepo{listings: []model.Listing{
+		{ID: "lst-1", Title: "Bike", Status: model.StatusActive},
+		{ID: "lst-2", Title: "Lamp", Status: model.StatusSold},
+	}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	// batch 0 → the service falls back to its default page size.
+	n, err := svc.Republish(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("republish: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("republished %d listings, want 2", n)
+	}
+	if len(pub.updatedEvents) != 2 {
+		t.Fatalf("published %d updated events, want 2", len(pub.updatedEvents))
+	}
+	if pub.updatedEvents[0].Type != "updated" || pub.updatedEvents[0].ID != "lst-1" {
+		t.Fatalf("unexpected first event: %+v", pub.updatedEvents[0])
+	}
+	if pub.updatedEvents[1].ID != "lst-2" {
+		t.Fatalf("unexpected second event: %+v", pub.updatedEvents[1])
+	}
+	if len(pub.createdEvents) != 0 || len(pub.statusEvents) != 0 {
+		t.Fatalf("republish must only emit updated events (created=%d status=%d)",
+			len(pub.createdEvents), len(pub.statusEvents))
+	}
+	if repo.reindexCalls < 2 {
+		t.Fatalf("expected the loop to ask for another page, got %d call(s)", repo.reindexCalls)
+	}
+}
+
+func TestRepublishReturnsPublishError(t *testing.T) {
+	repo := &mockRepo{listings: []model.Listing{{ID: "lst-1", Title: "Bike"}}}
+	pub := &mockPub{err: errors.New("kafka down")}
+	svc := newSvc(repo, pub)
+
+	n, err := svc.Republish(context.Background(), 1)
+	if err == nil {
+		t.Fatal("a one-shot tool must not report success after a failed publish")
+	}
+	if n != 0 {
+		t.Fatalf("republished %d listings before failing, want 0", n)
+	}
+}
+
+func TestRepublishEmptyDatabaseIsANoOp(t *testing.T) {
+	repo := &mockRepo{}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	n, err := svc.Republish(context.Background(), 10)
+	if err != nil || n != 0 {
+		t.Fatalf("republish on an empty database: n=%d err=%v", n, err)
+	}
+	if len(pub.updatedEvents) != 0 {
+		t.Fatalf("unexpected events: %+v", pub.updatedEvents)
+	}
+}
+
+// pinNearOsijek builds a pin near the Osijek fixture the mock's LocationByID
+// returns (45.5549, 18.6955). A 0.001° nudge is ~110 m — well inside the cap.
+func pinNearOsijek(dLat, dLon float64, source string) *model.Pin {
+	return &model.Pin{Lat: 45.5549 + dLat, Lon: 18.6955 + dLon, Source: source}
+}
+
+func TestCreateStoresTheSubmittedPin(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	svc := newSvc(repo, &mockPub{})
+	pin := pinNearOsijek(0.001, -0.002, model.PinSourceSeller)
+
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100,
+		"vehicles", "osijek", "", pin, nil, nil); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got := repo.listing
+	if got.PinLat == nil || got.PinLon == nil {
+		t.Fatalf("pin columns not set: %+v", got)
+	}
+	if *got.PinLat != pin.Lat || *got.PinLon != pin.Lon {
+		t.Fatalf("stored pin = %v, %v want %v, %v", *got.PinLat, *got.PinLon, pin.Lat, pin.Lon)
+	}
+	if got.PinSourceStored != model.PinSourceSeller {
+		t.Fatalf("PinSourceStored = %q, want seller", got.PinSourceStored)
+	}
+}
+
+func TestCreateWithoutPinLeavesTheColumnsUnset(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	svc := newSvc(repo, &mockPub{})
+
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100,
+		"vehicles", "osijek", "", nil, nil, nil); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got := repo.listing
+	if got.PinLat != nil || got.PinLon != nil || got.PinSourceStored != "" {
+		t.Fatalf("an unpinned listing must keep the pin columns NULL: %+v", got)
+	}
+}
+
+func TestPinValidation(t *testing.T) {
+	cases := []struct {
+		name    string
+		pin     *model.Pin
+		wantErr bool
+	}{
+		{"no pin", nil, false},
+		{"seller pin next to the location", pinNearOsijek(0.002, 0.002, model.PinSourceSeller), false},
+		{"street pin on the location itself", pinNearOsijek(0, 0, model.PinSourceStreet), false},
+		{"NaN latitude", &model.Pin{Lat: math.NaN(), Lon: 18.6955, Source: model.PinSourceSeller}, true},
+		{"infinite longitude", &model.Pin{Lat: 45.5549, Lon: math.Inf(1), Source: model.PinSourceSeller}, true},
+		{"unset pin sent as 0,0", &model.Pin{Lat: 0, Lon: 0, Source: model.PinSourceSeller}, true},
+		{"outside the sanity box", &model.Pin{Lat: 48.2082, Lon: 16.3738, Source: model.PinSourceSeller}, true},
+		{"lat/lon swapped", &model.Pin{Lat: 18.6955, Lon: 45.5549, Source: model.PinSourceSeller}, true},
+		{"empty source", pinNearOsijek(0.001, 0.001, ""), true},
+		{"invented source", pinNearOsijek(0.001, 0.001, "guess"), true},
+		{"a Zagreb pin on an Osijek listing (>50 km)", &model.Pin{Lat: 45.8131, Lon: 15.9775, Source: model.PinSourceSeller}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockRepo{locExists: true}
+			svc := newSvc(repo, &mockPub{})
+			_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100,
+				"vehicles", "osijek", "", tc.pin, nil, nil)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			var appErr *sharederrors.AppError
+			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+				t.Fatalf("want invalid input, got %v", err)
+			}
+		})
+	}
+}
+
+func TestUpdateReplacesTheStoredPin(t *testing.T) {
+	lat, lon := 45.5600, 18.7000
+	repo := &mockRepo{
+		locExists: true,
+		listing: &model.Listing{
+			ID: "lst-1", SellerID: "user-1", Status: model.StatusActive,
+			PinLat: &lat, PinLon: &lon, PinSourceStored: model.PinSourceSeller,
+		},
+	}
+	svc := newSvc(repo, &mockPub{})
+	newPin := pinNearOsijek(-0.003, 0.004, model.PinSourceStreet)
+
+	if _, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100,
+		"vehicles", "osijek", "", newPin, nil, nil); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if repo.updated.PinLat == nil || *repo.updated.PinLat != newPin.Lat || repo.updated.PinSourceStored != model.PinSourceStreet {
+		t.Fatalf("pin not replaced: %+v", repo.updated)
+	}
+}
+
+// Update replaces the whole listing, so a request without a pin clears it —
+// this is how the sell page's "back to the suggested location" round-trips.
+func TestUpdateWithoutPinClearsIt(t *testing.T) {
+	lat, lon := 45.5600, 18.7000
+	repo := &mockRepo{
+		locExists: true,
+		listing: &model.Listing{
+			ID: "lst-1", SellerID: "user-1", Status: model.StatusActive,
+			PinLat: &lat, PinLon: &lon, PinSourceStored: model.PinSourceSeller,
+		},
+	}
+	svc := newSvc(repo, &mockPub{})
+
+	if _, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100,
+		"vehicles", "osijek", "", nil, nil, nil); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if repo.updated.PinLat != nil || repo.updated.PinLon != nil || repo.updated.PinSourceStored != "" {
+		t.Fatalf("pin not cleared: %+v", repo.updated)
+	}
+}
+
+func TestStreetsScopesANeighbourhoodToItsCity(t *testing.T) {
+	parent := "hr-21-zagreb"
+	repo := &mockRepo{
+		location: &model.Location{ID: "hr-21-zagreb-centar", Type: model.LocationTypeNeighbourhood, ParentID: &parent},
+		streets:  []model.Street{{ID: "st-1", CityID: parent, Name: "Ilica", Lat: 45.81, Lon: 15.92}},
+	}
+	svc := newSvc(repo, &mockPub{})
+
+	got, err := svc.Streets(context.Background(), "hr-21-zagreb-centar", "  ilic  ", 5)
+	if err != nil {
+		t.Fatalf("streets: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != "Ilica" {
+		t.Fatalf("unexpected streets: %+v", got)
+	}
+	// Streets are bucketed by city, so a neighbourhood pick must resolve upward.
+	if repo.streetCity != parent {
+		t.Fatalf("searched city %q, want %q", repo.streetCity, parent)
+	}
+	if repo.streetQuery != "ilic" {
+		t.Fatalf("query %q, want the trimmed %q", repo.streetQuery, "ilic")
+	}
+	if repo.streetLimit != 5 {
+		t.Fatalf("limit %d, want 5", repo.streetLimit)
+	}
+}
+
+// A one-letter query matches hundreds of streets and helps nobody, so it never
+// reaches the database.
+func TestStreetsShortQuerySkipsTheLookup(t *testing.T) {
+	repo := &mockRepo{}
+	svc := newSvc(repo, &mockPub{})
+
+	got, err := svc.Streets(context.Background(), "hr-21-zagreb", "i", 8)
+	if err != nil {
+		t.Fatalf("streets: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("expected no suggestions, got %+v", got)
+	}
+	if repo.streetQuery != "" {
+		t.Fatal("a too-short query must not reach the repository")
+	}
+}
+
+// Counties and the country have no streets bucketed to them: empty, not an error.
+func TestStreetsCountyHasNoScope(t *testing.T) {
+	repo := &mockRepo{location: &model.Location{ID: "hr-21", Type: model.LocationTypeCounty}}
+	svc := newSvc(repo, &mockPub{})
+
+	got, err := svc.Streets(context.Background(), "hr-21", "ilic", 8)
+	if err != nil {
+		t.Fatalf("streets: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("county should have no streets, got %+v", got)
+	}
+}
+
+func TestStreetsUnknownLocationIsInvalidInput(t *testing.T) {
+	repo := &mockRepo{noLocation: true}
+	svc := newSvc(repo, &mockPub{})
+
+	_, err := svc.Streets(context.Background(), "no-such-place", "ilic", 8)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("want invalid input, got %v", err)
+	}
+}
+
+func TestStreetsPropagatesRepositoryErrors(t *testing.T) {
+	repo := &mockRepo{streetErr: errors.New("db down")}
+	svc := newSvc(repo, &mockPub{})
+
+	if _, err := svc.Streets(context.Background(), "hr-21-zagreb", "ilic", 8); err == nil {
+		t.Fatal("expected the repository error to surface")
 	}
 }

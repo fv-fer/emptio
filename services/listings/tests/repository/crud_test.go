@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -118,6 +119,36 @@ func newListing(suffix int64) *model.Listing {
 	}
 }
 
+// assertSpreadPin checks that lat/lon came back as the listing's resolved PIN
+// rather than the raw location centroid: never exactly the centroid, at most
+// one spread radius away from it, and labelled as the approximate source.
+func assertSpreadPin(t *testing.T, got *model.Listing, centroidLat, centroidLon, radiusM float64) {
+	t.Helper()
+	if got.Lat == nil || got.Lon == nil {
+		t.Fatalf("no pin resolved: %+v", got)
+	}
+	if *got.Lat == centroidLat && *got.Lon == centroidLon {
+		t.Fatalf("pin is still the raw centroid %v, %v — the spread was not applied", centroidLat, centroidLon)
+	}
+	if got.PinSource != model.PinSourceLocation {
+		t.Fatalf("PinSource = %q, want %q", got.PinSource, model.PinSourceLocation)
+	}
+	if d := haversineM(centroidLat, centroidLon, *got.Lat, *got.Lon); d > radiusM {
+		t.Fatalf("pin is %.2f m from the centroid, want <= %.0f m", d, radiusM)
+	}
+}
+
+// haversineM is the great-circle distance in metres between two coordinates.
+func haversineM(lat1, lon1, lat2, lon2 float64) float64 {
+	const earthRadiusM = 6_371_000.0
+	rad := math.Pi / 180
+	dLat := (lat2 - lat1) * rad
+	dLon := (lon2 - lon1) * rad
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return earthRadiusM * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+}
+
 func TestCreateAndGetRoundTrip(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
@@ -146,9 +177,10 @@ func TestCreateAndGetRoundTrip(t *testing.T) {
 	if got.Category != "Vehicles" || got.Location != "Gornji grad" {
 		t.Fatalf("resolved names mismatch: %+v", got)
 	}
-	if got.Lat == nil || *got.Lat != 45.562 || got.Lon == nil || *got.Lon != 18.684 {
-		t.Fatalf("resolved lat/lon (neighbourhood) mismatch: %+v", got)
-	}
+	// Lat/lon come back as the RESOLVED PIN — the neighbourhood centroid
+	// (45.562, 18.684) spread deterministically per listing, not the raw
+	// centroid (docs/plans/listing-pins.md).
+	assertSpreadPin(t, got, 45.562, 18.684, 120)
 	if len(got.Attributes) != 1 || got.Attributes["brand"] != "cannondale" {
 		t.Fatalf("attributes = %v", got.Attributes)
 	}
@@ -267,10 +299,9 @@ func TestUpdateFullRow(t *testing.T) {
 	if got.Category != "Bikes" || got.Location != "Centar" {
 		t.Fatalf("resolved names not refreshed: %+v", got)
 	}
-	// Centar is a neighbourhood of Zagreb → its own coords.
-	if got.Lat == nil || *got.Lat != 45.8131 || got.Lon == nil || *got.Lon != 15.9775 {
-		t.Fatalf("resolved lat/lon (neighbourhood) mismatch: %+v", got)
-	}
+	// Centar is a neighbourhood of Zagreb: the pin follows the new location and
+	// is spread around its centroid (45.8131, 15.9775).
+	assertSpreadPin(t, got, 45.8131, 15.9775, 120)
 }
 
 func TestSetStatusUnknownIDReturnsNotFound(t *testing.T) {
@@ -645,5 +676,223 @@ func TestCreateReportDuplicateIsConflict(t *testing.T) {
 	}
 	if err := repo.CreateReport(ctx, dup); !errors.Is(err, sharederrors.ErrConflict) {
 		t.Fatalf("expected ErrConflict, got %v", err)
+	}
+}
+
+// TestPinIsStableAcrossReads guards the property the spread depends on: a
+// listing's pin is a pure function of its id, so refetches, list calls and the
+// owner's "moji oglasi" page all agree with each other.
+func TestPinIsStableAcrossReads(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	l := newListing(time.Now().UnixNano())
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	first, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	second, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get again: %v", err)
+	}
+	if first.Lat == nil || second.Lat == nil || *first.Lat != *second.Lat || *first.Lon != *second.Lon {
+		t.Fatalf("pin drifted between reads: %+v vs %+v", first, second)
+	}
+	// And a co-located listing gets its own point (this is the whole reason the
+	// spread exists).
+	colocated := newListing(time.Now().UnixNano() + 1)
+	if err := repo.CreateListing(ctx, colocated); err != nil {
+		t.Fatalf("create co-located: %v", err)
+	}
+	other, err := repo.GetByID(ctx, colocated.ID)
+	if err != nil {
+		t.Fatalf("get co-located: %v", err)
+	}
+	if other.Lat == nil || (*other.Lat == *first.Lat && *other.Lon == *first.Lon) {
+		t.Fatalf("co-located listings share a pin: %+v vs %+v", first, other)
+	}
+}
+
+// TestListForReindexPagesAndSkipsArchived covers the one-shot backfill's read
+// path: keyset paging must reach every live listing exactly once, and archived
+// listings (which have no search document) must never be re-published.
+func TestListForReindexPagesAndSkipsArchived(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	var ids []string
+	for i := int64(0); i < 3; i++ {
+		l := newListing(suffix + i)
+		if err := repo.CreateListing(ctx, l); err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+		ids = append(ids, l.ID)
+	}
+	if err := repo.SetStatus(ctx, ids[2], model.StatusArchived); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+
+	seen := map[string]bool{}
+	pages := 0
+	var afterCreated time.Time
+	var afterID string
+	for {
+		page, err := repo.ListForReindex(ctx, afterCreated, afterID, 2)
+		if err != nil {
+			t.Fatalf("page %d: %v", pages, err)
+		}
+		pages++
+		if len(page) == 0 {
+			break
+		}
+		// The live database holds listings this suite did not create; only the
+		// test rows are asserted on.
+		for _, l := range onlyTestRows(page) {
+			if seen[l.ID] {
+				t.Fatalf("listing %s returned twice", l.ID)
+			}
+			seen[l.ID] = true
+		}
+		if pages > 100 {
+			t.Fatal("paging did not terminate")
+		}
+		last := page[len(page)-1]
+		afterCreated, afterID = last.CreatedAt, last.ID
+	}
+
+	if !seen[ids[0]] || !seen[ids[1]] {
+		t.Fatalf("live listings missing from the republish pages: %v (seen %v)", ids[:2], seen)
+	}
+	if seen[ids[2]] {
+		t.Fatalf("archived listing %s must not be re-published", ids[2])
+	}
+}
+
+// TestSellerPinBeatsTheSpread is the point of P1: a stored pin is the listing's
+// location verbatim — no spreading, no snapping to the neighbourhood centroid.
+func TestSellerPinBeatsTheSpread(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	l := newListing(time.Now().UnixNano())
+	pinLat, pinLon := 45.5611, 18.6832 // ~150 m from the gornji-grad centroid (45.562, 18.684)
+	l.PinLat, l.PinLon, l.PinSourceStored = &pinLat, &pinLon, model.PinSourceSeller
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	got, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.Lat == nil || got.Lon == nil || *got.Lat != pinLat || *got.Lon != pinLon {
+		t.Fatalf("pin not returned verbatim: %+v", got)
+	}
+	if got.PinSource != model.PinSourceSeller {
+		t.Fatalf("PinSource = %q, want seller", got.PinSource)
+	}
+	if got.PinLat == nil || *got.PinLat != pinLat {
+		t.Fatalf("stored pin columns not read back: %+v", got)
+	}
+}
+
+// TestClearingThePinRestoresTheSpread covers the sell page's "back to the
+// suggested location": the columns go back to NULL and the deterministic spread
+// takes over again, on the same stored location.
+func TestClearingThePinRestoresTheSpread(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	l := newListing(time.Now().UnixNano())
+	pinLat, pinLon := 45.5611, 18.6832
+	l.PinLat, l.PinLon, l.PinSourceStored = &pinLat, &pinLon, model.PinSourceSeller
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	withPin, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	// A full Update without a pin clears it (Update replaces the whole row).
+	withPin.PinLat, withPin.PinLon, withPin.PinSourceStored = nil, nil, ""
+	withPin.UpdatedAt = time.Now().UTC()
+	if err := repo.Update(ctx, withPin); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	cleared, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get cleared: %v", err)
+	}
+	if cleared.PinLat != nil || cleared.PinLon != nil || cleared.PinSourceStored != "" {
+		t.Fatalf("pin columns not cleared: %+v", cleared)
+	}
+	if cleared.PinSource != model.PinSourceLocation {
+		t.Fatalf("PinSource = %q, want location", cleared.PinSource)
+	}
+	// Back on the spread: near the neighbourhood centroid but not on the pin.
+	assertSpreadPin(t, cleared, 45.562, 18.684, 120)
+	if *cleared.Lat == pinLat && *cleared.Lon == pinLon {
+		t.Fatal("clearing the pin left the old exact point in place")
+	}
+}
+
+// TestPinSurvivesAnUnrelatedEdit guards the split between the stored pin
+// columns and the effective point scanListing derives: editing a listing
+// (title/price) without touching the pin must not smear "location" over the
+// seller's own provenance.
+func TestPinSurvivesAnUnrelatedEdit(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	l := newListing(time.Now().UnixNano())
+	pinLat, pinLon := 45.5611, 18.6832
+	l.PinLat, l.PinLon, l.PinSourceStored = &pinLat, &pinLon, model.PinSourceSeller
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	got, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	got.Title = "Renamed bike"
+	got.UpdatedAt = time.Now().UTC()
+	if err := repo.Update(ctx, got); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	after, err := repo.GetByID(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("get after: %v", err)
+	}
+	if after.Title != "Renamed bike" {
+		t.Fatalf("title not updated: %+v", after)
+	}
+	if after.PinSource != model.PinSourceSeller || after.PinLat == nil || *after.PinLat != pinLat {
+		t.Fatalf("pin lost or relabelled by an unrelated edit: %+v", after)
+	}
+}
+
+// TestLocationByID covers the lookup the pin sanity check depends on.
+func TestLocationByID(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	loc, err := repo.LocationByID(ctx, "gornji-grad")
+	if err != nil {
+		t.Fatalf("location by id: %v", err)
+	}
+	if loc == nil || loc.Type != model.LocationTypeNeighbourhood || loc.Name != "Gornji grad" {
+		t.Fatalf("unexpected location: %+v", loc)
+	}
+	if loc.Lat == nil || *loc.Lat != 45.562 || loc.Lon == nil || *loc.Lon != 18.684 {
+		t.Fatalf("location coords: %+v", loc)
+	}
+	missing, err := repo.LocationByID(ctx, "no-such-location")
+	if err != nil {
+		t.Fatalf("missing location: %v", err)
+	}
+	if missing != nil {
+		t.Fatalf("expected nil for an unknown location, got %+v", missing)
 	}
 }

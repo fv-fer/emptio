@@ -51,7 +51,23 @@ type mockService struct {
 	gotPrice       int64
 	gotAttrs       map[string]string
 	gotImages      []string
+	gotPin         *model.Pin
+	gotQuery       string
+	gotLimit       int
+	streets        []model.Street
 	report         *model.Report
+}
+
+// Streets serves the sell-page autocomplete; the handler only forwards the path
+// id, the query and the limit.
+func (m *mockService) Streets(_ context.Context, locationID, q string, limit int) ([]model.Street, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotLocationID = locationID
+	m.gotQuery = q
+	m.gotLimit = limit
+	return m.streets, nil
 }
 
 func (m *mockService) Report(_ context.Context, _, _ string, _ string) (*model.Report, error) {
@@ -73,7 +89,7 @@ func (m *mockService) ListMine(_ context.Context, sellerID string) ([]model.List
 	return m.listings, nil
 }
 
-func (m *mockService) Create(_ context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (m *mockService) Create(_ context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -87,6 +103,7 @@ func (m *mockService) Create(_ context.Context, sellerID, title, description, co
 	m.gotCategoryID = categoryID
 	m.gotAttrs = attributes
 	m.gotImages = imageURLs
+	m.gotPin = pin
 	if m.listing == nil {
 		m.listing = &model.Listing{ID: "lst-1", SellerID: sellerID, Status: model.StatusActive}
 	}
@@ -110,7 +127,7 @@ func (m *mockService) List(_ context.Context, locationID, categoryID string) ([]
 	return m.listings, nil
 }
 
-func (m *mockService) Update(_ context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (m *mockService) Update(_ context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -122,6 +139,7 @@ func (m *mockService) Update(_ context.Context, userID, id, title, description, 
 	m.gotLocationID = locationID
 	m.gotCategoryID = categoryID
 	m.gotImages = imageURLs
+	m.gotPin = pin
 	return m.listing, nil
 }
 
@@ -227,6 +245,7 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("GET /api/v1/locations", http.HandlerFunc(h.ListCities))
 	mux.Handle("GET /api/v1/locations/counties", http.HandlerFunc(h.ListCounties))
 	mux.Handle("GET /api/v1/locations/{id}/children", http.HandlerFunc(h.ListNeighbourhoods))
+	mux.Handle("GET /api/v1/locations/{id}/streets", http.HandlerFunc(h.Streets))
 	return mux
 }
 
@@ -666,6 +685,89 @@ func TestCreateInvalidImageURLs(t *testing.T) {
 	}
 }
 
+func TestCreateWithPin(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"osijek",` +
+		`"pin_lat":45.5561,"pin_lon":18.6932,"pin_source":"street"}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotPin == nil {
+		t.Fatal("service did not receive the pin")
+	}
+	if svc.gotPin.Lat != 45.5561 || svc.gotPin.Lon != 18.6932 || svc.gotPin.Source != model.PinSourceStreet {
+		t.Fatalf("pin = %+v", svc.gotPin)
+	}
+}
+
+// A point placed on the map is the seller's own location; clients only name a
+// source when it came from somewhere else (a street suggestion).
+func TestCreatePinDefaultsToSellerSource(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"osijek",` +
+		`"pin_lat":45.5561,"pin_lon":18.6932}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotPin == nil || svc.gotPin.Source != model.PinSourceSeller {
+		t.Fatalf("pin = %+v, want source seller", svc.gotPin)
+	}
+}
+
+func TestCreateWithoutPinSendsNoPin(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"osijek"}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotPin != nil {
+		t.Fatalf("unexpected pin: %+v", svc.gotPin)
+	}
+}
+
+// A half-sent pin is rejected in the handler: defaulting the missing half to 0
+// would silently plot the listing in the Atlantic.
+func TestCreateRejectsHalfPin(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"osijek","pin_lat":45.5561}`
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings", "user-1", body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	if out := decodeError(t, rec); out["code"] != "invalid_input" {
+		t.Fatalf("code = %q, want invalid_input", out["code"])
+	}
+	if svc.gotPin != nil {
+		t.Fatalf("service should not receive a half pin, got %+v", svc.gotPin)
+	}
+}
+
+// An explicitly null pin pair means "no pin", which is how a cleared pin is sent.
+func TestUpdateWithNullPinClearsIt(t *testing.T) {
+	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
+	h := handler.New(svc)
+	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"osijek","pin_lat":null,"pin_lon":null}`
+	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", body)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotPin != nil {
+		t.Fatalf("null pin should reach the service as no pin, got %+v", svc.gotPin)
+	}
+}
+
 func TestUpdateWithImageURLs(t *testing.T) {
 	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	h := handler.New(svc)
@@ -799,5 +901,45 @@ func TestManufacturerModelsRouteNotFound(t *testing.T) {
 	rec := doJSON(t, mux, "GET", "/api/v1/categories/cars/manufacturers/9/models", "", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestStreetsEndpointForwardsQuery(t *testing.T) {
+	svc := &mockService{streets: []model.Street{
+		{ID: "st-1", CityID: "hr-21-zagreb", Name: "Ilica", Lat: 45.81276, Lon: 15.91618, SegmentCount: 45},
+	}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/locations/hr-21-zagreb/streets?q=ilic&limit=5", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotLocationID != "hr-21-zagreb" || svc.gotQuery != "ilic" || svc.gotLimit != 5 {
+		t.Fatalf("forwarded: location=%q q=%q limit=%d", svc.gotLocationID, svc.gotQuery, svc.gotLimit)
+	}
+	var out struct{ Streets []model.Street }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Streets) != 1 || out.Streets[0].Name != "Ilica" || out.Streets[0].SegmentCount != 45 {
+		t.Fatalf("unexpected payload: %+v", out.Streets)
+	}
+}
+
+// No matches is a normal answer ("which street is this?"): the client gets an
+// empty array, never a 404, and the limit defaults to 8 when unspecified.
+func TestStreetsEndpointEmptyAndDefaultLimit(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/locations/hr-21-zagreb/streets?q=zz", "", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); body != "{\"streets\":[]}\n" && body != "{\"streets\":[]}" {
+		t.Fatalf("body = %q, want an empty streets array", body)
+	}
+	if svc.gotLimit != 8 {
+		t.Fatalf("default limit = %d, want 8", svc.gotLimit)
 	}
 }
