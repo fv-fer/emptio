@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@emptio/api": "workspace:*",
+    "@emptio/geo": "workspace:*",
     "@emptio/i18n": "workspace:*",
     "@emptio/tokens": "workspace:*",
+    "maplibre-gl": "^6.7.0",
     "next": "^15.1.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

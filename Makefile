@@ -2,9 +2,9 @@ COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
 TOPICS := listings.created listings.updated listings.status_changed listings.reported user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq
 
-.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run
+.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles republish load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run maps maps-assets
 
-up: ## start all infra + services, then create databases + topics
+up: maps-assets ## start all infra + services (incl. the map tiles), then create databases + topics
 	$(COMPOSE) up -d --wait --build
 	$(MAKE) db topics
 
@@ -16,11 +16,12 @@ clean:
 	docker system prune -af --volumes
 	docker builder prune -af
 
-setup: ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy + vehicle seeds
+setup: maps-assets ## first-time bootstrap: infra -> dbs/topics -> services -> taxonomy + street lookup + vehicle seeds
 	$(COMPOSE) up -d --wait postgres redpanda redis minio meilisearch console
 	$(MAKE) db topics
 	$(MAKE) up
 	$(MAKE) seed-taxonomy
+	$(MAKE) load-streets
 	$(MAKE) seed-vehicles
 	@echo "emptio ready: gateway http://localhost:8080, Console http://localhost:8082"
 
@@ -42,6 +43,26 @@ seed-taxonomy: ## load encrypted canonical categories + locations (seed/*.enc) i
 
 seed-vehicles: ## load encrypted per-category model catalogs (manufacturers/models[/engines] + category_manufacturers) into PG (requires make up + seed-taxonomy + SEED_PASSPHRASE in .env)
 	$(COMPOSE) run --rm seed-vehicles
+
+republish: ## re-publish every listing so the search index picks up re-resolved pin coordinates (requires make up; idempotent)
+	@# --build matters: this tool exists to repair the index after a pin/schema change, so it
+	@# must never run a stale image. A stale one published the previous record shape and every
+	@# event was rejected by consumers that had not been rebuilt yet.
+	$(COMPOSE) run --rm --build republish
+
+load-streets: ## load the street-name lookup (maps/data/streets.jsonl.gz) into PG for the sell-page autocomplete (requires make up; no-op until make maps-streets has run)
+	@# The streets table lives in the listings DB, so `make clean` (down -v) or a
+	@# fresh volume empties it and every suggestion silently returns []. That is
+	@# why `setup` calls this too. Skipping — not failing — when the artifact has
+	@# not been built keeps a first boot without the tiles pipeline working: the
+	@# sell page's street field stays a plain free-text input.
+	@if [ ! -s "$(STREETS_JSONL)" ]; then \
+	  echo "load-streets: skipped — $(STREETS_JSONL) not built yet."; \
+	  echo "load-streets: the sell page still works (street stays free text); build it with"; \
+	  echo "              make maps-download && make maps-streets, then re-run make load-streets."; \
+	else \
+	  $(COMPOSE) run --rm --build load-streets; \
+	fi
 
 bin/seed-crypt: services/listings/scripts/seed-crypt/main.go internal/go/pkg/seedencrypt/seedencrypt.go
 	mkdir -p bin
@@ -90,3 +111,42 @@ gen-schemas: ## copy canonical schemas into the shared avro package
 
 build:
 	$(COMPOSE) build
+
+# --- maps (Stage A: self-hosted tiles, docs/plans/maps-selfhost.md) --------
+# The maps pipeline + tile server live in maps/Makefile; the root only
+# forwards, so the pipeline's stages stay next to the assets they build.
+#   make maps              list the tasks
+#   make maps-<task>       download | tools | fonts | style | build |
+#                          up | down | logs
+# Command-line variables still reach the sub-make (`make maps-build FORCE=1`).
+maps-%:
+	@$(MAKE) --no-print-directory -C maps $*
+
+# The tiles container (maps-tiles, docker/maps.yml) is part of the default
+# stack — both apps fetch the map style + vector tiles from it on :3005 — but
+# its inputs are downloaded, not committed. So before `up` starts anything:
+# make sure the bind-mount sources exist (Docker would create a missing dir as
+# ROOT, which then breaks `make maps-build`, where planetiler writes as the
+# user) and say out loud when the archives have not been built yet.
+MAPS_ARCHIVES := $(wildcard maps/data/*.pmtiles)
+STREETS_JSONL := maps/data/streets.jsonl.gz
+
+maps-assets:
+	@mkdir -p maps/data maps/fonts
+	@# A stopped maps-tiles container is a trap, not just dead weight: it still
+	@# references the OLD project network, so compose refuses to start it
+	@# ("network … not found") after anything that recreated that network
+	@# (`make down`, `make clean`, a daemon restart) — the tiles server then
+	@# silently stays down while every other service comes up. It is stateless
+	@# (read-only bind mounts), so drop it and let `up` create a fresh one.
+	@if [ -n "$$($(COMPOSE) ps -aq maps-tiles)" ] && [ -z "$$($(COMPOSE) ps -q maps-tiles)" ]; then \
+	  echo "maps: removing stale maps-tiles container (stopped, old network)"; \
+	  $(COMPOSE) rm -f maps-tiles >/dev/null; \
+	fi
+	@if [ -z "$(MAPS_ARCHIVES)" ]; then \
+	  echo "maps: no PMTiles archive in maps/data/ yet — maps-tiles will start but serve no tiles."; \
+	  echo "maps: build them once with:  make maps-download && make maps-build"; \
+	fi
+
+maps: ## list the maps tasks (make maps-<task>)
+	@$(MAKE) --no-print-directory -C maps help

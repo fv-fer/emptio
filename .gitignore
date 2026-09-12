@@ -12,6 +12,10 @@ bin/
 *.log
 graphify-out/
 
+# python bytecode (services/listings/scripts/*)
+__pycache__/
+*.pyc
+
 # encrypted seed data — plaintext seed files must never be committed
 # (ciphertext *.enc files are tracked; see seed/README.md)
 seed/**/*.json

@@ -28,7 +28,8 @@ func NewPostgresRepository(ctx context.Context, dsn string) (*PostgresRepository
 func (r *PostgresRepository) Close() { r.pool.Close() }
 
 // initSchema creates the taxonomy lookup tables (categories + unified
-// locations) and the listings table (ID-referenced taxonomy, no lat/lon).
+// locations) and the listings table (ID-referenced taxonomy; a listing's
+// coordinates are resolved from its location row, never stored).
 func (r *PostgresRepository) initSchema(ctx context.Context) error {
 	queries := []string{
 		`CREATE TABLE IF NOT EXISTS categories (
@@ -74,12 +75,47 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		// Unique-view counter: each (listing_id, user_id) row is inserted once,
 		// so views counts each person at most once (max 1 per person).
 		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS views BIGINT NOT NULL DEFAULT 0`,
+		// Optional seller-entered street name (free text, display-only — never
+		// geocoded; the pin is the listing's resolved point, which the
+		// repository spreads per listing around the location centroid — see
+		// docs/plans/listing-pins.md).
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS street TEXT`,
+		// Seller-placed / street-level pin (docs/plans/listing-pins.md). NULL
+		// pin_lat/pin_lon means "no pin": the listing's point is then the
+		// deterministic spread around its location row's centroid. pin_source is
+		// 'seller' | 'street' and stays NULL exactly while the pin does.
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS pin_lat DOUBLE PRECISION`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS pin_lon DOUBLE PRECISION`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS pin_source TEXT`,
 		`CREATE TABLE IF NOT EXISTS listing_views (
 			listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
 			user_id TEXT NOT NULL,
 			viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			PRIMARY KEY (listing_id, user_id)
 		)`,
+		// Street-name lookup for the sell page (docs/plans/listing-pins.md, P2),
+		// loaded from the OSM extract by `make load-streets` — not seeded, and
+		// not part of the taxonomy: it is derived data, replaceable wholesale.
+		// name_norm is the matching form (lower-case, unaccented, collapsed
+		// whitespace) and is what the indexes are on, so a seller may type
+		// "crnomerec" for "Črnomerec". The prefix index serves short prefixes
+		// (a trigram index cannot help below 3 characters), the GIN index
+		// serves substring lookups and similarity ranking. Both extensions are
+		// trusted in PG16, so a database owner may create them without
+		// superuser rights.
+		`CREATE EXTENSION IF NOT EXISTS unaccent`,
+		`CREATE EXTENSION IF NOT EXISTS pg_trgm`,
+		`CREATE TABLE IF NOT EXISTS streets (
+			id TEXT PRIMARY KEY,
+			city_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			name_norm TEXT NOT NULL,
+			lat DOUBLE PRECISION NOT NULL,
+			lon DOUBLE PRECISION NOT NULL,
+			segment_count INT NOT NULL DEFAULT 1
+		)`,
+		`CREATE INDEX IF NOT EXISTS streets_city_norm_idx ON streets (city_id, name_norm text_pattern_ops)`,
+		`CREATE INDEX IF NOT EXISTS streets_norm_trgm_idx ON streets USING gin (name_norm gin_trgm_ops)`,
 		`CREATE TABLE IF NOT EXISTS category_attributes (
 			category_id TEXT NOT NULL REFERENCES categories(id),
 			key TEXT NOT NULL,

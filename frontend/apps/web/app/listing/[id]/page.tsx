@@ -6,10 +6,11 @@ import { Gallery } from "@/components/gallery";
 import { MessageSeller } from "@/components/message-seller";
 import { RecordView } from "@/components/record-view";
 import { AttrIcon } from "@/components/attr-icon";
+import { ListingLocationMap } from "@/components/listing-location-map";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
-  FILTERS_NO, FILTERS_YES, LISTING_POSTED_META, PICKUP_LOCATION_HEADING,
-  SAFETY_NOTE, SELLER_LABEL, CONDITION_LABELS,
+  FILTERS_NO, FILTERS_YES, LISTING_POSTED_META, MAP_LOCATION_UNAVAILABLE,
+  PICKUP_LOCATION_HEADING, SAFETY_NOTE, SELLER_LABEL, CONDITION_LABELS,
 } from "@emptio/i18n";
 
 export const dynamic = "force-dynamic";
@@ -71,17 +72,30 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
 
           <div className="section" style={{ paddingBlock: "28px 0" }}>
             <h2 style={{ marginBottom: 14 }}>{PICKUP_LOCATION_HEADING}</h2>
-            <div className="loc-card">
-              <div className="mini-map" aria-hidden="true">
-                <svg className="pin" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+            {l.lat != null && l.lon != null ? (
+              <ListingLocationMap
+                lat={l.lat}
+                lon={l.lon}
+                locationName={l.location_name ?? ""}
+                street={l.street ?? ""}
+                locationType={l.location_type ?? null}
+                locationId={l.location_id ?? null}
+                categoryId={l.category_id}
+                pinSource={l.pin_source}
+              />
+            ) : (
+              <div className="loc-card loc-card-static">
+                <svg className="pin-glyph" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z" />
+                  <circle cx="12" cy="10" r="2.5" />
+                </svg>
+                <div className="loc-static-text">
+                  {l.street ? <strong>{l.street}</strong> : null}
+                  {l.location_name ? <span>{l.location_name}</span> : null}
+                  <p className="meta">{MAP_LOCATION_UNAVAILABLE}</p>
+                </div>
               </div>
-              <div>
-                <strong>{l.location_name ?? "nije postavljeno"}</strong>
-                {l.lat != null && l.lon != null ? (
-                  <p className="meta" style={{ marginTop: 4 }}>lat <span className="num">{l.lat.toFixed(4)}</span> · lon <span className="num">{l.lon.toFixed(4)}</span></p>
-                ) : null}
-              </div>
-            </div>
+            )}
           </div>
         </div>
 

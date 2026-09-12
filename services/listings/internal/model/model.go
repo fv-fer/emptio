@@ -34,24 +34,43 @@ var ValidReportReasons = map[string]bool{
 
 // Listing carries normalized taxonomy IDs (category_id/location_id) plus
 // display-only fields resolved by the repository JOINs: Category/Location are
-// the lookup names, Lat/Lon come from the location row (a neighbourhood row
-// when the listing points at one, else the city row).
+// the lookup names, LocationType is the location row's type
+// (country|county|city|neighbourhood) — map views size the "approximate area"
+// circle from it. Lat/Lon are the resolved PIN rather than the location row's
+// raw centroid: scanListing prefers a seller-placed or street-level pin and
+// otherwise spreads the centroid deterministically per listing, so listings
+// sharing one location do not stack on a single marker. PinSource records which
+// of those it was. Street is seller-entered free text (display-only, never
+// geocoded); empty when unset. See docs/plans/listing-pins.md.
 type Listing struct {
-	ID          string            `json:"id"`
-	SellerID    string            `json:"seller_id"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	PriceCents  int64             `json:"price_cents"`
-	Condition   string            `json:"condition"`
-	CategoryID  string            `json:"category_id"`
-	LocationID  string            `json:"location_id"`
-	Category    string            `json:"category_name"`
-	Location    string            `json:"location_name"`
-	Lat         *float64          `json:"lat"`
-	Lon         *float64          `json:"lon"`
-	Attributes  map[string]string `json:"attributes"`
-	ImageURLs   []string          `json:"image_urls"`
-	Status      string            `json:"status"`
+	ID           string            `json:"id"`
+	SellerID     string            `json:"seller_id"`
+	Title        string            `json:"title"`
+	Description  string            `json:"description"`
+	PriceCents   int64             `json:"price_cents"`
+	Condition    string            `json:"condition"`
+	CategoryID   string            `json:"category_id"`
+	LocationID   string            `json:"location_id"`
+	Category     string            `json:"category_name"`
+	Location     string            `json:"location_name"`
+	LocationType string            `json:"location_type"`
+	Lat          *float64          `json:"lat"`
+	Lon          *float64          `json:"lon"`
+	PinSource    string            `json:"pin_source"`
+	Street       string            `json:"street"`
+	Attributes   map[string]string `json:"attributes"`
+	ImageURLs    []string          `json:"image_urls"`
+	Status       string            `json:"status"`
+	// PinLat/PinLon are the STORED pin columns (nil when the listing has no
+	// seller-placeable pin) and PinSourceStored is the raw pin_source column.
+	// scanListing deliberately leaves them untouched while deriving the
+	// effective point into Lat/Lon/PinSource, because Update writes them back
+	// verbatim — otherwise an unrelated edit would overwrite a seller's pin with
+	// the spread's "location" label. Not part of the API payload: when a pin
+	// exists, Lat/Lon/PinSource already describe it.
+	PinLat          *float64 `json:"-"`
+	PinLon          *float64 `json:"-"`
+	PinSourceStored string   `json:"-"`
 	// Views counts unique viewers only: a (listing_id, user_id) row is
 	// inserted once in listing_views (see RecordView); the counter is bumped
 	// exactly when that insert actually lands.
@@ -61,7 +80,9 @@ type Listing struct {
 }
 
 // ListingEvent mirrors the listing_event.avsc record: taxonomy IDs plus
-// lat/lon resolved from the locations table at publish time.
+// lat/lon carrying the PIN resolved for the listing at publish time (see
+// Listing.Lat/Lon and PinSource), so the search index and its geo filters agree
+// with what the maps draw.
 type ListingEvent struct {
 	Type        string            `json:"type"`
 	ID          string            `json:"id"`
@@ -74,6 +95,7 @@ type ListingEvent struct {
 	LocationID  string            `json:"location_id"`
 	Lat         *float64          `json:"lat"`
 	Lon         *float64          `json:"lon"`
+	PinSource   string            `json:"pin_source"`
 	Attributes  map[string]string `json:"attributes"`
 	ImageURLs   []string          `json:"image_urls"`
 	Status      string            `json:"status"`

@@ -26,6 +26,16 @@
         }}, "default": []},
         {"name": "card_attrs", "type": {"type": "array", "items": "string"}, "default": []}
       ]
+    }}, "default": []},
+    {"name": "locations", "type": {"type": "array", "items": {
+      "type": "record",
+      "name": "LocationDef",
+      "fields": [
+        {"name": "id", "type": "string"},
+        {"name": "name", "type": "string"},
+        {"name": "type", "type": {"type": "enum", "name": "LocationType", "symbols": ["country", "county", "city", "neighbourhood"]}},
+        {"name": "parent_id", "type": ["null", "string"], "default": null}
+      ]
     }}, "default": []}
   ]
 }

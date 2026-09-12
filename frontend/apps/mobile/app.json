@@ -3,7 +3,9 @@
     "name": "emptio",
     "slug": "emptio",
     "scheme": "emptio",
-    "plugins": ["expo-router"],
-    "experiments": { "typedRoutes": true }
+    "plugins": ["expo-router", "@maplibre/maplibre-react-native"],
+    "experiments": { "typedRoutes": true },
+    "ios": { "bundleIdentifier": "com.emptio.app" },
+    "android": { "package": "com.emptio.app" }
   }
 }

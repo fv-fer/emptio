@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -34,11 +35,14 @@ type Repository interface {
 	ListCities(ctx context.Context) ([]model.Location, error)
 	ListCounties(ctx context.Context) ([]model.Location, error)
 	ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error)
+	SearchStreets(ctx context.Context, cityID, q string, limit int) ([]model.Street, error)
 	LocationExists(ctx context.Context, id string) (bool, error)
+	LocationByID(ctx context.Context, id string) (*model.Location, error)
 	CreateReport(ctx context.Context, rep *model.Report) error
 	CountReports(ctx context.Context, listingID string) (int, error)
 	RecordView(ctx context.Context, listingID, userID string) (bool, error)
 	ListBySeller(ctx context.Context, sellerID string) ([]model.Listing, error)
+	ListForReindex(ctx context.Context, afterCreatedAt time.Time, afterID string, limit int) ([]model.Listing, error)
 }
 
 type Publisher interface {
@@ -59,10 +63,14 @@ func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
 	return &Service{repo: repo, pub: pub, logger: logger}
 }
 
-func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err
 	}
+	if err := validateStreet(street); err != nil {
+		return nil, err
+	}
+	street = strings.TrimSpace(street)
 	if condition == "" {
 		condition = model.ConditionUsed
 	}
@@ -70,6 +78,9 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
+		return nil, err
+	}
+	if err := s.validatePin(ctx, pin, locationID); err != nil {
 		return nil, err
 	}
 	if err := s.validateCategory(ctx, categoryID, attributes); err != nil {
@@ -94,12 +105,14 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 		Condition:   condition,
 		CategoryID:  categoryID,
 		LocationID:  locationID,
+		Street:      street,
 		Attributes:  attributes,
 		ImageURLs:   imageURLs,
 		Status:      model.StatusActive,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
+	applyPin(l, pin)
 	if err := s.repo.CreateListing(ctx, l); err != nil {
 		return nil, err
 	}
@@ -130,7 +143,7 @@ func (s *Service) List(ctx context.Context, locationID, categoryID string) ([]mo
 	return s.repo.List(ctx, locationID, categoryID)
 }
 
-func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID string, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -144,10 +157,17 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description, co
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err
 	}
+	if err := validateStreet(street); err != nil {
+		return nil, err
+	}
+	street = strings.TrimSpace(street)
 	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
+		return nil, err
+	}
+	if err := s.validatePin(ctx, pin, locationID); err != nil {
 		return nil, err
 	}
 	if err := s.validateCategory(ctx, categoryID, attributes); err != nil {
@@ -164,8 +184,13 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description, co
 	}
 	l.Title, l.Description = title, description
 	l.PriceCents, l.Condition, l.CategoryID, l.LocationID = priceCents, condition, categoryID, locationID
+	l.Street = street
 	l.Attributes = attributes
 	l.ImageURLs = imageURLs
+	// The pin is replaced wholesale, like every other field here: a request
+	// without one clears the listing's pin (the sell page's "back to the
+	// suggested location" action), it is not a partial update.
+	applyPin(l, pin)
 	l.UpdatedAt = time.Now().UTC()
 	if err := s.repo.Update(ctx, l); err != nil {
 		return nil, err
@@ -179,6 +204,49 @@ func (s *Service) Update(ctx context.Context, userID, id, title, description, co
 	}
 	s.publish(ctx, "updated", updated)
 	return updated, nil
+}
+
+// minStreetQueryLen is the shortest prefix worth suggesting for: a single letter
+// matches hundreds of streets in a city and helps nobody.
+const minStreetQueryLen = 2
+
+// Streets suggests street names for the sell page's autocomplete, scoped to the
+// location the seller picked. A neighbourhood resolves to its parent city (the
+// streets are bucketed by city, and the query already widens to the city's
+// neighbourhoods), while a county or the country has no street scope at all —
+// both return an empty list rather than an error: nothing matching is a normal
+// answer to "which street is this?", and the seller can always just type their
+// own text and drag the pin (docs/plans/listing-pins.md).
+func (s *Service) Streets(ctx context.Context, locationID, q string, limit int) ([]model.Street, error) {
+	q = strings.TrimSpace(q)
+	if len([]rune(q)) < minStreetQueryLen {
+		return []model.Street{}, nil
+	}
+	loc, err := s.repo.LocationByID(ctx, locationID)
+	if err != nil {
+		return nil, err
+	}
+	if loc == nil {
+		return nil, sharederrors.ErrInvalidInput("unknown location_id")
+	}
+	cityID := loc.ID
+	if loc.Type == model.LocationTypeNeighbourhood {
+		if loc.ParentID == nil {
+			return []model.Street{}, nil
+		}
+		cityID = *loc.ParentID
+	} else if loc.Type != model.LocationTypeCity {
+		// County/country: no streets are bucketed there.
+		return []model.Street{}, nil
+	}
+	streets, err := s.repo.SearchStreets(ctx, cityID, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	if streets == nil {
+		streets = []model.Street{}
+	}
+	return streets, nil
 }
 
 func (s *Service) SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error) {
@@ -517,6 +585,46 @@ func (s *Service) ModelEngines(ctx context.Context, modelID int64) ([]model.Vehi
 
 // publish emits the event. Publish failures are logged, not fatal. lat/lon on
 // the event come from the listing read-back (resolved via the JOIN).
+// defaultRepublishBatch is the page size of Republish when the caller passes
+// nothing sensible.
+const defaultRepublishBatch = 200
+
+// Republish re-emits every live listing as a listings.updated event so the
+// search index picks up coordinates the API has since re-resolved — the
+// per-listing pin spread today, a seller-placed or street-level pin later (see
+// docs/plans/listing-pins.md). Search documents only change when a listing is
+// (re-)published, so this is what makes /map and geo filters agree with the
+// listing endpoints after a pin change. One-shot and idempotent (the consumer
+// upserts); returns how many listings were re-published.
+//
+// Unlike publish(), failures here are returned rather than logged: a one-shot
+// tool must not report success after a partial run.
+func (s *Service) Republish(ctx context.Context, batch int) (int, error) {
+	if batch <= 0 {
+		batch = defaultRepublishBatch
+	}
+	var afterCreated time.Time
+	var afterID string
+	total := 0
+	for {
+		page, err := s.repo.ListForReindex(ctx, afterCreated, afterID, batch)
+		if err != nil {
+			return total, err
+		}
+		if len(page) == 0 {
+			return total, nil
+		}
+		for i := range page {
+			if err := s.pub.PublishUpdated(ctx, toEvent("updated", page[i])); err != nil {
+				return total, fmt.Errorf("publish listing %s: %w", page[i].ID, err)
+			}
+			total++
+		}
+		last := page[len(page)-1]
+		afterCreated, afterID = last.CreatedAt, last.ID
+	}
+}
+
 func (s *Service) publish(ctx context.Context, typ string, l *model.Listing) {
 	evt := toEvent(typ, *l)
 	var err error
@@ -569,6 +677,71 @@ func validateCondition(condition string) error {
 	return nil
 }
 
+// maxStreetLen caps the optional seller-entered street line (free text,
+// display-only — a street name plus number fits comfortably; anything longer
+// is almost certainly a paste of a whole address block).
+const maxStreetLen = 120
+
+// validateStreet trims the optional street and rejects overlong input. Empty
+// (missing or whitespace-only) is valid and means "not set".
+func validateStreet(street string) error {
+	street = strings.TrimSpace(street)
+	if len(street) > maxStreetLen {
+		return sharederrors.ErrInvalidInput("street must be at most 120 characters")
+	}
+	return nil
+}
+
+// maxPinDistanceM is the coarse sanity cap between a submitted pin and the
+// listing's own location row. It is deliberately NOT the curated per-city radius
+// table (@emptio/geo owns that one, in TypeScript — duplicating it here is
+// exactly the cross-language drift the maps parity contract warns about): the
+// client draws the approximate-area circle and warns when a drag leaves it,
+// while the server only refuses the impossible, i.e. a "Zagreb" listing pinned
+// in Split. Nil pins (no pin at all) are always valid.
+const maxPinDistanceM = 50_000.0
+
+// validatePin checks a submitted pin: finite, inside Croatia's sanity box,
+// carrying a known source, and not absurdly far from the listing's location.
+func (s *Service) validatePin(ctx context.Context, pin *model.Pin, locationID string) error {
+	if pin == nil {
+		return nil
+	}
+	if math.IsNaN(pin.Lat) || math.IsInf(pin.Lat, 0) || math.IsNaN(pin.Lon) || math.IsInf(pin.Lon, 0) {
+		return sharederrors.ErrInvalidInput("pin_lat/pin_lon must be finite numbers")
+	}
+	if !model.PinInSanityBox(pin.Lat, pin.Lon) {
+		return sharederrors.ErrInvalidInput("pin_lat/pin_lon are outside the supported area")
+	}
+	if pin.Source != model.PinSourceSeller && pin.Source != model.PinSourceStreet {
+		return sharederrors.ErrInvalidInput("pin_source must be seller or street")
+	}
+	loc, err := s.repo.LocationByID(ctx, locationID)
+	if err != nil {
+		return err
+	}
+	if loc == nil || loc.Lat == nil || loc.Lon == nil {
+		return nil
+	}
+	if model.DistanceM(*loc.Lat, *loc.Lon, pin.Lat, pin.Lon) > maxPinDistanceM {
+		return sharederrors.ErrInvalidInput("pin is too far from the listing's location")
+	}
+	return nil
+}
+
+// applyPin copies a validated pin onto the writable listing fields. A nil pin
+// clears them, which is how the sell page's "back to the suggested location"
+// works: the stored columns go back to NULL, so `pin_source IS NULL` stays the
+// one unambiguous test for "this listing has no pin".
+func applyPin(l *model.Listing, pin *model.Pin) {
+	if pin == nil {
+		l.PinLat, l.PinLon, l.PinSourceStored = nil, nil, ""
+		return
+	}
+	lat, lon := pin.Lat, pin.Lon
+	l.PinLat, l.PinLon, l.PinSourceStored = &lat, &lon, pin.Source
+}
+
 // validateImageURLs rejects entries that are not absolute http(s) URLs.
 func validateImageURLs(imageURLs []string) error {
 	for _, u := range imageURLs {
@@ -588,7 +761,7 @@ func toEvent(typ string, l model.Listing) model.ListingEvent {
 	return model.ListingEvent{
 		Type: typ, ID: l.ID, SellerID: l.SellerID, Title: l.Title, Description: l.Description,
 		PriceCents: l.PriceCents, Condition: condition, CategoryID: l.CategoryID, LocationID: l.LocationID,
-		Lat: l.Lat, Lon: l.Lon, Attributes: l.Attributes, ImageURLs: l.ImageURLs, Status: l.Status,
+		Lat: l.Lat, Lon: l.Lon, PinSource: l.PinSource, Attributes: l.Attributes, ImageURLs: l.ImageURLs, Status: l.Status,
 		CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt,
 	}
 }

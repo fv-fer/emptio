@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/services/listings/internal/model"
@@ -12,13 +13,17 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// listingCols are the writable listings columns (used by INSERT/UPDATE).
-const listingCols = `id, seller_id, title, description, price_cents, condition, category_id, location_id, attributes, image_urls, status, created_at, updated_at`
+// listingCols are the writable listings columns (used by INSERT/UPDATE). New
+// columns go at the END so INSERT/UPDATE placeholder numbering only grows.
+const listingCols = `id, seller_id, title, description, price_cents, condition, category_id, location_id, attributes, image_urls, status, street, created_at, updated_at, pin_lat, pin_lon, pin_source`
 
 // listingSelectCols adds the JOIN-resolved display fields: category name,
-// location name, and the location's own lat/lon (a neighbourhood row when the
-// listing points at one, else the city row).
-const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon`
+// location name, the location row's centroid and type, plus the listing's own
+// stored pin columns. lat/lon are the raw centroid here — scanListing turns them
+// into the listing's resolved PIN (a seller-placed point when there is one,
+// otherwise a deterministic per-listing spread; see docs/plans/listing-pins.md).
+// COALESCE keeps pre-street / pre-pin rows (NULL columns) reading back as "".
+const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon, loc.type, COALESCE(l.street, ''), l.pin_lat, l.pin_lon, COALESCE(l.pin_source, '')`
 
 const listingJoins = `FROM listings l
 	JOIN categories c ON l.category_id = c.id
@@ -56,9 +61,10 @@ func (r *PostgresRepository) CreateListing(ctx context.Context, l *model.Listing
 		return fmt.Errorf("marshal attributes: %w", err)
 	}
 	_, err = r.pool.Exec(ctx,
-		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		`INSERT INTO listings (`+listingCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		l.ID, l.SellerID, l.Title, l.Description, l.PriceCents, l.Condition, l.CategoryID, l.LocationID,
-		attrs, l.ImageURLs, l.Status, l.CreatedAt, l.UpdatedAt)
+		attrs, l.ImageURLs, l.Status, streetParam(l.Street), l.CreatedAt, l.UpdatedAt,
+		l.PinLat, l.PinLon, pinSourceParam(l.PinSourceStored))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -163,13 +169,44 @@ func (r *PostgresRepository) Update(ctx context.Context, l *model.Listing) error
 	}
 	_, err = r.pool.Exec(ctx,
 		`UPDATE listings SET title=$2, description=$3, price_cents=$4, condition=$5, category_id=$6, location_id=$7,
-		 attributes=$8, image_urls=$9, status=$10, updated_at=$11 WHERE id=$1`,
+		 attributes=$8, image_urls=$9, status=$10, street=$11, pin_lat=$12, pin_lon=$13, pin_source=$14,
+		 updated_at=$15 WHERE id=$1`,
 		l.ID, l.Title, l.Description, l.PriceCents, l.Condition, l.CategoryID, l.LocationID,
-		attrs, l.ImageURLs, l.Status, l.UpdatedAt)
+		attrs, l.ImageURLs, l.Status, streetParam(l.Street),
+		l.PinLat, l.PinLon, pinSourceParam(l.PinSourceStored), l.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("update listing: %w", err)
 	}
 	return nil
+}
+
+// ListForReindex keyset-pages the listings that own a search document
+// (archived listings are deleted from the index, so they are skipped) for the
+// one-shot republish tool behind `make republish`. Paging on (created_at, id)
+// keeps a full run off one giant query: pass the previous page's last row, or
+// the zero values for the first page. Rows come back through scanListing, so
+// each one carries its resolved pin — which is what makes the search index
+// agree with the API after a pin change.
+func (r *PostgresRepository) ListForReindex(ctx context.Context, afterCreatedAt time.Time, afterID string, limit int) ([]model.Listing, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+listingSelectCols+` `+listingJoins+`
+		 WHERE l.status <> 'archived' AND (l.created_at, l.id) > ($1, $2)
+		 ORDER BY l.created_at, l.id
+		 LIMIT $3`, afterCreatedAt, afterID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list listings for reindex: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Listing
+	for rows.Next() {
+		l, err := scanListing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *l)
+	}
+	return out, rows.Err()
 }
 
 func (r *PostgresRepository) SetStatus(ctx context.Context, id, status string) error {
@@ -365,6 +402,50 @@ func (r *PostgresRepository) LocationExists(ctx context.Context, id string) (boo
 	return ok, nil
 }
 
+// AllLocations returns every taxonomy row that has coordinates (the country,
+// counties, cities and neighbourhoods). The street loader needs the whole set at
+// once to assign each street to its nearest seeded location — the vocabulary the
+// sell page actually offers — rather than walking cities and their children
+// one query at a time.
+func (r *PostgresRepository) AllLocations(ctx context.Context) ([]model.Location, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, type, name, parent_id, lat, lon FROM locations
+		 WHERE lat IS NOT NULL AND lon IS NOT NULL
+		 ORDER BY type, id`)
+	if err != nil {
+		return nil, fmt.Errorf("all locations: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Location
+	for rows.Next() {
+		var loc model.Location
+		if err := rows.Scan(&loc.ID, &loc.Type, &loc.Name, &loc.ParentID, &loc.Lat, &loc.Lon); err != nil {
+			return nil, fmt.Errorf("scan location: %w", err)
+		}
+		out = append(out, loc)
+	}
+	return out, rows.Err()
+}
+
+// LocationByID returns one taxonomy row, or nil when the id is unknown. The
+// service uses it to sanity-check a submitted pin against the listing's own
+// location (a pin 300 km away from the chosen city is a client bug or a
+// tampered request, not a real listing).
+func (r *PostgresRepository) LocationByID(ctx context.Context, id string) (*model.Location, error) {
+	var loc model.Location
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, type, name, parent_id, lat, lon FROM locations WHERE id=$1`, id).
+		Scan(&loc.ID, &loc.Type, &loc.Name, &loc.ParentID, &loc.Lat, &loc.Lon)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("location by id: %w", err)
+	}
+	return &loc, nil
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }
@@ -477,7 +558,8 @@ func scanListing(s scanner) (*model.Listing, error) {
 	var categoryName, locationName string
 	err := s.Scan(&l.ID, &l.SellerID, &l.Title, &l.Description, &l.PriceCents, &l.Condition, &l.CategoryID,
 		&l.LocationID, &attrs, &l.ImageURLs, &l.Status, &l.Views, &l.CreatedAt, &l.UpdatedAt,
-		&categoryName, &locationName, &l.Lat, &l.Lon)
+		&categoryName, &locationName, &l.Lat, &l.Lon, &l.LocationType, &l.Street,
+		&l.PinLat, &l.PinLon, &l.PinSourceStored)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -486,6 +568,31 @@ func scanListing(s scanner) (*model.Listing, error) {
 	}
 	l.Category = categoryName
 	l.Location = locationName
+	// Pin resolution — the single place lat/lon become the pinpoint every
+	// consumer draws: REST reads, and the events published off them (which is
+	// what the Meilisearch _geo that map geo-filters use is built from). A
+	// stored pin (the seller's own, or a street-level one) wins outright and is
+	// never spread — it is the truth. Everything else gets the location centroid
+	// spread deterministically per listing so listings sharing a location stop
+	// stacking on one marker; rows without coords stay nil (no pin). See
+	// docs/plans/listing-pins.md.
+	switch {
+	case l.PinLat != nil && l.PinLon != nil:
+		lat, lon := *l.PinLat, *l.PinLon
+		l.Lat, l.Lon = &lat, &lon
+		l.PinSource = l.PinSourceStored
+		if l.PinSource == "" {
+			// Defensive: a pinned row must carry its provenance, and "seller" is
+			// the only source that needs no help from the street table.
+			l.PinSource = model.PinSourceSeller
+		}
+	case l.Lat != nil && l.Lon != nil:
+		lat, lon := model.ApproximatePin(l.ID, *l.Lat, *l.Lon, l.LocationType)
+		l.Lat, l.Lon = &lat, &lon
+		l.PinSource = model.PinSourceLocation
+	default:
+		l.PinSource = model.PinSourceLocation
+	}
 	if len(attrs) > 0 {
 		if err := json.Unmarshal(attrs, &l.Attributes); err != nil {
 			return nil, fmt.Errorf("unmarshal attributes: %w", err)
@@ -495,4 +602,23 @@ func scanListing(s scanner) (*model.Listing, error) {
 		l.Attributes = map[string]string{}
 	}
 	return &l, nil
+}
+
+// streetParam turns an empty street into NULL (the column is nullable and
+// "not set" should read back as "" via COALESCE, not as a literal empty row).
+func streetParam(street string) any {
+	if street == "" {
+		return nil
+	}
+	return street
+}
+
+// pinSourceParam does the same for pin_source: "no pin" is NULL, so
+// `pin_source IS NULL` stays the single unambiguous test for "this listing has
+// no stored pin".
+func pinSourceParam(source string) any {
+	if source == "" {
+		return nil
+	}
+	return source
 }

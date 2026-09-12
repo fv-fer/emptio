@@ -169,8 +169,10 @@ func UpsertLocations(ctx context.Context, pool *pgxpool.Pool, locs []LocationDef
 }
 
 // Publish emits one taxonomy.changed snapshot event carrying the full category
-// tree + attribute schemas (idempotent for consumers: they replace their state).
-func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef) error {
+// tree + attribute schemas AND the full location hierarchy (country → county →
+// city → neighbourhood, each with its own lat/lon). Both are idempotent for
+// consumers: they replace their state wholesale on every snapshot.
+func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef, locs []LocationDef) error {
 	schemaJSON, err := sharedavro.SchemaJSON("taxonomy_event")
 	if err != nil {
 		return err
@@ -202,9 +204,21 @@ func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef) err
 			"card_attrs": c.CardAttrs,
 		})
 	}
+	// Display fields only: consumers need the row's name + type (doc
+	// enrichment) and its parent link. Coordinates stay in Postgres — the
+	// listing event already carries the centroid resolved by the JOIN, so
+	// duplicating them here would be a second, unchecked source of truth.
+	locMaps := make([]map[string]interface{}, 0, len(locs))
+	for _, l := range locs {
+		locMaps = append(locMaps, map[string]interface{}{
+			"id": l.ID, "name": l.Name, "type": l.Type,
+			"parent_id": l.ParentID,
+		})
+	}
 	evt := map[string]interface{}{
 		"type":       "changed",
 		"categories": catMaps,
+		"locations":  locMaps,
 	}
 	return p.Write(ctx, "taxonomy", sharedavro.TaxonomyEventSchema(), evt)
 }

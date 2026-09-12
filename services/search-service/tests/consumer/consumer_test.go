@@ -352,6 +352,18 @@ func taxonomyEvent(cats []map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{"type": "changed", "categories": cats}
 }
 
+// taxonomyEventWithLocations builds a full-snapshot TaxonomyEvent payload
+// (categories + locations), matching the current canonical schema.
+func taxonomyEventWithLocations(cats []map[string]interface{}, locs []map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{"type": "changed", "categories": cats, "locations": locs}
+}
+
+// locDef builds a taxonomy location row: display fields + parent link only
+// (coordinates are not part of the taxonomy event).
+func locDef(id, name, typ string, parent *string) map[string]interface{} {
+	return map[string]interface{}{"id": id, "name": name, "type": typ, "parent_id": parent}
+}
+
 func catDef(id, name string, parent *string, attrs []map[string]interface{}) map[string]interface{} {
 	if attrs == nil {
 		attrs = []map[string]interface{}{}
@@ -429,7 +441,7 @@ func TestRunTaxonomyPopulatesStore(t *testing.T) {
 
 func TestRunListingRoutesToRootIndex(t *testing.T) {
 	store := taxonomy.NewStore()
-	store.Apply([]taxonomy.Category{{ID: "vehicles", Name: "Vehicles"}, {ID: "cars", Name: "Cars", ParentID: ptr("vehicles")}})
+	store.Apply([]taxonomy.Category{{ID: "vehicles", Name: "Vehicles"}, {ID: "cars", Name: "Cars", ParentID: ptr("vehicles")}}, nil)
 
 	data := listingEvent("created", "active")
 	data["category_id"] = "cars"
@@ -463,7 +475,7 @@ func TestRunListingTypedAttrs(t *testing.T) {
 		{Key: "mileage_km", Label: "Mileage (km)", Type: taxonomy.TypeNumber, Required: true},
 		{Key: "fuel", Label: "Fuel", Type: taxonomy.TypeString, Required: true},
 		{Key: "furnished", Label: "Furnished", Type: taxonomy.TypeBoolean, Required: false},
-	}}})
+	}}}, nil)
 
 	data := listingEvent("created", "active")
 	data["category_id"] = "cars"
@@ -502,7 +514,7 @@ func TestEnsureIndexPerRootIncludesAttrKeys(t *testing.T) {
 		{ID: "flats", Name: "Flats", ParentID: ptr("realestate"), Attributes: []taxonomy.AttrDef{
 			{Key: "area_m2", Label: "Area", Type: taxonomy.TypeNumber, Searchable: true},
 		}},
-	})
+	}, nil)
 
 	ms := &mockSearch{}
 	c := newConsumerWithStore(&mockReader{}, ms, &mockWriter{}, store)
@@ -590,5 +602,73 @@ func TestRunCreatedUpsertsCardAttrs(t *testing.T) {
 	// Raw attrs stay available for filtering.
 	if _, ok := doc["attrs"]; !ok {
 		t.Fatalf("attrs missing from doc: %#v", doc)
+	}
+}
+
+// The taxonomy snapshot now carries locations; the consumer stamps the
+// location row's name + type into listing docs for map popups/cards.
+func TestRunCreatedStampsLocationNameAndType(t *testing.T) {
+	store := taxonomy.NewStore()
+	data := listingEvent("created", "active")
+	data["category_id"] = "cars"
+	data["location_id"] = "loc-retfala"
+	mr := &mockReader{messages: []kafka.Message{
+		wrappedTaxonomy(t, taxonomyEventWithLocations(
+			[]map[string]interface{}{
+				catDef("vehicles", "Vehicles", nil, nil),
+				catDef("cars", "Cars", ptr("vehicles"), nil),
+			},
+			[]map[string]interface{}{
+				locDef("loc-osijek", "Osijek", "city", nil),
+				locDef("loc-retfala", "Retfala", "neighbourhood", ptr("loc-osijek")),
+			},
+		)),
+		wrappedMessage(t, data),
+	}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	doc := ms.upserts[0]
+	if got := doc["location_name"]; got != "Retfala" {
+		t.Fatalf("location_name = %v, want Retfala", got)
+	}
+	if got := doc["location_type"]; got != "neighbourhood" {
+		t.Fatalf("location_type = %v, want neighbourhood", got)
+	}
+	if _, ok := doc["location_id"]; !ok {
+		t.Fatalf("location_id missing from doc: %#v", doc)
+	}
+}
+
+// A location the snapshot does not know leaves the doc without name/type —
+// consumers render gracefully until the taxonomy snapshot catches up.
+func TestRunCreatedUnknownLocationNoStamp(t *testing.T) {
+	store := taxonomy.NewStore()
+	data := listingEvent("created", "active")
+	data["category_id"] = "cars"
+	data["location_id"] = "loc-unknown"
+	mr := &mockReader{messages: []kafka.Message{
+		wrappedTaxonomy(t, taxonomyEventWithLocations(
+			[]map[string]interface{}{
+				catDef("vehicles", "Vehicles", nil, nil),
+				catDef("cars", "Cars", ptr("vehicles"), nil),
+			},
+			[]map[string]interface{}{},
+		)),
+		wrappedMessage(t, data),
+	}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	doc := ms.upserts[0]
+	if _, ok := doc["location_name"]; ok {
+		t.Fatalf("unknown location must not be name-stamped: %#v", doc)
+	}
+	if _, ok := doc["location_type"]; ok {
+		t.Fatalf("unknown location must not be type-stamped: %#v", doc)
 	}
 }

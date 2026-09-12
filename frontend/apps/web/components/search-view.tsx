@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { AttributeField, Category, Listing, LocationNode } from "@emptio/api";
-import { hrefFor } from "@/lib/search-params";
+import { hrefFor, mapHref } from "@/lib/search-params";
 import { ListingCard } from "@/components/listing-card";
 import { SearchFilters } from "@/components/search-filters";
 import {
-  FILTERS_REMOVE_ARIA, NEXT_PAGE, NO_MATCHES, PREVIOUS_PAGE, FILTERS_HEADING,
+  FILTERS_REMOVE_ARIA, MAP_VIEW, NEXT_PAGE, NO_MATCHES, PREVIOUS_PAGE, FILTERS_HEADING,
   SORT_LABEL, SORT_OPTIONS, VIEW_TOGGLE_GRID, VIEW_TOGGLE_LIST,
 } from "@emptio/i18n";
 
@@ -104,6 +104,9 @@ export function SearchView({ q, categoryId, activeName, total, items, pageNum, h
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="4" y="5" width="6" height="6" rx="1.2" /><rect x="4" y="13" width="6" height="6" rx="1.2" /><path d="M13 8h7M13 16h7" /></svg>
               </button>
             </div>
+            {/* Swap to the map view — same URL params, so every active filter
+                carries over (the /map page links back with LIST_VIEW). */}
+            <Link className="btn btn-secondary" style={{ minHeight: 42 }} href={mapHref(current, {})}>{MAP_VIEW}</Link>
             <label className="sort-wrap">
               <span className="sort-label">{SORT_LABEL}</span>
               <select

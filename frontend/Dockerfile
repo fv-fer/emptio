@@ -30,6 +30,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # the host-mapped port (:8080), not the compose-internal hostname.
 ARG NEXT_PUBLIC_GATEWAY_URL=http://localhost:8080
 ENV NEXT_PUBLIC_GATEWAY_URL=$NEXT_PUBLIC_GATEWAY_URL
+# Map style JSON endpoint, baked into the browser bundle at BUILD time.
+# Default: the self-hosted Martin tiles container (docker/maps.yml, host
+# port :3005, docs/plans/maps-selfhost.md). Override to point prod at a
+# proxied /tiles path or to fall back to the public OpenFreeMap CDN:
+#   --build-arg NEXT_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/bright
+ARG NEXT_PUBLIC_MAP_STYLE_URL=http://localhost:3005/style/bright
+ENV NEXT_PUBLIC_MAP_STYLE_URL=$NEXT_PUBLIC_MAP_STYLE_URL
 RUN pnpm --filter @emptio/web build
 
 # Deploy a self-contained copy of the web app: production dependencies only,
