@@ -7,20 +7,37 @@ the rest spread over other leaf categories.
 Attribute values are generated from each category's resolved schema served by
 the API itself, so required fields always validate.
 
+Location is always a real `locations` row (a city, or one of its neighbourhoods
+40% of the time). On top of that, every listing exercises the pin ladder of
+docs/plans/listing-pins.md:
+
+  --street-pct (30%)  a street suggestion: a real street of that location is
+                      looked up through GET /api/v1/locations/{id}/streets and
+                      its name + point are sent as `street` / `pin_source:
+                      "street"` (needs the `streets` table: `make load-streets`)
+  --seller-pct (25%)  the seller's own point: 40-900 m from the location
+                      centroid, sent as `pin_source: "seller"`
+  the rest     (45%)  no pin at all — the API spreads the centroid per listing;
+                      half of these still carry a typed `street` name with no
+                      coordinates
+
 Usage:
     python3 services/listings/scripts/seed-data/seed-demo-data.py [--gateway URL] [--users N]
-        [--total N] [--cars-pct N] [--living-pct N] [--photos-max N] [--fast] [--dry-run]
+        [--total N] [--cars-pct N] [--living-pct N] [--street-pct N] [--seller-pct N]
+        [--photos-max N] [--fast] [--dry-run]
 
 Defaults: gateway http://localhost:8080, 10 users, 50 listings split 30% cars /
 15% houses+apartments / 55% other categories. The gateway rate-limits at 100
 req/min burst 10; by default the script paces itself (~90 req/min) and retries
-on 429. --fast disables pacing (expect 429s).
+on 429. --fast disables pacing (expect 429s). A server without the street
+lookup (404) disables street pins after one warning instead of failing the run.
 """
 
 import argparse
 import hashlib
 import io
 import json
+import math
 import random
 import struct
 import sys
@@ -28,6 +45,7 @@ import time
 import urllib.error
 import urllib.request
 import zlib
+from urllib.parse import quote
 
 PASSWORD = "demo-password-123"
 
@@ -91,6 +109,13 @@ NUMBER_RANGES = [
     ("ram_gb", 4, 64), ("screen_size_inch", 6, 75), ("yard_area_m2", 100, 1500),
     ("floors_total", 1, 3), ("year_built", 1965, 2024), ("bathrooms_count", 1, 3),
 ]
+
+# Street-name fragments used to pull real streets out of a city's OSM lookup
+# (GET /api/v1/locations/{id}/streets, see make load-streets). "ulica" alone
+# misses cities whose streets are all "Put …" / "Trg …", so the fragments are
+# tried in order until one returns rows; the endpoint needs ≥ 2 characters and
+# matches unaccented substrings.
+STREET_QUERIES = ["ulica", "cesta", "trg", "put", "kralja", "šetalište", "obala", "naselje", "avenija", "sv."]
 
 
 def make_png(width=800, height=600, seed=b""):
@@ -232,6 +257,42 @@ def make_title_desc(category_id, attrs):
     return title.strip(), desc.strip()
 
 
+def offset_latlon(lat, lon, meters, bearing):
+    """A point `meters` away from (lat, lon) along `bearing` radians — the same
+    equirectangular approximation the map clients use, exact enough under 1 km."""
+    dlat = meters * math.cos(bearing) / 111_320
+    dlon = meters * math.sin(bearing) / (111_320 * math.cos(math.radians(lat)))
+    return lat + dlat, lon + dlon
+
+
+def load_streets(c, location_id, cache, state):
+    """Up to 20 real streets of `location_id` (a city — or a neighbourhood, whose
+    lookup is scoped to its parent city), cached per location.
+
+    Returns [] when the server has no street lookup at all: the pin ladder then
+    keeps working on its other rungs, and the run says so once instead of dying.
+    """
+    if location_id in cache:
+        return cache[location_id]
+    streets = []
+    for q in STREET_QUERIES if state["streets"] else []:
+        try:
+            res = c.request("GET", f"/api/v1/locations/{location_id}/streets?q={quote(q)}&limit=20")
+        except RuntimeError as e:
+            if "404" not in str(e):
+                raise
+            state["streets"] = False
+            print("  note: this gateway has no street lookup — seeding seller-placed and "
+                  "approximate pins only (run `make load-streets` against a rebuilt "
+                  "listings service to get street pins)")
+            break
+        streets = res.get("streets") or []
+        if streets:
+            break
+    cache[location_id] = streets
+    return streets
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gateway", default="http://localhost:8080")
@@ -239,10 +300,16 @@ def main():
     ap.add_argument("--total", type=int, default=50)
     ap.add_argument("--cars-pct", type=int, default=30)
     ap.add_argument("--living-pct", type=int, default=15)
+    ap.add_argument("--street-pct", type=int, default=30,
+                    help="share of listings pinned from a street suggestion (pin_source=street)")
+    ap.add_argument("--seller-pct", type=int, default=25,
+                    help="share of listings with a seller-placed pin near the centroid")
     ap.add_argument("--photos-max", type=int, default=3)
     ap.add_argument("--fast", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if args.street_pct + args.seller_pct > 100:
+        sys.exit("--street-pct + --seller-pct must not exceed 100 (the rest stay unpinned)")
 
     c = Client(args.gateway, fast=args.fast)
     random.seed()
@@ -259,6 +326,12 @@ def main():
     if not cities:
         sys.exit("no locations found — did you run make setup / seed-taxonomy?")
     children_cache = {}
+    # id -> (lat, lon) for everything we can point a pin at: cities arrive with
+    # the taxonomy payload, neighbourhoods with their parent's children.
+    coords = {city["id"]: (city["lat"], city["lon"]) for city in cities}
+    street_cache = {}
+    state = {"streets": True}
+    pin_tally = {"street": 0, "seller": 0, "approx": 0}
 
     users = []
     for i in range(1, args.users + 1):
@@ -306,11 +379,13 @@ def main():
                 if city not in children_cache:
                     try:
                         nb = c.request("GET", f"/api/v1/locations/{city}/children").get("neighbourhoods", [])
-                        children_cache[city] = [n["id"] for n in nb]
                     except RuntimeError:
-                        children_cache[city] = []
+                        nb = []
+                    children_cache[city] = nb
+                    for n in nb:
+                        coords[n["id"]] = (n["lat"], n["lon"])
                 if children_cache[city]:
-                    location_id = random.choice(children_cache[city])
+                    location_id = random.choice(children_cache[city])["id"]
 
             if category_id not in attr_cache:
                 attr_cache[category_id] = c.request(
@@ -325,6 +400,42 @@ def main():
             price_cents = random.randrange(price_lo * 100, price_hi * 100, 500)
             condition = "new" if random.random() < 0.15 or category_id in ("lego-building", "phones") else "used"
 
+            # The pin ladder (docs/plans/listing-pins.md): the seller's own point
+            # — dragged on the map or accepted from a street suggestion — wins;
+            # without one the API spreads the location centroid per listing.
+            # `street` is free text and travels on its own too, so an unpinned
+            # listing still carries the address line the seller typed.
+            body_pin, street = {}, ""
+            roll = random.uniform(0, 100)
+            wanted = ("street" if roll < args.street_pct
+                      else "seller" if roll < args.street_pct + args.seller_pct
+                      else "approx")
+            streets = []
+            if wanted != "approx" or random.random() < 0.5:
+                streets = load_streets(c, location_id, street_cache, state)
+            if wanted == "street" and streets:
+                s = random.choice(streets)
+                street = s["name"]
+                body_pin = {"pin_lat": s["lat"], "pin_lon": s["lon"], "pin_source": "street"}
+                pin_tally["street"] += 1
+            elif wanted != "approx":
+                # No street suggestions (or none requested): the seller's point.
+                lat, lon = coords.get(location_id, (None, None))
+                if lat is None:
+                    pin_tally["approx"] += 1
+                else:
+                    plat, plon = offset_latlon(lat, lon, random.uniform(40, 900),
+                                               random.uniform(0, 2 * math.pi))
+                    body_pin = {"pin_lat": round(plat, 6), "pin_lon": round(plon, 6),
+                                "pin_source": "seller"}
+                    pin_tally["seller"] += 1
+                    if streets and random.random() < 0.5:
+                        street = random.choice(streets)["name"]
+            else:
+                pin_tally["approx"] += 1
+                if streets:
+                    street = random.choice(streets)["name"]
+
             image_urls = []
             n_photos = random.randint(1, min(args.photos_max, 3))
             for p in range(n_photos):
@@ -334,7 +445,9 @@ def main():
                 image_urls.append(f"{args.gateway.rstrip('/')}/api/v1/media/{media['media']['id']}")
 
             if args.dry_run:
-                print(f"[dry-run] ({done}/{total}) {category_id}: {title} | €{price_cents / 100:.0f} | {len(image_urls)} photos")
+                print(f"[dry-run] ({done}/{total}) {category_id}: {title} | €{price_cents / 100:.0f} | "
+                      f"{len(image_urls)} photos | pin={body_pin.get('pin_source', 'spread')}"
+                      f"{' | ' + street if street else ''}")
                 continue
             listing = c.request("POST", "/api/v1/listings", token=user["token"], body={
                 "title": title,
@@ -343,16 +456,23 @@ def main():
                 "price_cents": price_cents,
                 "category_id": category_id,
                 "location_id": location_id,
+                # Both optional and omitted when empty: `street` is the free-text
+                # address line, body_pin the optional seller/street point.
+                **({"street": street} if street else {}),
                 "attributes": attrs,
                 "image_urls": image_urls,
+                **body_pin,
             })
             created[bucket] += 1
             print(f"({done}/{total}) [{user['email']}] {listing['id']}  {title}  "
-                  f"€{price_cents / 100:.0f}  {len(image_urls)} photo(s)", flush=True)
+                  f"€{price_cents / 100:.0f}  {len(image_urls)} photo(s)  "
+                  f"{body_pin.get('pin_source', 'spread')}", flush=True)
 
     print(f"\ndone: {created['cars']} cars, {created['houses']} houses, "
           f"{created['apartments']} apartments, {created['other']} other "
           f"— {args.users} users (password: {PASSWORD})")
+    print(f"pins: {pin_tally['street']} street, {pin_tally['seller']} seller, "
+          f"{pin_tally['approx']} without a pin (API-spread centroid)")
 
 
 if __name__ == "__main__":
