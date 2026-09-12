@@ -83,6 +83,8 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 	mux.Handle("GET /api/v1/locations/{id}/children", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/locations/{id}/streets", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
 
 	// Messaging: REST is JWT-protected; the WebSocket route passes the token
 	// in ?token= (WS cannot set headers), so it proxies without gateway auth

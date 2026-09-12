@@ -344,6 +344,17 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 				doc["_geo"] = map[string]any{"lat": lat, "lng": lon}
 			}
 		}
+		// How the lat/lon above were resolved: "location" is the deterministic
+		// spread around the location row's centroid, "street"/"seller" once the
+		// sell page can place a pin (docs/plans/listing-pins.md). Display-only —
+		// the maps label exactness with it — so it is never added to the
+		// filterable/sortable sets. Docs written before the field existed carry
+		// no value, and "location" is the safe reading (never "exact").
+		pinSource := sharedavro.GetString(data, "pin_source")
+		if pinSource == "" {
+			pinSource = "location"
+		}
+		doc["pin_source"] = pinSource
 		// Display-only location enrichment: stamp the location row's name and
 		// type (neighbourhood vs city) so map popups and cards can show
 		// "Osijek". Docs written before the enrichment carried no
