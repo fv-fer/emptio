@@ -24,14 +24,19 @@ type Config struct {
 	// password resets). MAIL_HOST empty means "not configured" — the mailer then
 	// refuses loudly instead of silently doing nothing. AppBaseURL is the public
 	// site the links in those letters point at.
-	MailHost            string
-	MailPort            int
-	MailUser            string
-	MailPassword        string
-	MailFrom            string
-	MailFromName        string
-	MailTLS             string
-	AppBaseURL          string
+	MailHost     string
+	MailPort     int
+	MailUser     string
+	MailPassword string
+	MailFrom     string
+	MailFromName string
+	MailTLS      string
+	AppBaseURL   string
+	// BrandName is the PRODUCT's name — what the letters and their From line say.
+	// The web app keeps the same value in front of the browser
+	// (frontend/packages/i18n, BRAND_NAME); these two must agree, and each side
+	// spells it once.
+	BrandName           string
 	AuthServiceURL      string
 	ListingsServiceURL  string
 	SearchServiceURL    string
@@ -42,25 +47,28 @@ type Config struct {
 
 func Load() *Config {
 	return &Config{
-		ListenAddr:          Getenv("LISTEN_ADDR", ":8080"),
-		DatabaseURL:         Getenv("DATABASE_URL", "postgres://emptio:emptio@localhost:5432/emptio?sslmode=disable"),
-		KafkaBrokers:        splitCSV(Getenv("KAFKA_BROKERS", "localhost:9092")),
-		SchemaRegistryURL:   Getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081"),
-		JWTSecret:           Getenv("JWT_SECRET", "dev-secret-change-me"),
-		RedisAddr:           Getenv("REDIS_ADDR", "localhost:6379"),
-		MinioEndpoint:       Getenv("MINIO_ENDPOINT", "localhost:9000"),
-		MinioAccessKey:      Getenv("MINIO_ACCESS_KEY", "emptio"),
-		MinioSecretKey:      Getenv("MINIO_SECRET_KEY", "emptio12345"),
-		MeiliURL:            Getenv("MEILI_URL", "http://localhost:7700"),
-		MeiliAPIKey:         Getenv("MEILI_API_KEY", "emptio"),
-		MailHost:            Getenv("MAIL_HOST", ""),
-		MailPort:            GetenvInt("MAIL_PORT", 587),
-		MailUser:            Getenv("MAIL_USER", ""),
-		MailPassword:        Getenv("MAIL_PASSWORD", ""),
-		MailFrom:            Getenv("MAIL_FROM", "no-reply@emptio.local"),
-		MailFromName:        Getenv("MAIL_FROM_NAME", "emptio"),
+		ListenAddr:        Getenv("LISTEN_ADDR", ":8080"),
+		DatabaseURL:       Getenv("DATABASE_URL", "postgres://emptio:emptio@localhost:5432/emptio?sslmode=disable"),
+		KafkaBrokers:      splitCSV(Getenv("KAFKA_BROKERS", "localhost:9092")),
+		SchemaRegistryURL: Getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081"),
+		JWTSecret:         Getenv("JWT_SECRET", "dev-secret-change-me"),
+		RedisAddr:         Getenv("REDIS_ADDR", "localhost:6379"),
+		MinioEndpoint:     Getenv("MINIO_ENDPOINT", "localhost:9000"),
+		MinioAccessKey:    Getenv("MINIO_ACCESS_KEY", "emptio"),
+		MinioSecretKey:    Getenv("MINIO_SECRET_KEY", "emptio12345"),
+		MeiliURL:          Getenv("MEILI_URL", "http://localhost:7700"),
+		MeiliAPIKey:       Getenv("MEILI_API_KEY", "emptio"),
+		MailHost:          Getenv("MAIL_HOST", ""),
+		MailPort:          GetenvInt("MAIL_PORT", 587),
+		MailUser:          Getenv("MAIL_USER", ""),
+		MailPassword:      Getenv("MAIL_PASSWORD", ""),
+		MailFrom:          Getenv("MAIL_FROM", "no-reply@emptio.local"),
+		// Empty means "the product's name" (BRAND_NAME), which is what a
+		// deployment wants unless it deliberately sends under another one.
+		MailFromName:        Getenv("MAIL_FROM_NAME", ""),
 		MailTLS:             Getenv("MAIL_TLS", "starttls"),
 		AppBaseURL:          Getenv("APP_BASE_URL", "http://localhost:3000"),
+		BrandName:           Getenv("BRAND_NAME", "emptio"),
 		AuthServiceURL:      Getenv("AUTH_SERVICE_URL", "http://auth-service:8080"),
 		ListingsServiceURL:  Getenv("LISTINGS_SERVICE_URL", "http://listings:8080"),
 		SearchServiceURL:    Getenv("SEARCH_SERVICE_URL", "http://search-service:8080"),

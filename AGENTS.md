@@ -189,7 +189,11 @@ seller may take down at most **5 listings per 30 days**.
   image names, compose services, database names, Kafka topics and Prometheus jobs
   are never renamed after the brand. Every user-facing string builds the name from
   `BRAND_NAME` — a hardcoded "© emptio" survived one rename already and had to be
-  hunted down.
+  hunted down. There are exactly TWO spellings to keep in step, because the web
+  app is TypeScript and the letters are Go: `BRAND_NAME` in
+  `frontend/packages/i18n` and the `BRAND_NAME` env var (same default, used for the
+  letters' copy and their From display name, which falls back to it unless
+  `MAIL_FROM_NAME` overrides it).
 - **UI copy:** no raw ids, hashes or ISO timestamps in anything a person reads. A
   value with no human form — a listing id, a conversation id, a `created_at` — does
   not belong on the screen; dates go through `formatDate` / `formatDateShort` /

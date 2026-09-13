@@ -29,7 +29,10 @@ services:
       MAIL_USER: ${MAIL_USER:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@emptio.local}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-emptio}
+      # Empty by default: the letters use BRAND_NAME unless a deployment sends
+      # under a different display name.
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+      BRAND_NAME: ${BRAND_NAME:-emptio}
       MAIL_TLS: ${MAIL_TLS:-none}
       # Where the links in those letters point: the browser's address for the web
       # app, not the compose-internal one.

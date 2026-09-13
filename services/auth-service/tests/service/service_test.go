@@ -1718,3 +1718,49 @@ func TestChangeEmailWaitsForConfirmation(t *testing.T) {
 		t.Fatal("a confirmed address is a verified address")
 	}
 }
+
+// TestLinkingAVerifiedProviderVerifiesTheAccount: the provider says "this person
+// controls this mailbox", and the mailbox is the account's own — that is the same
+// question the verification link asks, so the account stops being nagged.
+func TestLinkingAVerifiedProviderVerifiesTheAccount(t *testing.T) {
+	u := &model.User{ID: "u-1", Email: "ana@example.com", Name: "Ana", PasswordHash: "x", CreatedAt: time.Now().UTC()}
+	// SetProviderLink answers with setLinkUser and MarkEmailVerified with
+	// writeUser: the real repository returns the updated row from both.
+	repo := &mockRepo{userByID: u, setLinkUser: u, writeUser: u}
+	// The verifier only ever returns an identity the provider marked verified
+	// (it refuses anything else), so the address here is a proved one.
+	verifier := &mockVerifier{identity: oauth.Identity{
+		Provider: "google", ProviderID: "g-1", Email: "ana@example.com",
+	}}
+	svc := newSvcWithVerifier(repo, &mockPub{}, verifier)
+
+	got, err := svc.LinkProvider(context.Background(), u.ID, "google", "tok")
+	if err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if !got.EmailVerified() {
+		t.Fatal("linking a provider that controls the account's own address must verify it")
+	}
+	if repo.emailVerified != 1 {
+		t.Fatalf("MarkEmailVerified called %d times, want 1", repo.emailVerified)
+	}
+
+	// A DIFFERENT address (a second mailbox the person also owns) proves nothing
+	// about this account's address.
+	other := &model.User{ID: "u-2", Email: "posao@example.com", Name: "Ana", PasswordHash: "x", CreatedAt: time.Now().UTC()}
+	repo2 := &mockRepo{userByID: other, setLinkUser: other, writeUser: other}
+	verifier2 := &mockVerifier{identity: oauth.Identity{
+		Provider: "google", ProviderID: "g-2", Email: "osobno@example.com",
+	}}
+	svc2 := newSvcWithVerifier(repo2, &mockPub{}, verifier2)
+	got2, err := svc2.LinkProvider(context.Background(), other.ID, "google", "tok")
+	if err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if got2.EmailVerified() {
+		t.Fatal("a provider address that is NOT the account's proves nothing about it")
+	}
+	if repo2.emailVerified != 0 {
+		t.Fatal("the account must not have been marked verified")
+	}
+}

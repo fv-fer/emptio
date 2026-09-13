@@ -564,6 +564,21 @@ func (s *Service) LinkProvider(ctx context.Context, id, provider, accessToken st
 	if updated == nil {
 		return nil, sharederrors.ErrNotFound
 	}
+	// Linking a provider whose VERIFIED address is the account's own address is
+	// proof of that mailbox: the verifier refuses any identity the provider does
+	// not mark verified, and Google or Facebook saying "this person controls
+	// ana@example.com" answers exactly the question the verification link asks.
+	// Without this, somebody who signed up by e-mail and then connected Google
+	// would keep being nagged to confirm an address they demonstrably control.
+	if !updated.EmailVerified() && ident.Email != "" && strings.EqualFold(ident.Email, updated.Email) {
+		verified, err := s.repo.MarkEmailVerified(ctx, updated.ID)
+		if err != nil {
+			return nil, err
+		}
+		if verified != nil {
+			updated = verified
+		}
+	}
 	s.publishUpdated(ctx, updated)
 	return updated, nil
 }

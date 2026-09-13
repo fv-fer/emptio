@@ -35,11 +35,24 @@ var (
 // Makefile's TOPICS already creates it (topics are not auto-created).
 const authServiceDLQTopic = "auth-service-dlq"
 
-// brandName is the name a recipient sees in the From line and in the letters.
-// It comes from configuration rather than from a constant because the product's
-// name is a deployment decision (see docs/plans/reporting-unread-email-and-brand.md);
-// it defaults to the project's name until that decision lands.
+// brandName is the name a recipient sees in the letters and in the From line.
+// It comes from configuration (BRAND_NAME) rather than from a constant because
+// the product's name is a deployment decision — see
+// docs/plans/reporting-unread-email-and-brand.md §5, and note that the web app
+// keeps the same value in frontend/packages/i18n (BRAND_NAME). It defaults to the
+// project's name until that decision lands.
 func brandName() string { return sharedconfig.Getenv("BRAND_NAME", "emptio") }
+
+// mailFromName is what the recipient's client shows next to the address: the
+// explicit MAIL_FROM_NAME when a deployment sets one, the brand otherwise. A
+// second hardcoded name here would be exactly the sort of thing that survives a
+// rename in one place and not the other.
+func mailFromName(configured, brand string) string {
+	if configured != "" {
+		return configured
+	}
+	return brand
+}
 
 func main() {
 	err := serverutil.Run(serverutil.Options{
@@ -98,7 +111,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		User:     cfg.MailUser,
 		Password: cfg.MailPassword,
 		From:     cfg.MailFrom,
-		FromName: cfg.MailFromName,
+		FromName: mailFromName(cfg.MailFromName, brandName()),
 		TLS:      cfg.MailTLS,
 	}, logger)
 
