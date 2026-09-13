@@ -17,7 +17,7 @@ exist in the repo.
 services/              # 7 Go services, each its own go.mod + tests/
 ├── api-gateway/       # :8080 single public entry: JWT auth, rate limit, reverse proxy
 ├── auth-service/      # :8091 register/login/refresh/me, OAuth (Google/FB), users.created|updated
-├── listings/          # :8092 CRUD + active→sold→archived, taxonomy + attributes, listings.*
+├── listings/          # :8092 CRUD + the six-state lifecycle (expire/sold/pause/suspend/remove), taxonomy + attributes, listings.*
 ├── search-service/    # :8093 consumes listings.* → Meilisearch; GET /api/v1/search (filters+geo)
 ├── media-service/     # :8094 multipart upload → FFmpeg WebP thumb/web/hd (720p/30s mp4 video) → MinIO
 ├── messaging-service/ # :8095 buyer↔seller chat: REST + WebSocket, Redis pub/sub fanout
@@ -102,7 +102,10 @@ Everything is rate-limited (100 req, burst 10). Auth split:
   keys, type-checked); `GET /api/v1/categories/{id}/attributes` exposes it.
   Re-running converges: attribute keys and whole categories missing from the
   seed file are pruned (a category is kept while listings or model catalogs
-  still reference it).
+  still reference it). **The snapshot it publishes is read back from the
+  DATABASE, not from the file**: a kept category the file no longer defines must
+  still reach the search consumer, or its listings cannot be routed and land
+  silently in the legacy fallback index (found via `make verify-search`).
 - Manufacturer/model catalogs (`manufacturers` → `models` [+ `engines`] tables +
   the `category_manufacturers` join) are seeded by the SEPARATE `seed-vehicles`
   command from `seed/catalogs/<categoryId>/*.json.enc` — per-category model
@@ -154,10 +157,30 @@ Everything is rate-limited (100 req, burst 10). Auth split:
 - **Events:** one Kafka topic per event type, 3 partitions, key = entity id with
   hash balancer. Payload is **Avro in Confluent wire format**
   `[0x00][4-byte schema ID][binary]` via `sharedavro`; publisher registers
-  `{topic}-value` / `{topic}-key` subjects at startup.
+  `{topic}-value` / `{topic}-key` subjects at startup. **New schema fields go at
+  the END of the record only** (consumers decode with their own embedded copy),
+  and the payload builder in `internal/publisher` must name every one of them —
+  a field left out does not error, Avro fills the schema default and the
+  consumer silently sees the default instead of the value.
 - **HTTP:** JSON `{"code","message"}` errors, 400/404/405/409/500; no trailing-slash
-  handlers; Go 1.22 method-qualified mux patterns. Status flow: active→sold→archived
-  (archived terminal); GET returns archived, list/search exclude them.
+  handlers; Go 1.22 method-qualified mux patterns. **Listing lifecycle** (details in
+  README + `docs/plans/account-settings-and-listing-lifecycle.md`): six stored
+  states `active | sold | expired | paused | suspended | removed` (`archived` is
+  retired; a *seller's* holiday is `paused`, a *moderator's* review is
+  `suspended` — never the same word). Visibility is decided by a stored deadline
+  compared at query time (`visible_until`), in Postgres and in Meilisearch, so an
+  expired ad disappears with every worker down; a 60 s sweeper in the listings
+  daemon (`LISTINGS_SWEEP_INTERVAL`, 0 = off) only makes the stored status agree
+  with it and republishes the change. `PATCH /listings/{id}` is a **partial**
+  update and a published listing accepts only `price_cents` + `description`
+  (anything else → 409); `POST /listings/{id}/renew` republishes an expired one;
+  `PATCH /listings/{id}/moderation` is admin-only and has no UI yet. Selling:
+`POST /listings/{id}/sale` marks it sold and may name the buyer the seller picked
+from their own conversations, `POST /listings/{id}/confirm-sale` is that buyer's
+confirmation (403 for anybody else) and publishes `sales.confirmed`, which
+auth-service turns into one verified sale per DISTINCT buyer; a sold listing is
+**not** manually removable (it expires off the board via the retention pass) and a
+seller may take down at most **5 listings per 30 days**.
 - **Logging:** `log/slog` JSON handler; publish failures logged, not fatal
   (publish-after-commit; outbox deferred deliberately).
 
@@ -182,6 +205,14 @@ Everything is rate-limited (100 req, burst 10). Auth split:
   compose) — valid on the docker network, not from the host browser.
 - **Consumers at FirstOffset** replay topic history on first start (including legacy
   non-Avro messages) — they land in DLQ once, then the group commits past them.
+- **The search index is a projection, and Meilisearch excludes documents whose
+  filtered field is missing.** Every listing document carries `hidden`,
+  `hidden_until` and `visible_until` with 0-defaults for exactly that reason, so
+  after any change to the projection run `make republish` (one document per
+  non-removed listing) and check with `make verify-search` (counts rows vs
+  documents per root category, exits non-zero on drift). `make republish` and
+  `make sweep` build their image first on purpose — a stale one-shot publishes
+  the previous record shape.
 - **coder/websocket rejects cross-origin by default** — a browser WS client sends
   `Origin`, which must match the request Host or a pattern in `AcceptOptions.OriginPatterns`,
   else 403. messaging-service's `GET /api/v1/ws` uses `InsecureSkipVerify` (handshake is
