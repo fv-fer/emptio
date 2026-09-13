@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -23,7 +24,7 @@ const maxUploadBytes = 200 << 20
 // Service is the handler's view of the messaging service.
 type Service interface {
 	CreateConversation(ctx context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error)
-	ListConversations(ctx context.Context, userID string) ([]*model.ConversationSummary, error)
+	ListConversations(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.ConversationSummary, error)
 	MarkRead(ctx context.Context, userID, conversationID string) error
 	Unread(ctx context.Context, userID string) (*model.UnreadTotal, error)
 	ListMessages(ctx context.Context, userID, conversationID string, limit, offset int) ([]*model.Message, error)
@@ -63,13 +64,40 @@ func (h *Handler) CreateConversation(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSONStatus(w, c, http.StatusCreated)
 }
 
-// ListConversations handles GET /api/v1/conversations.
+// ListConversations handles GET /api/v1/conversations: one page, newest first.
+//
+// ?limit= caps the page (default 50, max 200) and
+// ?before_created_at=&before_id= walk to the next one — the keyset cursor the
+// listings browse already uses, so page 20 costs what page 1 costs and the order
+// cannot shift under the reader while they scroll.
 func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
-	list, err := h.svc.ListConversations(r.Context(), userID)
+	q := r.URL.Query()
+	var limit int
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			httphelper.ErrorJSON(w, "invalid_input", "limit must be a positive integer", http.StatusBadRequest)
+			return
+		}
+		limit = n
+	}
+	var before *time.Time
+	if raw := q.Get("before_created_at"); raw != "" {
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httphelper.ErrorJSON(w, "invalid_input", "before_created_at must be an RFC3339 timestamp", http.StatusBadRequest)
+			return
+		}
+		before = &at
+	}
+	list, err := h.svc.ListConversations(r.Context(), userID, limit, before, q.Get("before_id"))
 	if err != nil {
 		h.writeError(w, err)
 		return
+	}
+	if list == nil {
+		list = []*model.ConversationSummary{}
 	}
 	_ = httphelper.EncodeJSON(w, list)
 }

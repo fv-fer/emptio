@@ -291,6 +291,9 @@ export interface Conversation {
   sold_to_user_id?: string | null;
   sale_confirmed_at?: string | null;
   participants?: string[];
+  /** When the conversation was created — the list is ordered by it, and it is
+   *  half of the keyset cursor the next page is asked for. */
+  created_at?: string;
   last_message_at?: string;
   /** Messages in this conversation the CALLER has not read: the other person's,
    *  newer than the caller's read marker. Comes with the list read. */

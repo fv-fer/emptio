@@ -23,24 +23,26 @@ import (
 
 // mockRepo implements service.Repository.
 type mockRepo struct {
-	convs          []*model.Conversation
-	msgs           []*model.Message
-	atts           []*model.Attachment
-	attConvs       map[string]string // attachmentID -> conversationID
-	createConvErr  error
-	isParticipant  bool
-	convErr        error
-	lastErr        error
-	createMsgErr   error
-	listMsgsErr    error
-	createdConvIDs []string
-	createdMsgIDs  []string
-	createdAttIDs  []string
-	markedRead     []string
-	markedAt       time.Time
-	markReadErr    error
-	unread         map[string]int
-	unreadErr      error
+	convs             []*model.Conversation
+	msgs              []*model.Message
+	atts              []*model.Attachment
+	attConvs          map[string]string // attachmentID -> conversationID
+	createConvErr     error
+	isParticipant     bool
+	convErr           error
+	lastErr           error
+	createMsgErr      error
+	listMsgsErr       error
+	createdConvIDs    []string
+	createdMsgIDs     []string
+	createdAttIDs     []string
+	gotConvLimit      int
+	gotLastMessageIDs []string
+	markedRead        []string
+	markedAt          time.Time
+	markReadErr       error
+	unread            map[string]int
+	unreadErr         error
 }
 
 func (m *mockRepo) CreateConversation(_ context.Context, c *model.Conversation) error {
@@ -77,6 +79,30 @@ func (m *mockRepo) ListConversations(_ context.Context, userID string) ([]*model
 		}
 	}
 	return out, nil
+}
+
+func (m *mockRepo) ListConversationsPage(_ context.Context, _ string, limit int, _ *time.Time, _ string) ([]*model.Conversation, error) {
+	m.gotConvLimit = limit
+	out := m.convs
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, m.convErr
+}
+
+func (m *mockRepo) LastMessages(_ context.Context, ids []string) (map[string]*model.Message, error) {
+	m.gotLastMessageIDs = ids
+	out := map[string]*model.Message{}
+	for _, m2 := range m.msgs {
+		for _, id := range ids {
+			if m2.ConversationID == id {
+				if cur, ok := out[id]; !ok || m2.CreatedAt.After(cur.CreatedAt) {
+					out[id] = m2
+				}
+			}
+		}
+	}
+	return out, m.lastErr
 }
 
 func (m *mockRepo) MarkRead(_ context.Context, conversationID, userID string, at time.Time) error {
@@ -756,11 +782,69 @@ func TestListConversationsCarriesTheUnreadCount(t *testing.T) {
 	}
 	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, nil)
 
-	list, err := svc.ListConversations(context.Background(), "user-9")
+	list, err := svc.ListConversations(context.Background(), "user-9", 0, nil, "")
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
 	if len(list) != 1 || list[0].UnreadCount != 4 {
 		t.Fatalf("list = %+v, want unread_count 4", list)
+	}
+}
+
+// TestListConversationsBatchesItsReads: one page, one query for the counts and
+// one for the last messages — the shape that replaced a lookup per conversation.
+func TestListConversationsBatchesItsReads(t *testing.T) {
+	repo := &mockRepo{
+		convs: []*model.Conversation{
+			{ID: "conv-1", BuyerID: "user-9", SellerID: "user-1"},
+			{ID: "conv-2", BuyerID: "user-9", SellerID: "user-2"},
+		},
+		msgs: []*model.Message{
+			{ID: "m-1", ConversationID: "conv-1", Text: "stara", CreatedAt: time.Now().Add(-time.Hour)},
+			{ID: "m-2", ConversationID: "conv-1", Text: "nova", CreatedAt: time.Now()},
+			{ID: "m-3", ConversationID: "conv-2", Text: "jedina", CreatedAt: time.Now()},
+		},
+		unread: map[string]int{"conv-1": 2},
+	}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, nil)
+
+	list, err := svc.ListConversations(context.Background(), "user-9", 0, nil, "")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("got %d summaries, want 2", len(list))
+	}
+	// The default page size is applied by the SERVICE, so a client that asks for
+	// nothing cannot drag a whole history through the gateway.
+	if repo.gotConvLimit != 50 {
+		t.Fatalf("limit = %d, want the default 50", repo.gotConvLimit)
+	}
+	if len(repo.gotLastMessageIDs) != 2 {
+		t.Fatalf("last messages asked for %v, want both conversations in one call", repo.gotLastMessageIDs)
+	}
+	if list[0].LastMessage == nil || list[0].LastMessage.Text != "nova" {
+		t.Fatalf("conv-1 last message = %+v, want the newest", list[0].LastMessage)
+	}
+	if list[0].UnreadCount != 2 || list[1].UnreadCount != 0 {
+		t.Fatalf("unread counts = %d/%d, want 2/0", list[0].UnreadCount, list[1].UnreadCount)
+	}
+
+	// An unreasonable page request is not honoured at all: it falls back to the
+	// default rather than being clamped to the ceiling, which is what the public
+	// listing browse does with ?limit= too. One rule for both reads, and a client
+	// cannot ask for "everything" by asking for a big number.
+	if _, err := svc.ListConversations(context.Background(), "user-9", 5000, nil, ""); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if repo.gotConvLimit != 50 {
+		t.Fatalf("limit = %d, want the default page for an unreasonable request", repo.gotConvLimit)
+	}
+	// The ceiling itself IS honoured.
+	if _, err := svc.ListConversations(context.Background(), "user-9", 200, nil, ""); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if repo.gotConvLimit != 200 {
+		t.Fatalf("limit = %d, want 200", repo.gotConvLimit)
 	}
 }

@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -427,5 +428,120 @@ func TestUnreadCountsCoversOnlyMyConversations(t *testing.T) {
 	}
 	if _, ok := counts["test-conv-other"]; ok {
 		t.Fatal("somebody else's conversation leaked into the badge")
+	}
+}
+
+// TestLastMessagesIsTheNewestPerConversation is the property the batched read has
+// to preserve: one row per conversation, and it is the LATEST one. The service
+// used to ask once per conversation (N+1 round trips for a screen that opens
+// constantly); this is the same answer in one query.
+func TestLastMessagesIsTheNewestPerConversation(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	const a, b = "test-conv-last-a", "test-conv-last-b"
+	mkConv(t, repo, a, "user-buyer", "user-seller")
+	mkConv(t, repo, b, "user-buyer", "user-seller")
+
+	// A second (newer) message in each, plus one conversation with none at all.
+	for i, cid := range []string{a, b} {
+		if err := repo.CreateMessage(ctx, &model.Message{
+			ID: cid + "-newest", ConversationID: cid, SenderID: "user-seller",
+			Text: "najnovija", Kind: model.MessageKindText,
+			CreatedAt: time.Now().UTC().Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	if err := repo.CreateConversation(ctx, &model.Conversation{
+		ID: "test-conv-last-empty", ListingID: "test-lst-empty", BuyerID: "user-buyer",
+		SellerID: "user-seller", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create empty conversation: %v", err)
+	}
+
+	got, err := repo.LastMessages(ctx, []string{a, b, "test-conv-last-empty"})
+	if err != nil {
+		t.Fatalf("last messages: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want 2 (a conversation nobody wrote in has none)", len(got))
+	}
+	for _, cid := range []string{a, b} {
+		m := got[cid]
+		if m == nil {
+			t.Fatalf("no last message for %s", cid)
+		}
+		if m.Text != "najnovija" {
+			t.Fatalf("%s last message = %q, want the NEWEST one", cid, m.Text)
+		}
+	}
+
+	// No ids is an empty answer, not a query with an empty ANY().
+	empty, err := repo.LastMessages(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("LastMessages(nil) = %v (%v), want empty", empty, err)
+	}
+}
+
+// TestListConversationsPage: a page per cursor, newest first, and the cursor
+// advances past rows that share a created_at (bulk-created ones do — the tiebreak
+// on id is what keeps paging from looping or skipping).
+func TestListConversationsPage(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	stamp := time.Now().UTC().Truncate(time.Millisecond)
+	const buyer = "user-page-buyer"
+	var ids []string
+	for i := 0; i < 5; i++ {
+		id := fmt.Sprintf("test-conv-page-%d", i)
+		if err := repo.CreateConversation(ctx, &model.Conversation{
+			ID: id, ListingID: "test-lst-page-" + id, BuyerID: buyer, SellerID: "user-page-seller",
+			// The SAME instant on purpose: a cursor that only compared timestamps
+			// would stall here.
+			CreatedAt: stamp,
+		}); err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+		ids = append(ids, id)
+	}
+
+	seen := map[string]bool{}
+	var before *time.Time
+	var beforeID string
+	pages := 0
+	for {
+		page, err := repo.ListConversationsPage(ctx, buyer, 2, before, beforeID)
+		if err != nil {
+			t.Fatalf("page %d: %v", pages, err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, c := range page {
+			if seen[c.ID] {
+				t.Fatalf("conversation %s returned twice", c.ID)
+			}
+			seen[c.ID] = true
+		}
+		last := page[len(page)-1]
+		before, beforeID = &last.CreatedAt, last.ID
+		pages++
+		if pages > 20 {
+			t.Fatal("paging did not terminate")
+		}
+	}
+	for _, id := range ids {
+		if !seen[id] {
+			t.Fatalf("conversation %s never came back from any page", id)
+		}
+	}
+
+	// limit <= 0 means "all of them", which is what the WebSocket fan-out needs.
+	all, err := repo.ListConversationsPage(ctx, buyer, 0, nil, "")
+	if err != nil {
+		t.Fatalf("all: %v", err)
+	}
+	if len(all) < len(ids) {
+		t.Fatalf("unpaged read returned %d, want at least the %d fixtures", len(all), len(ids))
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -41,6 +42,10 @@ type mockService struct {
 	gotUploadCT   string
 	unread        *model.UnreadTotal
 	markReadCalls int
+	// The conversation list's page, as the handler parsed it.
+	gotLimit    int
+	gotBefore   *time.Time
+	gotBeforeID string
 }
 
 func (m *mockService) CreateConversation(_ context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error) {
@@ -67,11 +72,14 @@ func (m *mockService) Unread(_ context.Context, _ string) (*model.UnreadTotal, e
 	return m.unread, nil
 }
 
-func (m *mockService) ListConversations(_ context.Context, userID string) ([]*model.ConversationSummary, error) {
+func (m *mockService) ListConversations(_ context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.ConversationSummary, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.gotUserID = userID
+	m.gotLimit = limit
+	m.gotBefore = before
+	m.gotBeforeID = beforeID
 	return m.convs, nil
 }
 

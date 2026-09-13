@@ -31,6 +31,8 @@ type Repository interface {
 	CreateConversation(ctx context.Context, c *model.Conversation) error
 	GetConversation(ctx context.Context, id string) (*model.Conversation, error)
 	ListConversations(ctx context.Context, userID string) ([]*model.Conversation, error)
+	ListConversationsPage(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error)
+	LastMessages(ctx context.Context, conversationIDs []string) (map[string]*model.Message, error)
 	IsParticipant(ctx context.Context, id, userID string) (bool, error)
 	MarkRead(ctx context.Context, conversationID, userID string, at time.Time) error
 	UnreadCounts(ctx context.Context, userID string) (map[string]int, error)
@@ -104,26 +106,51 @@ func (s *Service) CreateConversation(ctx context.Context, listingID, buyerID, se
 
 // ListConversations returns the user's conversations (buyer or seller) with
 // their last message.
-func (s *Service) ListConversations(ctx context.Context, userID string) ([]*model.ConversationSummary, error) {
-	convs, err := s.repo.ListConversations(ctx, userID)
+// The conversation list's page. 50 is what fits on a phone screen twice over;
+// 200 is the ceiling a client may ask for, so one request cannot drag the whole
+// history of a long-running seller account through the gateway.
+const (
+	defaultConversationPage = 50
+	maxConversationPage     = 200
+)
+
+// ListConversations returns one page of the caller's conversations, newest
+// first, each with its last message and its unread count.
+//
+// Everything it needs is fetched in a fixed number of queries — the page, the
+// counts and the last messages (one each) — because this is the screen a seller
+// opens most: a per-conversation lookup made a 200-thread inbox cost 200 round
+// trips for one page of it.
+func (s *Service) ListConversations(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.ConversationSummary, error) {
+	if limit <= 0 || limit > maxConversationPage {
+		limit = defaultConversationPage
+	}
+	convs, err := s.repo.ListConversationsPage(ctx, userID, limit, before, beforeID)
 	if err != nil {
 		return nil, err
 	}
-	// One query for every count rather than one per row: the list is read on
-	// every visit to the messages page.
+	return s.summaries(ctx, userID, convs)
+}
+
+// summaries decorates conversations with their last message and unread count.
+func (s *Service) summaries(ctx context.Context, userID string, convs []*model.Conversation) ([]*model.ConversationSummary, error) {
+	ids := make([]string, 0, len(convs))
+	for _, c := range convs {
+		ids = append(ids, c.ID)
+	}
 	unread, err := s.repo.UnreadCounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	last, err := s.repo.LastMessages(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*model.ConversationSummary, 0, len(convs))
 	for _, c := range convs {
-		last, err := s.repo.LastMessage(ctx, c.ID)
-		if err != nil {
-			return nil, err
-		}
 		out = append(out, &model.ConversationSummary{
 			Conversation: *c,
-			LastMessage:  last,
+			LastMessage:  last[c.ID],
 			UnreadCount:  unread[c.ID],
 		})
 	}

@@ -934,3 +934,4 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 /* The mark next to the wordmark in the top nav. */
 .brand-mark { flex: none; display: block; }
 .logo { display: inline-flex; align-items: center; gap: 8px; }
+.load-more { margin: 12px 16px 16px; }

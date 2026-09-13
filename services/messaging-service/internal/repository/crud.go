@@ -50,9 +50,28 @@ func (r *PostgresRepository) GetConversation(ctx context.Context, id string) (*m
 // ListConversations returns the user's conversations (as buyer or seller),
 // newest first.
 func (r *PostgresRepository) ListConversations(ctx context.Context, userID string) ([]*model.Conversation, error) {
+	return r.listConversations(ctx, userID, 0, nil, "")
+}
+
+// ListConversationsPage is the same read with a page: newest first by
+// creation, keyset-paged on (created_at, id) so the cursor advances even when
+// two conversations share a timestamp (which bulk-created ones do).
+//
+// `limit` <= 0 means "all of them", which is what the WebSocket fan-out needs:
+// it subscribes to every conversation the caller is part of, and a page would
+// silently stop delivering live messages past the hundredth thread.
+func (r *PostgresRepository) ListConversationsPage(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error) {
+	return r.listConversations(ctx, userID, limit, before, beforeID)
+}
+
+func (r *PostgresRepository) listConversations(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT `+conversationCols+` FROM conversations
-		 WHERE buyer_id=$1 OR seller_id=$1 ORDER BY created_at DESC`, userID)
+		  WHERE (buyer_id=$1 OR seller_id=$1)
+		    AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::text))
+		  ORDER BY created_at DESC, id DESC
+		  LIMIT COALESCE(NULLIF($4, 0), 2147483647)`,
+		userID, before, beforeID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list conversations: %w", err)
 	}
@@ -64,6 +83,43 @@ func (r *PostgresRepository) ListConversations(ctx context.Context, userID strin
 			return nil, err
 		}
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// LastMessages returns the newest message of each conversation in ONE query.
+//
+// The service used to call LastMessage per conversation, which is N+1 round trips
+// for a screen that is opened constantly (a seller with 200 threads paid 201
+// queries for one page). DISTINCT ON is the natural "latest row per group" in
+// Postgres and rides idx_messages_conversation(conversation_id, created_at).
+func (r *PostgresRepository) LastMessages(ctx context.Context, conversationIDs []string) (map[string]*model.Message, error) {
+	out := map[string]*model.Message{}
+	if len(conversationIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+messageCols+`,
+		        NULL::text, NULL::text, NULL::text, NULL::jsonb, NULL::text, NULL::timestamptz
+		   FROM (
+		     SELECT DISTINCT ON (m.conversation_id) m.*
+		       FROM messages m
+		      WHERE m.conversation_id = ANY($1)
+		      ORDER BY m.conversation_id, m.created_at DESC, m.id DESC
+		   ) m
+		  ORDER BY m.created_at DESC`, conversationIDs)
+	if err != nil {
+		return nil, fmt.Errorf("last messages: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		if m != nil {
+			out[m.ConversationID] = m
+		}
 	}
 	return out, rows.Err()
 }

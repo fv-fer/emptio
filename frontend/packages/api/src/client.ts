@@ -329,8 +329,16 @@ export class GatewayClient {
   }
 
   // ── messaging ── messaging-service (+ WS)
-  conversations() {
-    return this.request<Conversation[]>("/api/v1/conversations");
+  /** One page of conversations, newest first. `before` is the keyset cursor from
+   *  the previous page (a conversation's created_at + id), so paging to the tenth
+   *  page costs what the first costs. */
+  conversations(before?: { createdAt: string; id: string }, limit = 50) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (before) {
+      params.set("before_created_at", before.createdAt);
+      params.set("before_id", before.id);
+    }
+    return this.request<Conversation[]>("/api/v1/conversations?" + params.toString());
   }
   createConversation(body: { listing_id: string; seller_id: string }) {
     return this.request<Conversation>("/api/v1/conversations", { method: "POST", body: JSON.stringify(body) });

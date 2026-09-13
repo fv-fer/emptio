@@ -10,7 +10,7 @@ import {
   CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_ATTACH_ARIA, MSG_BACK_ARIA,
   MSG_HEADING, MSG_RETRY, MSG_SEND_ARIA, MSG_SEND_FAILED, MSG_TODAY,
   MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
-  PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
+  LOAD_MORE, PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
   SALE_CONFIRM_BUTTON, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
   formatDate, formatTime, unreadLabel,
 } from "@emptio/i18n";
@@ -54,6 +54,11 @@ function SaleConfirmation({ listingId, mine }: { listingId: string; mine: boolea
     </span>
   );
 }
+
+/** One page of the chat list. The server caps a request at 200 and falls back to
+ *  its own default of 50 for anything unreasonable, so this asks for exactly a
+ *  page and treats a SHORT answer as the end of the list. */
+const CONVERSATION_PAGE = 50;
 
 export default function MessagesPage() {
   return <Suspense><MessagesInner /></Suspense>;
@@ -147,6 +152,10 @@ function MessagesInner() {
   const sp = useSearchParams();
   const activeId = sp.get("c");
   const [convs, setConvs] = useState<Conversation[]>([]);
+  // A cursor for the next page, or undefined when the last page came back short
+  // (which is how a keyset list knows it has reached the end).
+  const [more, setMore] = useState<{ createdAt: string; id: string } | undefined>();
+  const [loadingMore, setLoadingMore] = useState(false);
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [meId, setMeId] = useState<string>();
@@ -160,7 +169,9 @@ function MessagesInner() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    gw.current.conversations().then(setConvs).catch(() => setConvs([]));
+    gw.current.conversations()
+      .then((page) => { setConvs(page); setMore(cursorOf(page)); })
+      .catch(() => setConvs([]));
     gw.current.me().then((u) => setMeId(u.id)).catch(() => setMeId(undefined));
   }, []);
 
@@ -190,6 +201,34 @@ function MessagesInner() {
   }, [convs, meId]);
 
   const activeConv = convs.find((c) => c.id === activeId) ?? null;
+
+  /** The next page starts after the LAST row of this one. Undefined when the
+   *  page came back short: there is nothing after it, so the button is not
+   *  offered rather than offered and answering nothing. */
+  function cursorOf(page: Conversation[]): { createdAt: string; id: string } | undefined {
+    if (page.length < CONVERSATION_PAGE) return undefined;
+    const last = page[page.length - 1];
+    return last.created_at ? { createdAt: last.created_at, id: last.id } : undefined;
+  }
+
+  async function loadMore() {
+    if (!more || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await gwClient().conversations(more, CONVERSATION_PAGE);
+      setConvs((cur) => {
+        // Defensive against a double click or a row created while paging: the
+        // server's keyset makes duplicates unlikely, not impossible.
+        const seen = new Set(cur.map((c) => c.id));
+        return [...cur, ...page.filter((c) => !seen.has(c.id))];
+      });
+      setMore(cursorOf(page));
+    } catch {
+      /* keep the button: the next click tries again */
+    } finally {
+      setLoadingMore(false);
+    }
+  }
   // The heading's number is the sum of the rows, so the two can never disagree.
   const unread = convs.reduce((n, c) => n + (c.unread_count ?? 0), 0);
 
@@ -435,6 +474,12 @@ function MessagesInner() {
                 </span>
               </a>
             ))}
+            {more ? (
+              <button type="button" className="btn btn-secondary load-more" disabled={loadingMore}
+                      onClick={() => void loadMore()}>
+                {loadingMore ? "…" : LOAD_MORE}
+              </button>
+            ) : null}
           </div>
         </aside>
 

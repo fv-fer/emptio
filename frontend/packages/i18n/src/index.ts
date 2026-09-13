@@ -693,3 +693,6 @@ export function unreadLabel(count: number): string {
   return `${count} ${unreadWord(count)}`;
 }
 export const UNREAD_BADGE_ARIA = "nepročitanih poruka";
+/** The chat list is paged: a full page means there may be more, and the button
+ *  says so instead of the list silently stopping. */
+export const LOAD_MORE = "Učitaj još razgovora";
