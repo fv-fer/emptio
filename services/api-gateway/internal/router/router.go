@@ -134,6 +134,12 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/conversations", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
+	// Reading state: the number the nav badge polls, and "I have read this
+	// thread". Both are the caller's own; neither can name another person.
+	mux.Handle("GET /api/v1/conversations/unread", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("POST /api/v1/conversations/{id}/read", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("POST /api/v1/conversations/{id}/messages", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/conversations/{id}/messages", rl.Middleware(authMw(

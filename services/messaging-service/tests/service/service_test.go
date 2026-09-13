@@ -36,6 +36,11 @@ type mockRepo struct {
 	createdConvIDs []string
 	createdMsgIDs  []string
 	createdAttIDs  []string
+	markedRead     []string
+	markedAt       time.Time
+	markReadErr    error
+	unread         map[string]int
+	unreadErr      error
 }
 
 func (m *mockRepo) CreateConversation(_ context.Context, c *model.Conversation) error {
@@ -72,6 +77,16 @@ func (m *mockRepo) ListConversations(_ context.Context, userID string) ([]*model
 		}
 	}
 	return out, nil
+}
+
+func (m *mockRepo) MarkRead(_ context.Context, conversationID, userID string, at time.Time) error {
+	m.markedRead = append(m.markedRead, conversationID+"/"+userID)
+	m.markedAt = at
+	return m.markReadErr
+}
+
+func (m *mockRepo) UnreadCounts(_ context.Context, _ string) (map[string]int, error) {
+	return m.unread, m.unreadErr
 }
 
 func (m *mockRepo) IsParticipant(_ context.Context, _ string, _ string) (bool, error) {
@@ -678,5 +693,74 @@ func TestAttachmentBytesNonParticipant(t *testing.T) {
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("want not_found, got %v", err)
+	}
+}
+
+// TestMarkReadIsForParticipantsOnly: a stranger asking to mark somebody else's
+// conversation as read gets a 404 (never a 403 — this service does not confirm
+// that a conversation it will not talk about exists), and nothing is written.
+func TestMarkReadIsForParticipantsOnly(t *testing.T) {
+	repo := &mockRepo{isParticipant: false}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, nil)
+
+	err := svc.MarkRead(context.Background(), "user-9", "conv-1")
+	if !errors.Is(err, sharederrors.ErrNotFound) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+	if len(repo.markedRead) != 0 {
+		t.Fatalf("wrote a read marker for a non-participant: %v", repo.markedRead)
+	}
+}
+
+// TestMarkReadRecordsTheCaller: the marker is the CALLER's, on the caller's own
+// row, so one person reading a thread cannot clear the other's badge.
+func TestMarkReadRecordsTheCaller(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, nil)
+
+	if err := svc.MarkRead(context.Background(), "user-9", "conv-1"); err != nil {
+		t.Fatalf("mark read: %v", err)
+	}
+	if len(repo.markedRead) != 1 || repo.markedRead[0] != "conv-1/user-9" {
+		t.Fatalf("marked = %v, want the caller's own row", repo.markedRead)
+	}
+	if repo.markedAt.IsZero() {
+		t.Fatal("the marker must carry a timestamp")
+	}
+}
+
+// TestUnreadSumsThePerConversationCounts: the badge shows one number, and it is
+// the sum of what the list shows per row — the two must not disagree.
+func TestUnreadSumsThePerConversationCounts(t *testing.T) {
+	repo := &mockRepo{unread: map[string]int{"conv-1": 2, "conv-2": 3, "conv-3": 0}}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, nil)
+
+	total, err := svc.Unread(context.Background(), "user-9")
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if total.Total != 5 {
+		t.Fatalf("total = %d, want 5", total.Total)
+	}
+	if total.ByConversation["conv-3"] != 0 || len(total.ByConversation) != 3 {
+		t.Fatalf("breakdown = %v, want every conversation present", total.ByConversation)
+	}
+}
+
+// TestListConversationsCarriesTheUnreadCount: the messages page must not need a
+// second request to draw its list.
+func TestListConversationsCarriesTheUnreadCount(t *testing.T) {
+	repo := &mockRepo{
+		convs:  []*model.Conversation{{ID: "conv-1", BuyerID: "user-9", SellerID: "user-1"}},
+		unread: map[string]int{"conv-1": 4},
+	}
+	svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, nil)
+
+	list, err := svc.ListConversations(context.Background(), "user-9")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 1 || list[0].UnreadCount != 4 {
+		t.Fatalf("list = %+v, want unread_count 4", list)
 	}
 }

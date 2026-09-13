@@ -1,5 +1,6 @@
 "use client";
 
+import { UnreadBadge } from "@/components/unread-badge";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -121,7 +122,10 @@ export function TopNav() {
             <input type="search" name="q" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_ARIA_LABEL} />
           </form>
           <nav className="nav-links">
-            <Link href={signedIn ? "/messages" : "/auth"} className="nav-item hide-m" aria-current={signedIn ? current("/messages") : undefined}>{NAV_MESSAGES}</Link>
+            <Link href={signedIn ? "/messages" : "/auth"} className="nav-item hide-m" aria-current={signedIn ? current("/messages") : undefined}>
+              {NAV_MESSAGES}
+              {signedIn ? <UnreadBadge /> : null}
+            </Link>
             <Link href={signedIn ? "/sell" : "/auth"} className="btn btn-secondary" style={{ minHeight: 38, padding: "7px 15px" }}>{NAV_SELL}</Link>
             <Link
               href={signedIn ? "/account" : "/auth"}

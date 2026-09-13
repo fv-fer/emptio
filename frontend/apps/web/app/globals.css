@@ -915,3 +915,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .report-note { display: grid; gap: 6px; margin-top: 12px; }
 .report-note .num { justify-self: end; }
 .report-sent { border: 1px solid color-mix(in oklch, var(--accent) 45%, var(--border)); background: var(--accent-soft); border-radius: var(--radius); padding: 14px 16px; font-weight: 600; }
+
+/* ── unread ──────────────────────────────────────────────────────────────────
+   A count on the nav link, a pill on the row, and one line in the heading. */
+.nav-badge { margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; vertical-align: 1px; }
+.unread-pill { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.convo.unread .name { font-weight: 700; }
+.convo.unread .snippet { color: var(--fg); }
+.unread-total { font-weight: 400; }

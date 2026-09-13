@@ -284,6 +284,15 @@ export interface Conversation {
   sale_confirmed_at?: string | null;
   participants?: string[];
   last_message_at?: string;
+  /** Messages in this conversation the CALLER has not read: the other person's,
+   *  newer than the caller's read marker. Comes with the list read. */
+  unread_count?: number;
+}
+
+/** The answer GET /api/v1/conversations/unread gives the nav badge. */
+export interface UnreadTotal {
+  total: number;
+  by_conversation: Record<string, number>;
 }
 
 export interface ChatAttachment {

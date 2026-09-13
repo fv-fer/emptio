@@ -44,6 +44,7 @@ func cleanPool(t *testing.T) {
 		t.Fatalf("clean pool: %v", err)
 	}
 	defer pool.Close()
+	_, _ = pool.Exec(ctx, `DELETE FROM conversation_reads WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM messages WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM attachments WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM conversations WHERE id LIKE 'test-conv-%'`)
@@ -313,5 +314,118 @@ func TestMessageKindRoundTrip(t *testing.T) {
 	}
 	if last.Attachment != nil {
 		t.Fatalf("last message attachment = %+v, want nil", last.Attachment)
+	}
+}
+
+// mkConv creates a conversation plus one message from each side and returns the
+// ids, so an unread test has something to not-read.
+func mkConv(t *testing.T, repo *repository.PostgresRepository, id, buyer, seller string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := repo.CreateConversation(ctx, &model.Conversation{
+		ID: id, ListingID: "test-lst-" + id, BuyerID: buyer, SellerID: seller, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+	// Both messages are in the PAST: a fixture written a second into the future
+	// would be "newer" than any read marker and the test would fail for a reason
+	// that has nothing to do with the query.
+	for i, who := range []string{buyer, seller} {
+		if err := repo.CreateMessage(ctx, &model.Message{
+			ID: id + "-m" + string(rune('a'+i)), ConversationID: id, SenderID: who,
+			Text: "hi", Kind: model.MessageKindText,
+			CreatedAt: time.Now().UTC().Add(time.Duration(i-2) * time.Second),
+		}); err != nil {
+			t.Fatalf("create message: %v", err)
+		}
+	}
+}
+
+// TestUnreadCountsAndTheMonotonicMarker is the whole feature in one place: what
+// counts as unread, that the marker is per person, and that it never moves
+// backwards.
+func TestUnreadCountsAndTheMonotonicMarker(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	const id, buyer, seller = "test-conv-unread", "user-buyer", "user-seller"
+	mkConv(t, repo, id, buyer, seller)
+
+	// Nobody has read anything: each side sees exactly the OTHER person's one
+	// message, and never their own.
+	counts, err := repo.UnreadCounts(ctx, buyer)
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if counts[id] != 1 {
+		t.Fatalf("buyer unread = %d, want 1 (the seller's message only)", counts[id])
+	}
+	counts, err = repo.UnreadCounts(ctx, seller)
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if counts[id] != 1 {
+		t.Fatalf("seller unread = %d, want 1 (the buyer's message only)", counts[id])
+	}
+
+	// The buyer reads: their own count goes to zero, the seller's does not move.
+	if err := repo.MarkRead(ctx, id, buyer, time.Now().UTC()); err != nil {
+		t.Fatalf("mark read: %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 0 {
+		t.Fatalf("buyer unread after reading = %d, want 0", counts[id])
+	}
+	if counts, _ = repo.UnreadCounts(ctx, seller); counts[id] != 1 {
+		t.Fatalf("the seller's badge moved when the buyer read: %d", counts[id])
+	}
+
+	// A message written afterwards is unread again for the buyer...
+	if err := repo.CreateMessage(ctx, &model.Message{
+		ID: id + "-m2", ConversationID: id, SenderID: seller, Text: "still there?",
+		Kind: model.MessageKindText, CreatedAt: time.Now().UTC().Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("create message: %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 1 {
+		t.Fatalf("buyer unread after a new message = %d, want 1", counts[id])
+	}
+
+	// ...and marking read with an OLDER instant must not un-read it: the marker
+	// only ever moves forward, which is what makes a retry or a racing call safe.
+	if err := repo.MarkRead(ctx, id, buyer, time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatalf("mark read (stale): %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 1 {
+		t.Fatalf("a stale mark-read un-read a message: %d", counts[id])
+	}
+	if err := repo.MarkRead(ctx, id, buyer, time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatalf("mark read: %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 0 {
+		t.Fatalf("buyer unread = %d, want 0", counts[id])
+	}
+}
+
+// TestUnreadCountsCoversOnlyMyConversations: the nav badge must not show somebody
+// else's conversations, and a conversation nobody wrote in is not "unread".
+func TestUnreadCountsCoversOnlyMyConversations(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	mkConv(t, repo, "test-conv-mine", "user-a", "user-b")
+	if err := repo.CreateConversation(ctx, &model.Conversation{
+		ID: "test-conv-other", ListingID: "test-lst-other", BuyerID: "user-x", SellerID: "user-y",
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+
+	counts, err := repo.UnreadCounts(ctx, "user-a")
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if len(counts) != 1 {
+		t.Fatalf("counts = %v, want only my own conversation", counts)
+	}
+	if _, ok := counts["test-conv-other"]; ok {
+		t.Fatal("somebody else's conversation leaked into the badge")
 	}
 }

@@ -24,6 +24,8 @@ const maxUploadBytes = 200 << 20
 type Service interface {
 	CreateConversation(ctx context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error)
 	ListConversations(ctx context.Context, userID string) ([]*model.ConversationSummary, error)
+	MarkRead(ctx context.Context, userID, conversationID string) error
+	Unread(ctx context.Context, userID string) (*model.UnreadTotal, error)
 	ListMessages(ctx context.Context, userID, conversationID string, limit, offset int) ([]*model.Message, error)
 	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error)
 	UploadAttachment(ctx context.Context, userID, conversationID string, src io.Reader, contentType string) (*model.Attachment, error)
@@ -80,6 +82,32 @@ type sendMessageReq struct {
 	// ListingID is a pointer so "absent/null" stays distinct from a listing:
 	// only a sale_confirmation may carry one.
 	ListingID *string `json:"listing_id"`
+}
+
+// MarkRead handles POST /api/v1/conversations/{id}/read: the caller has read the
+// thread. Answers 200 with the (now zero) unread count for that conversation, so
+// a client can clear its badge without guessing.
+func (h *Handler) MarkRead(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if err := h.svc.MarkRead(r.Context(), userID, r.PathValue("id")); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string]int{"unread_count": 0})
+}
+
+// Unread handles GET /api/v1/conversations/unread: the nav badge's one number,
+// plus the per-conversation breakdown. Cheap enough to poll (one indexed query
+// over the caller's conversations), which is what makes a badge on every page
+// possible without a socket.
+func (h *Handler) Unread(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	total, err := h.svc.Unread(r.Context(), userID)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, total)
 }
 
 // SendMessage handles POST /api/v1/conversations/{id}/messages. `kind` +

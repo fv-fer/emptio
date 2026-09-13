@@ -623,3 +623,24 @@ export const REPORT_SENT = "Hvala — pregledat ćemo oglas.";
 export const REPORT_SIGN_IN_HINT = "Za prijavu oglasa morate biti prijavljeni.";
 export const REPORT_SIGN_IN_CTA = "Prijavite se";
 export const REPORT_CLOSE = "Zatvori";
+
+// ── unread messages ──────────────────────────────────────────────────────────
+// Croatian count agreement, the same 2–4 rule the day and sale counts follow:
+// 1 → "nepročitana", 2–4 (and 22–24) → "nepročitane", everything else →
+// "nepročitanih".
+export const UNREAD_ONE = "nepročitana";
+export const UNREAD_FEW = "nepročitane";
+export const UNREAD_MANY = "nepročitanih";
+export function unreadWord(count: number): string {
+  const mod100 = count % 100;
+  if (mod100 >= 11 && mod100 <= 14) return UNREAD_MANY;
+  const mod10 = count % 10;
+  if (mod10 === 1) return UNREAD_ONE;
+  if (mod10 >= 2 && mod10 <= 4) return UNREAD_FEW;
+  return UNREAD_MANY;
+}
+/** "3 nepročitane" — what the messages heading and the badge tooltip say. */
+export function unreadLabel(count: number): string {
+  return `${count} ${unreadWord(count)}`;
+}
+export const UNREAD_BADGE_ARIA = "nepročitanih poruka";

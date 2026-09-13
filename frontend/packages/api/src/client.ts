@@ -3,7 +3,8 @@ import type {
   Conversation, DurationOption, Listing, ListingEdit, ListingReport,
   ListingState, ListingWrite, LocationNode, MediaAsset, Message, ReportReason,
   RecommendationPage, RecommendationQuery, RemovalQuota, SearchQuery,
-  SellerProfile, Street, Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
+  SellerProfile, Street, Tokens, UnreadTotal, VehicleEngine, VehicleManufacturer,
+  VehicleModel,
 } from "./types";
 
 export interface GatewayOptions {
@@ -355,6 +356,19 @@ export class GatewayClient {
       method: "POST",
       body: JSON.stringify({ text, kind: "sale_confirmation", listing_id: listingId }),
     });
+  }
+
+  /** How many messages are waiting, in total and per conversation — what the
+   *  nav badge polls. Cheap on the server (one indexed query). */
+  unreadCounts() {
+    return this.request<UnreadTotal>("/api/v1/conversations/unread");
+  }
+
+  /** "I have read this thread." Idempotent, and monotonic on the server: a
+   *  duplicate or late call can never un-read a message. */
+  markConversationRead(conversationId: string) {
+    return this.request<{ unread_count: number }>(
+      "/api/v1/conversations/" + conversationId + "/read", { method: "POST", body: "{}" });
   }
 
   // ── chat attachments ── multipart upload + on-demand presigned URLs

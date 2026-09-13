@@ -68,6 +68,60 @@ func (r *PostgresRepository) ListConversations(ctx context.Context, userID strin
 	return out, rows.Err()
 }
 
+// MarkRead records that a person has read a conversation up to `at`. It is
+// MONOTONIC: GREATEST keeps the later of the two markers, so a duplicate call, a
+// retry or a message that arrives out of order can never un-read something that
+// has already been read.
+func (r *PostgresRepository) MarkRead(ctx context.Context, conversationID, userID string, at time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (conversation_id, user_id)
+		 DO UPDATE SET last_read_at = GREATEST(conversation_reads.last_read_at, EXCLUDED.last_read_at)`,
+		conversationID, userID, at)
+	if err != nil {
+		return fmt.Errorf("mark read: %w", err)
+	}
+	return nil
+}
+
+// UnreadCounts returns, for every conversation the user is part of, how many of
+// the OTHER person's messages are newer than their read marker. A conversation
+// with no marker counts all of them — a badge on a thread you have never opened
+// should say so.
+//
+// One query rather than one per conversation: the nav polls this on every page,
+// and the two leading-column indexes (buyer_id, seller_id) plus
+// idx_messages_conversation(conversation_id, created_at) carry it.
+func (r *PostgresRepository) UnreadCounts(ctx context.Context, userID string) (map[string]int, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT c.id, count(m.id)
+		   FROM conversations c
+		   LEFT JOIN conversation_reads r
+		          ON r.conversation_id = c.id AND r.user_id = $1
+		   LEFT JOIN messages m
+		          ON m.conversation_id = c.id
+		         AND m.sender_id <> $1
+		         AND m.created_at > COALESCE(r.last_read_at, '-infinity'::timestamptz)
+		  WHERE c.buyer_id = $1 OR c.seller_id = $1
+		  GROUP BY c.id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("unread counts: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("scan unread count: %w", err)
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 // IsParticipant reports whether userID is buyer or seller of the conversation.
 func (r *PostgresRepository) IsParticipant(ctx context.Context, id, userID string) (bool, error) {
 	var one int

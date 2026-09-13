@@ -5,13 +5,14 @@ import { useSearchParams } from "next/navigation";
 import type { ChatAttachment, Conversation, Listing, Message } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import { getTokens } from "@/lib/auth";
+import { announceRead } from "@/components/unread-badge";
 import {
   CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_ATTACH_ARIA, MSG_BACK_ARIA,
   MSG_HEADING, MSG_RETRY, MSG_SEND_ARIA, MSG_SEND_FAILED, MSG_TODAY,
   MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
   PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
   SALE_CONFIRM_BUTTON, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
-  formatDate, formatTime,
+  formatDate, formatTime, unreadLabel,
 } from "@emptio/i18n";
 
 /** The buyer's side of a sale: a button on the message that asked them to
@@ -189,6 +190,8 @@ function MessagesInner() {
   }, [convs, meId]);
 
   const activeConv = convs.find((c) => c.id === activeId) ?? null;
+  // The heading's number is the sum of the rows, so the two can never disagree.
+  const unread = convs.reduce((n, c) => n + (c.unread_count ?? 0), 0);
 
   useEffect(() => {
     if (!activeId) return;
@@ -222,6 +225,13 @@ function MessagesInner() {
               : data.created_at,
             status: "sent",
           };
+          // A message that arrives while this thread is open and visible has
+          // been read as surely as one loaded from history — so the server is
+          // told, or the badge would show a count for a message the reader is
+          // looking at. Fire and forget: the marker only ever moves forward.
+          if (data.sender_id !== meId && document.visibilityState === "visible") {
+            void gw.current.markConversationRead(activeId).catch(() => {});
+          }
           setMsgs((prev) => {
             // The sender's own echo: it may beat the REST response, so fold
             // it into the still-pending optimistic bubble instead of duplicating.
@@ -251,6 +261,26 @@ function MessagesInner() {
       ws?.close();
     };
   }, [activeId, reloadTick]);
+
+  // "I have read this thread." Fired when a thread is open AND the tab is
+  // visible: a live frame arriving in a hidden tab must not silently clear a
+  // badge nobody has looked at. The marker is monotonic on the server, so
+  // repeating this is free.
+  useEffect(() => {
+    if (!activeId || !activeConv || activeConv.unread_count === 0) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    let alive = true;
+    gwClient().markConversationRead(activeId)
+      .then(() => {
+        if (!alive) return;
+        // Clear the row locally as well: the list is not refetched on a read.
+        setConvs((cur) => cur.map((c) => (c.id === activeId ? { ...c, unread_count: 0 } : c)));
+        // And tell the nav badge, instead of making it wait for its next poll.
+        announceRead();
+      })
+      .catch(() => { /* the next open, or the next poll, tries again */ });
+    return () => { alive = false; };
+  }, [activeId, activeConv]);
 
   useEffect(() => {
     if (!activeConv?.listing_id) { setListing(null); return; }
@@ -369,7 +399,10 @@ function MessagesInner() {
   return (
     <div className="msg-wrap">
       <div className="row-between" style={{ marginBottom: 16 }}>
-        <h1 style={{ fontSize: "clamp(21px, 2.6vw, 28px)" }}>{MSG_HEADING}</h1>
+        <h1 style={{ fontSize: "clamp(21px, 2.6vw, 28px)" }}>
+          {MSG_HEADING}
+          {unread > 0 ? <span className="meta unread-total"> · {unreadLabel(unread)}</span> : null}
+        </h1>
         <span className="row" style={{ gap: 7 }} title={MSG_WS_LIVE}>
           <span className="live-dot" style={live ? undefined : { background: "var(--muted)", animation: "none" }} />
           <span className="meta">{MSG_WS_LIVE}</span>
@@ -385,11 +418,14 @@ function MessagesInner() {
             {convs.length === 0 && <p className="hint" style={{ padding: 16 }}>{NO_CONVERSATIONS_YET}</p>}
             {convs.map((c) => (
               <a key={c.id} href={"/messages?c=" + c.id}
-                 className={"convo" + (c.id === activeId ? " active" : "")}>
+                 className={"convo" + (c.id === activeId ? " active" : "") + ((c.unread_count ?? 0) > 0 ? " unread" : "")}>
                 <span className="avatar sm">{initials(peerName(c, meId, names))}</span>
                 <span className="who">
                   <span className="top-line">
                     <span className="name">{peerName(c, meId, names)}</span>
+                    {(c.unread_count ?? 0) > 0 ? (
+                      <span className="unread-pill num" aria-label={unreadLabel(c.unread_count ?? 0)}>{c.unread_count}</span>
+                    ) : null}
                     {c.last_message_at && <span className="meta when num">{fmtTime(c.last_message_at)}</span>}
                   </span>
                   {/* Which ad this is about — not which row it is. The first

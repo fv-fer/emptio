@@ -31,6 +31,8 @@ type Repository interface {
 	GetConversation(ctx context.Context, id string) (*model.Conversation, error)
 	ListConversations(ctx context.Context, userID string) ([]*model.Conversation, error)
 	IsParticipant(ctx context.Context, id, userID string) (bool, error)
+	MarkRead(ctx context.Context, conversationID, userID string, at time.Time) error
+	UnreadCounts(ctx context.Context, userID string) (map[string]int, error)
 	LastMessage(ctx context.Context, conversationID string) (*model.Message, error)
 	CreateMessage(ctx context.Context, m *model.Message) error
 	ListMessages(ctx context.Context, conversationID string, limit, offset int) ([]*model.Message, error)
@@ -106,15 +108,55 @@ func (s *Service) ListConversations(ctx context.Context, userID string) ([]*mode
 	if err != nil {
 		return nil, err
 	}
+	// One query for every count rather than one per row: the list is read on
+	// every visit to the messages page.
+	unread, err := s.repo.UnreadCounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*model.ConversationSummary, 0, len(convs))
 	for _, c := range convs {
 		last, err := s.repo.LastMessage(ctx, c.ID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, &model.ConversationSummary{Conversation: *c, LastMessage: last})
+		out = append(out, &model.ConversationSummary{
+			Conversation: *c,
+			LastMessage:  last,
+			UnreadCount:  unread[c.ID],
+		})
 	}
 	return out, nil
+}
+
+// MarkRead records that the caller has read a conversation. Participants only —
+// anybody else gets a not-found, never a 403, the same rule as every other read
+// in this service. Idempotent by construction: the marker only ever moves
+// forward.
+func (s *Service) MarkRead(ctx context.Context, userID, conversationID string) error {
+	ok, err := s.repo.IsParticipant(ctx, conversationID, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return sharederrors.ErrNotFound
+	}
+	return s.repo.MarkRead(ctx, conversationID, userID, time.Now().UTC())
+}
+
+// Unread is what the nav badge polls: one total, plus the per-conversation
+// breakdown so the messages page can render its list from the same answer if it
+// wants to.
+func (s *Service) Unread(ctx context.Context, userID string) (*model.UnreadTotal, error) {
+	counts, err := s.repo.UnreadCounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	return &model.UnreadTotal{Total: total, ByConversation: counts}, nil
 }
 
 // ListMessages returns a page of messages, but only to conversation
