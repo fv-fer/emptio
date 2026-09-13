@@ -45,16 +45,23 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			content_type    TEXT NOT NULL,
 			created_at      TIMESTAMPTZ NOT NULL
 		)`,
+		// kind/listing_id carry the sale-confirmation marker the chat turns
+		// into a "confirm this sale" button; listing_id is NULL on every
+		// ordinary message.
 		`CREATE TABLE IF NOT EXISTS messages (
 			id              TEXT PRIMARY KEY,
 			conversation_id TEXT NOT NULL REFERENCES conversations(id),
 			sender_id       TEXT NOT NULL,
 			text            TEXT NOT NULL,
+			kind            TEXT NOT NULL DEFAULT 'text',
+			listing_id      TEXT,
 			attachment_id   TEXT REFERENCES attachments(id),
 			created_at      TIMESTAMPTZ NOT NULL
 		)`,
 		// Evolve existing deployments (no migration tool).
 		`ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id TEXT REFERENCES attachments(id)`,
+		`ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text'`,
+		`ALTER TABLE messages ADD COLUMN IF NOT EXISTS listing_id TEXT`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_attachments_conversation ON attachments(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_participant ON conversations(buyer_id)`,

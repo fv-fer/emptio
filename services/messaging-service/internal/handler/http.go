@@ -25,7 +25,7 @@ type Service interface {
 	CreateConversation(ctx context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error)
 	ListConversations(ctx context.Context, userID string) ([]*model.ConversationSummary, error)
 	ListMessages(ctx context.Context, userID, conversationID string, limit, offset int) ([]*model.Message, error)
-	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID string) (*model.Message, error)
+	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error)
 	UploadAttachment(ctx context.Context, userID, conversationID string, src io.Reader, contentType string) (*model.Attachment, error)
 	AttachmentURL(ctx context.Context, userID, conversationID, attID, size string) (string, error)
 	AttachmentBytes(ctx context.Context, userID, conversationID, attID, size string) ([]byte, string, error)
@@ -75,9 +75,17 @@ func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 type sendMessageReq struct {
 	Text         string `json:"text"`
 	AttachmentID string `json:"attachment_id"`
+	// Kind is "text" (default) or "sale_confirmation".
+	Kind string `json:"kind"`
+	// ListingID is a pointer so "absent/null" stays distinct from a listing:
+	// only a sale_confirmation may carry one.
+	ListingID *string `json:"listing_id"`
 }
 
-// SendMessage handles POST /api/v1/conversations/{id}/messages.
+// SendMessage handles POST /api/v1/conversations/{id}/messages. `kind` +
+// `listing_id` post a sale-confirmation request: the chat draws a "confirm
+// this sale" button on that message and the confirmation itself is recorded by
+// the listings service.
 func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	var req sendMessageReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -86,7 +94,7 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	convID := r.PathValue("id")
 	userID := sharedauth.UserIDFromContext(r.Context())
-	m, err := h.svc.SendMessage(r.Context(), userID, convID, req.Text, req.AttachmentID)
+	m, err := h.svc.SendMessage(r.Context(), userID, convID, req.Text, req.AttachmentID, req.Kind, req.ListingID)
 	if err != nil {
 		h.writeError(w, err)
 		return

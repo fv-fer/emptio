@@ -250,3 +250,68 @@ func TestMessageWithAttachmentRoundTrip(t *testing.T) {
 		t.Fatalf("plain message attachment = %+v, want nil", last.Attachment)
 	}
 }
+
+// listingPtr builds the nullable listing_id a sale-confirmation message
+// carries.
+func listingPtr(s string) *string { return &s }
+
+// The sale-confirmation marker is what the chat draws its "confirm" button
+// from, so it has to survive every read path — the thread history and the
+// conversation list's last message — not just the INSERT.
+func TestMessageKindRoundTrip(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	c := &model.Conversation{ID: "test-conv-kind", ListingID: "test-listing-kind", BuyerID: "test-buyer-kind", SellerID: "test-seller-kind", CreatedAt: time.Now().UTC()}
+	if err := repo.CreateConversation(ctx, c); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+
+	// An ordinary message: no kind set, which is what every row written before
+	// the column existed looks like.
+	plain := &model.Message{ID: "test-msg-kind-plain", ConversationID: c.ID, SenderID: "test-buyer-kind", Text: "hi", CreatedAt: time.Now().UTC().Add(-time.Minute)}
+	if err := repo.CreateMessage(ctx, plain); err != nil {
+		t.Fatalf("create plain message: %v", err)
+	}
+	confirm := &model.Message{
+		ID:             "test-msg-kind-confirm",
+		ConversationID: c.ID,
+		SenderID:       "test-seller-kind",
+		Text:           "potvrdite kupnju",
+		Kind:           model.MessageKindSaleConfirmation,
+		ListingID:      listingPtr("test-listing-kind"),
+		CreatedAt:      time.Now().UTC(),
+	}
+	if err := repo.CreateMessage(ctx, confirm); err != nil {
+		t.Fatalf("create sale confirmation: %v", err)
+	}
+
+	list, err := repo.ListMessages(ctx, c.ID, 10, 0)
+	if err != nil {
+		t.Fatalf("list messages: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("got %d messages, want 2", len(list))
+	}
+	if list[0].Kind != model.MessageKindText || list[0].ListingID != nil {
+		t.Fatalf("plain message = %+v, want kind text and no listing", list[0])
+	}
+	if list[1].Kind != model.MessageKindSaleConfirmation {
+		t.Fatalf("kind = %q, want sale_confirmation", list[1].Kind)
+	}
+	if list[1].ListingID == nil || *list[1].ListingID != "test-listing-kind" {
+		t.Fatalf("listing_id = %v, want test-listing-kind", list[1].ListingID)
+	}
+
+	// LastMessage feeds GET /conversations and reads its own SELECT.
+	last, err := repo.LastMessage(ctx, c.ID)
+	if err != nil || last == nil {
+		t.Fatalf("last message: %+v err=%v", last, err)
+	}
+	if last.Kind != model.MessageKindSaleConfirmation || last.ListingID == nil || *last.ListingID != "test-listing-kind" {
+		t.Fatalf("last message = %+v, want the marker", last)
+	}
+	if last.Attachment != nil {
+		t.Fatalf("last message attachment = %+v, want nil", last.Attachment)
+	}
+}
