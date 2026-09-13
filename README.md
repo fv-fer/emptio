@@ -33,15 +33,16 @@ a time, no stubs.
 | Service | Port | Role |
 |---|---|---|
 | api-gateway | 8080 | Single public entry: JWT auth, rate limiting, reverse proxy to services |
-| auth-service | 8091 | Users, register/login/refresh/me, OAuth (Google/Facebook), `users.created` |
-| listings | 8092 | Listing CRUD + active→sold→archived, taxonomy (categories/locations), `listings.*` |
+| auth-service | 8091 | Users, register/login/refresh/me, OAuth (Google/Facebook), e-mail verification + password resets, public seller card, `users.created/updated` |
+| listings | 8092 | Listing CRUD + the six-state lifecycle, reports, taxonomy (categories/locations), `listings.*` |
 | search-service | 8093 | Consumes `listings.*` → Meilisearch; filters + geo + per-category attr indexes |
 | media-service | 8094 | Multipart upload → FFmpeg WebP thumb/web/hd (and 720p/30s mp4 for video) → MinIO |
 | messaging-service | 8095 | Buyer↔seller chat: REST + WebSocket, Redis pub/sub fanout, attachments |
 | trust-service | 8097 | Fraud score + live category suggestion (`trust.flagged`, `trust.category_suggested`) |
 
 Infrastructure: postgres :5432, redpanda (Kafka :9092, schema registry :8081, Console :8082),
-redis :6379, minio :9000 (console :9001), meilisearch :7700, prometheus :9090, grafana :3001.
+redis :6379, minio :9000 (console :9001), meilisearch :7700, prometheus :9090, grafana :3001,
+mailpit (:1025 SMTP, inbox at :8025 — the development mail server).
 
 ## Repo layout
 
@@ -183,6 +184,70 @@ curl -X PATCH localhost:8080/api/v1/listings/$ID/moderation -H "Authorization: B
 `/metrics` (`emptio_listings_expired_total`, `emptio_listings_resumed_total`): if
 those stop moving while listings keep being published, the sweeper is off.
 
+## Accounts, e-mail and the brand
+
+Registering with e-mail gives you an account that **works immediately** and an
+address that is **not yet confirmed**. Browsing, reading and reporting stay open;
+publishing a listing and messaging a seller are refused (403) until the link in the
+letter is opened. Signing up with Google or Facebook needs no confirmation — the
+provider asserts the address, and the verifier refuses any identity it does not
+mark verified, so the account is verified by construction.
+
+- The links are one-time tokens in `auth_tokens`: **stored as a SHA-256, never in
+  the clear**, expiring (24 h verify, 30 min reset, 24 h address change), and
+  issuing a new one retires the previous, so "send it again" cannot leave two live
+  links in two inboxes.
+- `POST /api/v1/auth/password/forgot` answers **202 always** — an unknown address,
+  a Google-only account, a rate-limited request and a real one are indistinguishable
+  from outside. A passwordless account gets a letter explaining why there is no
+  reset link instead of a dead end.
+- A reset bumps `users.token_version`, which is checked when a token is refreshed:
+  every other session dies, without a database read on ordinary requests. The
+  reset link does not sign you in; you sign in with the new password.
+- Changing the address writes `pending_email` and mails the **new** address;
+  nothing moves until that link is opened, so a typo cannot lock anyone out.
+  Addresses are stored lower-cased and looked up the same way (`normalizeEmail`);
+  rows written before that are lowered at boot, and a pair differing only in case
+  is skipped for a human to resolve rather than merged by a migration.
+- Letters go out over SMTP, configured by `MAIL_*` and `APP_BASE_URL`. In
+  development that is Mailpit (`make up`, then open http://localhost:8025); in
+  production it is any provider. `MAIL_HOST` empty means "not configured", and the
+  mailer then **refuses loudly** instead of silently dropping letters.
+
+The **product's name lives in exactly two places** — `BRAND_NAME` in
+`frontend/packages/i18n/src/index.ts` for everything the browser renders, and the
+`BRAND_NAME` environment variable for the server-side letters (their copy and their
+From display name) — and they must agree. The **project** is `emptio`: repo, Go
+module paths, `@emptio/*` packages, image names, database and topic names are never
+renamed after the brand. The mark (a price tag in the palette's yellow) is one
+geometry drawn for the web by `app/icon.svg` + generated PNGs (`app/icon.tsx`,
+`app/apple-icon.tsx`, `app/opengraph-image.tsx`) and for Expo by
+`python3 frontend/scripts/brand_assets.py`; `app/manifest.ts` makes the site
+installable.
+
+## Reporting, and the messaging inbox
+
+A buyer can report a listing from its page: one of four reasons plus an optional
+note, one report per person per listing, and **not their own** listing. A report is
+a request for a human to look — the dialog says so, and nothing is suspended
+automatically, because a count would otherwise be a weapon. Reports reach
+`GET /api/v1/listings/{id}/reports` (a **moderator's** read, admin-only, alongside
+the moderation route) and feed trust-service's fraud score as `listings.reported`.
+
+The chat carries a per-person read marker (`conversation_reads`), so:
+
+```
+GET  /api/v1/conversations?limit=&before_created_at=&before_id=   # one page, newest first
+GET  /api/v1/conversations/unread                                 # {"total":2,"by_conversation":{…}}
+POST /api/v1/conversations/{id}/read                              # monotonic, participants only
+```
+
+The nav badge polls the unread total and puts it in the tab title
+(`(2) Poruke · emptio`); a thread is marked read only while the tab is visible, and
+a message that arrives while it is open is marked as it lands. The list itself is
+one query for the page, one for the counts and one for the last messages — it used
+to be a lookup per conversation.
+
 ## Monitoring
 
 Prometheus scrapes `/metrics` from every service (auto-registered by
@@ -199,7 +264,12 @@ One topic per event type, 3 partitions, key = entity id (hash balancer), Avro
 in Confluent wire format. Canonical schemas live in `schemas/*.avsc` (edit
 there, run `make gen-schemas`). Topics: `listings.created/updated/status_changed`,
 `users.created/updated`, `media.processed`, `messages.created`, `trust.flagged`,
-`trust.category_suggested`, `taxonomy.changed`, plus per-service DLQs.
+`trust.category_suggested`, `taxonomy.changed`, `sales.confirmed` (a buyer
+confirmed a sale; auth-service turns it into the verified-sale record), plus
+per-service DLQs. `listings.reported` carries the reason and the reporter's note —
+and, like every event field, it has to be named in the publisher: a field left out
+does not error, Avro fills the schema default and the consumer silently sees the
+default instead of the value.
 
 A listing's map coordinates are resolved by the API (per-listing so that
 listings sharing a location do not stack on one marker), and the search
@@ -214,6 +284,14 @@ index. See `docs/plans/listing-pins.md`.
 make test        # unit/black-box suites — no infra, fully offline
 make test-repo   # repository tests — requires `make up` (real postgres)
 ```
+
+`TEST_DATABASE_URL` decides which database they run against: the running stack, or
+a scratch one. The repository suites are written to pass on **either** — they build
+their own fixtures and assert on those, never on whatever the seed happens to
+contain — because a test that goes red when the seed is translated or the table
+grows is a test nobody trusts. The frontend has its own lifecycle
+(`cd frontend && pnpm typecheck`, `pnpm build:web`), and the e-mail flows are
+exercised end to end against Mailpit rather than a mock.
 
 CI (`.github/workflows/ci.yml`) runs `gofmt -l`, `go build`, `go vet`, and
 `go test` in every module on push/PR — no infra needed (repo tests self-skip
