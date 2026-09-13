@@ -181,6 +181,14 @@ confirmation (403 for anybody else) and publishes `sales.confirmed`, which
 auth-service turns into one verified sale per DISTINCT buyer; a sold listing is
 **not** manually removable (it expires off the board via the retention pass) and a
 seller may take down at most **5 listings per 30 days**.
+- **UI copy:** no raw ids, hashes or ISO timestamps in anything a person reads. A
+  value with no human form — a listing id, a conversation id, a `created_at` — does
+  not belong on the screen; dates go through `formatDate` / `formatDateShort` /
+  `formatTime` in `@emptio/i18n`, which is also why every date in the app looks the
+  same. Two separate "there are random letters here" reports came from exactly this
+  (a truncated listing id after *objavljeno*, a truncated conversation id in the chat
+  list), so if a new screen needs an identifier to explain itself, it needs a better
+  label instead.
 - **Logging:** `log/slog` JSON handler; publish failures logged, not fatal
   (publish-after-commit; outbox deferred deliberately).
 

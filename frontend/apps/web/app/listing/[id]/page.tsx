@@ -14,7 +14,7 @@ import { SellerContact } from "@/components/seller-contact";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
   FILTERS_NO, FILTERS_YES, LISTING_POSTED_META, MAP_LOCATION_UNAVAILABLE,
-  PICKUP_LOCATION_HEADING, SAFETY_NOTE, CONDITION_LABELS, SOLD_BADGE,
+  PICKUP_LOCATION_HEADING, SAFETY_NOTE, CONDITION_LABELS, SOLD_BADGE, formatDate,
 } from "@emptio/i18n";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +31,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const attrs = l.attributes ?? {};
   const fmtVal = (v: string) => (v === "true" ? FILTERS_YES : v === "false" ? FILTERS_NO : v);
   const condLabel = CONDITION_LABELS[l.condition ?? ""] ?? l.condition ?? "";
-  const posted = l.created_at ? new Date(l.created_at).toLocaleDateString("hr-HR") : "";
+  const posted = formatDate(l.created_at);
   // The SERVER's state, not a client-side guess: it is derived per read, so an
   // ad whose deadline just passed is already "expired" here even if no sweeper
   // has run. Everything below keys off it.
@@ -66,8 +66,13 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           </div>
 
           <h1 style={{ marginTop: 26 }}>{l.title}</h1>
+          {/* Location, category, and when it went up — nothing else. This line
+              used to end with the first eight characters of the listing id, a
+              debugging leftover that read as random letters; an id has no
+              human form, so it does not belong on the screen. */}
           <p className="meta" style={{ marginTop: 8 }}>
-            {posted ? posted + " · " : ""}{l.location_name ?? ""} · {l.category_name ?? ""} · {LISTING_POSTED_META} <span className="num">{l.id.slice(0, 8)}</span>
+            {[l.location_name, l.category_name].filter(Boolean).join(" · ")}
+            {posted ? <>{(l.location_name || l.category_name) ? " · " : ""}{LISTING_POSTED_META} {posted}</> : null}
           </p>
 
           {l.description ? (

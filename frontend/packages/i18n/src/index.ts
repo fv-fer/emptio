@@ -447,6 +447,33 @@ export const EXPIRED_ON = "istekao";
 export const SOLD_ON = "Prodano";
 export const SOLD_GRACE_HINT = "u oglasniku još 24 h";
 export const PAUSED_UNTIL = "pauza do";
+
+// ── dates ────────────────────────────────────────────────────────────────────
+// One format per purpose, in one place. Dates used to be formatted ad hoc at
+// each call site, which is how a page ends up mixing "13. 9. 2026." with
+// "13. rujna" and, once, printing a listing id where a date belonged.
+const DATE_LOCALE = "hr-HR";
+const DATE_FULL: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
+const DATE_SHORT: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" };
+
+/** "13. rujna 2026." — a date that stands alone (a published ad, a chat day). */
+export function formatDate(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(DATE_LOCALE, DATE_FULL);
+}
+/** "13. rujna" — inside a row whose year is implied ("Prodano 13. rujna"). */
+export function formatDateShort(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(DATE_LOCALE, DATE_SHORT);
+}
+/** "16:53" — the timestamp on a chat bubble. */
+export function formatTime(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(DATE_LOCALE, { hour: "2-digit", minute: "2-digit" });
+}
 export const SUSPENDED_SINCE = "na pregledu od";
 export const SUSPENDED_REASON = "Razlog";
 export const REMOVED_ON = "Uklonjeno";

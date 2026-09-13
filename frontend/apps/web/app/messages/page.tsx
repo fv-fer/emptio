@@ -11,6 +11,7 @@ import {
   MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
   PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
   SALE_CONFIRM_BUTTON, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
+  formatDate, formatTime,
 } from "@emptio/i18n";
 
 /** The buyer's side of a sale: a button on the message that asked them to
@@ -95,8 +96,7 @@ function initials(name: string): string {
 }
 
 function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleTimeString("hr-HR", { hour: "2-digit", minute: "2-digit" });
+  return formatTime(iso);
 }
 
 function dayLabel(iso: string): string {
@@ -106,7 +106,7 @@ function dayLabel(iso: string): string {
   const diff = Math.round((startOf(now) - startOf(d)) / 86400000);
   if (diff === 0) return MSG_TODAY;
   if (diff === 1) return MSG_YESTERDAY;
-  return d.toLocaleDateString("hr-HR");
+  return formatDate(iso);
 }
 
 // Blob URLs fetched through the gateway (presigned MinIO hosts are not
@@ -392,7 +392,10 @@ function MessagesInner() {
                     <span className="name">{peerName(c, meId, names)}</span>
                     {c.last_message_at && <span className="meta when num">{fmtTime(c.last_message_at)}</span>}
                   </span>
-                  <span className="snippet">{c.listing_id ? LISTING_CHAT + " · " + c.id.slice(0, 6) : CONVERSATION}</span>
+                  {/* Which ad this is about — not which row it is. The first
+                      six characters of the conversation id used to sit here,
+                      which told the reader nothing at all. */}
+                  <span className="snippet">{c.listing_id ? LISTING_CHAT : CONVERSATION}</span>
                 </span>
               </a>
             ))}

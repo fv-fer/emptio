@@ -15,7 +15,7 @@ import {
   MY_ADS_HEADING, NEVER_EXPIRES, PAUSED_UNTIL, REMOVED_ON, RENEW_LISTING,
   SALE_AWAITING_CONFIRM, SALE_VERIFIED_ON, SOLD_GRACE_HINT, SOLD_ON, STATE_ACTIVE, STATE_EXPIRED,
   STATE_FILTER_ALL, STATE_PAUSED, STATE_REMOVED, STATE_SOLD, STATE_SUSPENDED,
-  SUSPENDED_REASON, SUSPENDED_SINCE, VIEWS_COUNT, VIEWS_COUNT_ONE,
+  SUSPENDED_REASON, SUSPENDED_SINCE, VIEWS_COUNT, VIEWS_COUNT_ONE, formatDateShort,
 } from "@emptio/i18n";
 
 /** The six states, in the order the filter chips show them. */
@@ -29,7 +29,10 @@ const STATE_LABELS: Record<ListingState, string> = {
 };
 const FILTER_ORDER: ListingState[] = ["active", "sold", "paused", "suspended", "expired", "removed"];
 
-const hr = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("hr-HR", { day: "numeric", month: "long" }) : "");
+// Dates in these rows are all "day + month" — the year is implied by the ad
+// being on this screen at all — so they share one helper with every other date
+// in the app instead of formatting themselves.
+const hr = (iso?: string | null) => formatDateShort(iso);
 
 /** The most recent confirmation in a page of them. */
 function newestOf(sales: ConfirmedSale[]): ConfirmedSale {
