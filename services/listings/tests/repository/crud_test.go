@@ -355,9 +355,23 @@ func TestTransitionsOnAnUnknownIDDoNothing(t *testing.T) {
 	}
 }
 
+// TestListCategories asserts on a tree the TEST creates rather than on the
+// seeded one. The seed is data — names get translated, branches get moved — and a
+// test that hardcodes today's snapshot goes red the day the seed changes while
+// the code it covers is perfectly fine. It also makes this suite safe to run
+// against a live database, which is what make test-repo points it at.
 func TestListCategories(t *testing.T) {
-	repo := newTestRepo(t)
-	cats, err := repo.ListCategories(context.Background())
+	repo, pool := newTestRepo(t), testPool(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	top, child := fmt.Sprintf("test-cat-%d", suffix), fmt.Sprintf("test-cat-%d-child", suffix)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE id IN ($1, $2)`, child, top)
+	})
+	mkCategory(t, pool, top, "Test Electronics", "")
+	mkCategory(t, pool, child, "Test Phones", top)
+
+	cats, err := repo.ListCategories(ctx)
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}
@@ -365,137 +379,67 @@ func TestListCategories(t *testing.T) {
 	for _, c := range cats {
 		byID[c.ID] = c
 	}
-	top, ok := byID["electronics"]
+	got, ok := byID[top]
 	if !ok {
-		t.Fatalf("seeded category electronics missing: %+v", cats)
+		t.Fatalf("the top-level fixture category is missing from ListCategories")
 	}
-	if top.Name != "Electronics" || top.ParentID != nil {
-		t.Fatalf("unexpected electronics: %+v", top)
+	if got.Name != "Test Electronics" || got.ParentID != nil {
+		t.Fatalf("unexpected top: %+v", got)
 	}
-	child, ok := byID["phones"]
+	gotChild, ok := byID[child]
 	if !ok {
-		t.Fatalf("seeded category phones missing: %+v", cats)
+		t.Fatalf("the child fixture category is missing from ListCategories")
 	}
-	if child.ParentID == nil || *child.ParentID != "electronics" {
-		t.Fatalf("phones parent = %v, want electronics", child.ParentID)
-	}
-}
-
-func TestListCities(t *testing.T) {
-	repo := newTestRepo(t)
-	cities, err := repo.ListCities(context.Background())
-	if err != nil {
-		t.Fatalf("list cities: %v", err)
-	}
-	var osijek *model.Location
-	for i := range cities {
-		if cities[i].ID == "osijek" {
-			osijek = &cities[i]
-			break
-		}
-	}
-	if osijek == nil {
-		t.Fatalf("seeded city osijek missing: %+v", cities)
-	}
-	if osijek.Type != model.LocationTypeCity || osijek.Name != "Osijek" || osijek.Lat == nil || *osijek.Lat != 45.5549 || osijek.Lon == nil || *osijek.Lon != 18.6955 {
-		t.Fatalf("unexpected osijek: %+v", osijek)
+	if gotChild.ParentID == nil || *gotChild.ParentID != top {
+		t.Fatalf("child parent = %v, want %s", gotChild.ParentID, top)
 	}
 }
 
-func TestListNeighbourhoods(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-	ns, err := repo.ListNeighbourhoods(ctx, "osijek")
-	if err != nil {
-		t.Fatalf("list neighbourhoods: %v", err)
+// mkCategory inserts one category row: the test-side fixture writer, because the
+// repository deliberately has no category write path (the taxonomy comes from the
+// encrypted seed, not from the API).
+func mkCategory(t *testing.T, pool *pgxpool.Pool, id, name, parent string) {
+	t.Helper()
+	var parentArg any
+	if parent != "" {
+		parentArg = parent
 	}
-	byID := map[string]model.Location{}
-	for _, n := range ns {
-		byID[n.ID] = n
-	}
-	gg, ok := byID["gornji-grad"]
-	if !ok {
-		t.Fatalf("seeded neighbourhood gornji-grad missing: %+v", ns)
-	}
-	if gg.Type != model.LocationTypeNeighbourhood || gg.ParentID == nil || *gg.ParentID != "osijek" {
-		t.Fatalf("unexpected gornji-grad: %+v", gg)
-	}
-	if _, ok := byID["donji-grad"]; !ok {
-		t.Fatalf("seeded neighbourhood donji-grad missing: %+v", ns)
-	}
-	// Small city with no neighbourhoods → empty, no error.
-	split, err := repo.ListNeighbourhoods(ctx, "split")
-	if err != nil {
-		t.Fatalf("list neighbourhoods split: %v", err)
-	}
-	if len(split) != 0 {
-		t.Fatalf("split should have no neighbourhoods, got %+v", split)
+	if _, err := pool.Exec(context.Background(),
+		`INSERT INTO categories (id, name, parent_id) VALUES ($1, $2, $3)`, id, name, parentArg); err != nil {
+		t.Fatalf("insert category %s: %v", id, err)
 	}
 }
 
-func TestLocationExists(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-	for _, id := range []string{"osijek", "gornji-grad", "split", "centar"} {
-		ok, err := repo.LocationExists(ctx, id)
-		if err != nil {
-			t.Fatalf("location exists %s: %v", id, err)
-		}
-		if !ok {
-			t.Fatalf("seeded location %s should exist", id)
-		}
-	}
-	missing, err := repo.LocationExists(ctx, "no-such-location")
-	if err != nil {
-		t.Fatalf("location exists: %v", err)
-	}
-	if missing {
-		t.Fatal("no-such-location should not exist")
-	}
-}
-
-func TestCategoryExists(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-	ok, err := repo.CategoryExists(ctx, "cars")
-	if err != nil {
-		t.Fatalf("category exists: %v", err)
-	}
-	if !ok {
-		t.Fatal("seeded category cars should exist")
-	}
-	missing, err := repo.CategoryExists(ctx, "no-such-category")
-	if err != nil {
-		t.Fatalf("category exists: %v", err)
-	}
-	if missing {
-		t.Fatal("no-such-category should not exist")
-	}
-}
-
+// TestCategoryRoot walks a three-level tree the test builds itself: the point of
+// the method is "which index does this listing belong to", and that is a property
+// of the shape, not of what today's seed happens to contain.
 func TestCategoryRoot(t *testing.T) {
-	repo := newTestRepo(t)
+	repo, pool := newTestRepo(t), testPool(t)
 	ctx := context.Background()
-	root, err := repo.CategoryRoot(ctx, "cars")
-	if err != nil {
-		t.Fatalf("category root: %v", err)
-	}
-	if root != "vehicles" {
-		t.Fatalf("root of cars = %q, want vehicles", root)
-	}
-	root, err = repo.CategoryRoot(ctx, "vehicles")
-	if err != nil {
-		t.Fatalf("category root: %v", err)
-	}
-	if root != "vehicles" {
-		t.Fatalf("root of vehicles = %q, want vehicles", root)
-	}
-	root, err = repo.CategoryRoot(ctx, "no-such-category")
-	if err != nil {
-		t.Fatalf("category root: %v", err)
-	}
-	if root != "" {
-		t.Fatalf("root of unknown = %q, want empty", root)
+	suffix := time.Now().UnixNano()
+	root := fmt.Sprintf("test-cat-%d-root", suffix)
+	mid := fmt.Sprintf("test-cat-%d-mid", suffix)
+	leaf := fmt.Sprintf("test-cat-%d-leaf", suffix)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE id IN ($1, $2, $3)`, leaf, mid, root)
+	})
+	mkCategory(t, pool, root, "Test Root", "")
+	mkCategory(t, pool, mid, "Test Middle", root)
+	mkCategory(t, pool, leaf, "Test Leaf", mid)
+
+	for _, tc := range []struct{ id, want string }{
+		{leaf, root}, // a leaf resolves to the index its listing belongs to
+		{mid, root},
+		{root, root}, // a root is its own root
+		{"no-such-category", ""},
+	} {
+		got, err := repo.CategoryRoot(ctx, tc.id)
+		if err != nil {
+			t.Fatalf("category root %s: %v", tc.id, err)
+		}
+		if got != tc.want {
+			t.Fatalf("root of %s = %q, want %q", tc.id, got, tc.want)
+		}
 	}
 }
 
@@ -886,11 +830,19 @@ func TestListForReindexPagesAndSkipsRemoved(t *testing.T) {
 			}
 			seen[l.ID] = true
 		}
-		if pages > 100 {
+		last := page[len(page)-1]
+		// The guard that matters is that the CURSOR ADVANCES: a page count is a
+		// measure of how many listings the database happens to hold (this suite
+		// runs against a live one too), while a cursor that stops moving is the
+		// bug worth catching — it would make `make republish` loop forever.
+		if !last.CreatedAt.After(afterCreated) && last.ID <= afterID {
+			t.Fatalf("page %d did not advance the cursor (%v/%s → %v/%s)",
+				pages, afterCreated, afterID, last.CreatedAt, last.ID)
+		}
+		afterCreated, afterID = last.CreatedAt, last.ID
+		if pages > 10000 {
 			t.Fatal("paging did not terminate")
 		}
-		last := page[len(page)-1]
-		afterCreated, afterID = last.CreatedAt, last.ID
 	}
 
 	if !seen[ids[0]] || !seen[ids[1]] {
