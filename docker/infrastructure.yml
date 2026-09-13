@@ -117,6 +117,25 @@ services:
       timeout: 5s
       retries: 30
 
+  # A local inbox for transactional e-mail (verification links, password
+  # resets). Mailpit accepts SMTP and shows what arrived at :8025, so the whole
+  # flow is testable without a provider account, an API key or an internet
+  # connection — and nothing can accidentally reach a real inbox in development.
+  # In production MAIL_HOST points at a real SMTP server instead; the mailer
+  # speaks plain SMTP, so the provider is configuration.
+  mailpit:
+    image: axllent/mailpit:v1.20
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web UI + API (the e2e checks read letters from it)
+    environment:
+      MP_MAX_MESSAGES: "500"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:8025/api/v1/info >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   pgdata:
   redpanda-data:

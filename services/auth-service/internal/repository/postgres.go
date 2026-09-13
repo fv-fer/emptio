@@ -81,6 +81,37 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		// already answers it — a second index would be a redundant copy of the
 		// same btree. Revisit only if a read path ever queries by listing_id or
 		// confirmed_at alone; nothing does.
+		// E-mail you can trust. email_verified_at is when the address was
+		// confirmed (NULL = not yet, and the two writes that matter are gated on
+		// it); pending_email is an address change waiting for its own
+		// confirmation, so a typo cannot lock somebody out of their account;
+		// token_version is bumped by a password reset and checked when a token is
+		// refreshed, which is what ends other sessions without making every
+		// service call this database.
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_email TEXT`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0`,
+		// Accounts that predate verification are verified: they signed up when
+		// there was nothing to confirm, and deploying the gate without this would
+		// stop every existing user from publishing or messaging. One-time and
+		// idempotent (the WHERE clause is what makes it so).
+		`UPDATE users SET email_verified_at = created_at WHERE email_verified_at IS NULL`,
+		// One-time tokens for e-mail verification, password resets and address
+		// changes. The token itself is NEVER stored: token_hash is its SHA-256, so
+		// a leaked row cannot be turned into a working link.
+		`CREATE TABLE IF NOT EXISTS auth_tokens (
+			id         TEXT PRIMARY KEY,
+			user_id    TEXT NOT NULL,
+			purpose    TEXT NOT NULL CHECK (purpose IN ('verify_email','reset_password','change_email')),
+			token_hash TEXT NOT NULL UNIQUE,
+			email      TEXT NOT NULL,
+			expires_at TIMESTAMPTZ NOT NULL,
+			used_at    TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL
+		)`,
+		// Issuing a token invalidates the unused ones of the same purpose for that
+		// user, which needs this index; so does the per-address rate limit.
+		`CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose)`,
 		`CREATE TABLE IF NOT EXISTS verified_sales (
 			seller_id TEXT NOT NULL,
 			buyer_id TEXT NOT NULL,

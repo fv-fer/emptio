@@ -539,7 +539,44 @@ export const PHONE_INVALID = "Unesite broj u međunarodnom obliku, npr. +385 91 
 export const SHOW_PHONE_LABEL = "Prikaži broj telefona u mojim oglasima";
 export const SHOW_PHONE_PREVIEW = "Kupci će vidjeti:";
 export const SHOW_PHONE_HIDDEN_PREVIEW = "Kupci neće vidjeti vaš broj telefona.";
-export const EMAIL_CHANGE_SOON = "Promjena e-pošte uskoro";
+// ── e-mail you can trust: verification, resets, changing the address ────────
+export const EMAIL_CARD = "E-pošta";
+export const EMAIL_VERIFIED_LINE = "Potvrđena";
+export const EMAIL_UNVERIFIED_LINE = "Nije potvrđena";
+export const EMAIL_VERIFY_HINT =
+  "Poslali smo poveznicu na vašu adresu. Bez potvrde možete pregledavati oglase, ali ne možete objavljivati ni slati poruke.";
+export const EMAIL_RESEND = "Pošalji ponovno";
+export const EMAIL_RESENT = "Poslali smo novu poveznicu.";
+export const EMAIL_PENDING_LINE = "Čeka potvrdu:";
+export const EMAIL_CHANGE_LABEL = "Nova adresa e-pošte";
+export const EMAIL_CHANGE_HINT =
+  "Na novu adresu šaljemo poveznicu za potvrdu. Do tada se račun i dalje služi starom adresom.";
+export const EMAIL_CHANGE_SEND = "Pošalji poveznicu";
+export const EMAIL_CHANGE_SENT = "Poslali smo poveznicu na novu adresu.";
+export const EMAIL_CURRENT_PASSWORD = "Vaša lozinka (za potvrdu)";
+export const EMAIL_TAKEN = "Ta adresa je već povezana s drugim računom.";
+
+export const VERIFY_BANNER_TITLE = "Potvrdite svoju e-poštu";
+export const VERIFY_BANNER_BODY = "Poslali smo vam poveznicu. Provjerite sandučić.";
+export const VERIFY_PAGE_TITLE = "Potvrda e-pošte";
+export const VERIFY_PAGE_WORKING = "Potvrđujemo vašu adresu…";
+export const VERIFY_PAGE_DONE = "Vaša adresa je potvrđena. Hvala!";
+export const VERIFY_PAGE_FAILED = "Poveznica je istekala ili je već iskorištena.";
+export const VERIFY_PAGE_CTA = "Nastavi na oglase";
+
+export const FORGOT_LINK = "Zaboravili ste lozinku?";
+export const FORGOT_TITLE = "Nova lozinka";
+export const FORGOT_HINT =
+  "Upišite svoju adresu e-pošte i poslat ćemo vam poveznicu za postavljanje nove lozinke.";
+export const FORGOT_SUBMIT = "Pošalji poveznicu";
+export const FORGOT_SENT =
+  "Ako ta adresa postoji u našem sustavu, poslali smo joj poveznicu za novu lozinku. Provjerite i mapu s neželjenom poštom.";
+export const RESET_TITLE = "Postavite novu lozinku";
+export const RESET_HINT = "Odaberite novu lozinku. Time se odjavljuju svi ostali uređaji.";
+export const RESET_SUBMIT = "Postavi lozinku";
+export const RESET_DONE = "Lozinka je postavljena. Prijavite se s njom.";
+export const RESET_FAILED = "Poveznica je istekala ili je već iskorištena. Zatražite novu.";
+export const PASSWORD_FORGOT_HINT = "Ne sjećate se trenutne lozinke?";
 export const PASSWORD_CURRENT = "Trenutna lozinka";
 export const PASSWORD_NEW = "Nova lozinka";
 export const PASSWORD_SET = "Postavi lozinku";

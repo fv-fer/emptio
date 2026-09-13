@@ -9,7 +9,7 @@ import (
 )
 
 func TestTokenRoundTrip(t *testing.T) {
-	access, refresh, err := sharedauth.GenerateTokens("secret", "user-42", sharedauth.RoleUser, sharedauth.AccountTypePerson)
+	access, refresh, err := sharedauth.GenerateTokens("secret", "user-42", sharedauth.RoleUser, sharedauth.AccountTypePerson, true)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestTokenRoundTrip(t *testing.T) {
 }
 
 func TestValidateUserReturnsRoleAndAccountType(t *testing.T) {
-	access, _, err := sharedauth.GenerateTokens("secret", "user-42", sharedauth.RoleAdmin, sharedauth.AccountTypeBusiness)
+	access, _, err := sharedauth.GenerateTokens("secret", "user-42", sharedauth.RoleAdmin, sharedauth.AccountTypeBusiness, true)
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestOptionalAuthMiddleware(t *testing.T) {
 }
 
 func TestAdminMiddleware(t *testing.T) {
-	adminTok, _, _ := sharedauth.GenerateTokens("secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson)
+	adminTok, _, _ := sharedauth.GenerateTokens("secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson, true)
 	userTok, _, _ := sharedauth.GenerateTokensBasic("secret", "user-1")
 
 	// AdminMiddleware alone has no user in context (AuthMiddleware injects it).

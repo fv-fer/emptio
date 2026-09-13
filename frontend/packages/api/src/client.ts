@@ -396,6 +396,55 @@ export class GatewayClient {
     return res.blob();
   }
 
+  // ── e-mail you can trust ── verification, resets, changing the address
+
+  /** Spend the link that was mailed to the address. Public: the token in the
+   *  letter is the credential, and the reader may well be signed out. */
+  verifyEmail(token: string) {
+    return this.request<AuthUser>("/api/v1/auth/verify-email", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+  }
+
+  /** Ask for another verification link. Authenticated, because the address being
+   *  mailed is the caller's own; answers 202 whether or not a letter went out. */
+  resendVerification() {
+    return this.request<void>("/api/v1/auth/verify-email/resend", { method: "POST", body: "{}" });
+  }
+
+  /** "I forgot my password." ALWAYS answers 202, whether or not the address has
+   *  an account — the whole point is that an outsider cannot tell. */
+  forgotPassword(email: string) {
+    return this.request<void>("/api/v1/auth/password/forgot", {
+      method: "POST", body: JSON.stringify({ email }),
+    });
+  }
+
+  /** Set a new password from the mailed link. Does not sign the person in: they
+   *  sign in with the new password, which is how they get a token that carries
+   *  the new token version. */
+  resetPassword(token: string, password: string) {
+    return this.request<{ ok: boolean }>("/api/v1/auth/password/reset", {
+      method: "POST", body: JSON.stringify({ token, password }),
+    });
+  }
+
+  /** Ask to move the account to a new address. The request requires the current
+   *  password when there is one, and NOTHING changes until the link mailed to
+   *  the new address is opened. */
+  requestEmailChange(newEmail: string, password: string) {
+    return this.request<AuthUser>("/api/v1/auth/email", {
+      method: "PATCH", body: JSON.stringify({ new_email: newEmail, password }),
+    });
+  }
+
+  /** Spend the link mailed to the new address. */
+  confirmEmailChange(token: string) {
+    return this.request<AuthUser>("/api/v1/auth/email/confirm", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+  }
+
   /** Report a listing. `note` is optional; the four reasons are the values the
    *  service accepts. A second report for the same listing answers 409, and
    *  reporting your own listing is refused — both are the service's sentences,

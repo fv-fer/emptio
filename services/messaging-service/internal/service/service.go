@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
 	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
@@ -194,6 +195,12 @@ func (s *Service) ConversationIDs(ctx context.Context, userID string) ([]string,
 // text with no listing, a MessageKindSaleConfirmation message names the listing
 // the recipient is asked to confirm. See messageKindFor.
 func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error) {
+	// Writing to a stranger is the other half of the abuse the verification gate
+	// exists for (publishing a listing is the first). Reading everything stays
+	// open to the account; only this write is refused, and the sentence says why.
+	if present, verified := sharedauth.VerifiedFromContext(ctx); present && !verified {
+		return nil, sharederrors.ErrForbidden("potvrdite e-poštu prije slanja poruka")
+	}
 	if text == "" || strings.TrimSpace(text) == "" {
 		return nil, sharederrors.ErrInvalidInput("text is required")
 	}

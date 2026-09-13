@@ -40,31 +40,53 @@ type claims struct {
 	TokenType   TokenType `json:"ttp"`
 	Role        string    `json:"role"`
 	AccountType string    `json:"act"`
+	// EmailVerified travels with the token so the services that gate on it
+	// (publishing a listing, messaging a seller) do not have to call
+	// auth-service on a write path. It is a snapshot: a person who verifies
+	// mid-session keeps the old claim until the access token refreshes, exactly
+	// like `role`.
+	EmailVerified bool `json:"ev"`
+	// TokenVersion is the account's users.token_version at issue time. A password
+	// reset bumps the column, so every token issued before it stops being
+	// refreshable — which is what makes "I reset my password" mean "nobody else
+	// is still signed in".
+	TokenVersion int `json:"ver"`
 	jwt.RegisteredClaims
 }
 
-// User is the authenticated identity: ID plus the role/account-type claims.
+// User is the authenticated identity: ID plus the role/account-type claims,
+// whether the account's e-mail has been confirmed, and the token version it was
+// issued with (which a password reset retires).
 type User struct {
-	ID          string
-	Role        string
-	AccountType string
+	ID            string
+	Role          string
+	AccountType   string
+	EmailVerified bool
+	TokenVersion  int
 }
 
 // GenerateTokens issues a short-lived access token and a long-lived refresh
 // token for the user, embedding role and account type in both.
-func GenerateTokens(secret, userID, role, accountType string) (access, refresh string, err error) {
-	access, err = sign(secret, userID, role, accountType, TokenAccess, AccessTTL)
+func GenerateTokens(secret, userID, role, accountType string, emailVerified bool) (access, refresh string, err error) {
+	return GenerateTokensVersioned(secret, userID, role, accountType, emailVerified, 0)
+}
+
+// GenerateTokensVersioned issues a pair that also carries the account's token
+// version, so a later password reset can retire it at refresh time.
+func GenerateTokensVersioned(secret, userID, role, accountType string, emailVerified bool, tokenVersion int) (access, refresh string, err error) {
+	access, err = sign(secret, userID, role, accountType, emailVerified, tokenVersion, TokenAccess, AccessTTL)
 	if err != nil {
 		return "", "", err
 	}
-	refresh, err = sign(secret, userID, role, accountType, TokenRefresh, RefreshTTL)
+	refresh, err = sign(secret, userID, role, accountType, emailVerified, tokenVersion, TokenRefresh, RefreshTTL)
 	return access, refresh, err
 }
 
 // GenerateTokensBasic issues tokens with default role/account type (user,
-// person). Convenience wrapper for tests and callers that predate roles.
+// person) and a verified e-mail. Convenience wrapper for tests and callers that
+// predate roles: an unverified fixture would have to be asked for explicitly.
 func GenerateTokensBasic(secret, userID string) (access, refresh string, err error) {
-	return GenerateTokens(secret, userID, RoleUser, AccountTypePerson)
+	return GenerateTokens(secret, userID, RoleUser, AccountTypePerson, true)
 }
 
 // ValidateToken parses and verifies a token of the given type, returning the
@@ -78,7 +100,8 @@ func ValidateToken(secret, tokenStr string, want TokenType) (string, error) {
 }
 
 // ValidateUser parses and verifies a token of the given type and returns the
-// authenticated identity (ID + role + account type).
+// authenticated identity (ID, role, account type, e-mail verification and the
+// token version it was issued with).
 func ValidateUser(secret, tokenStr string, want TokenType) (*User, error) {
 	c := &claims{}
 	_, err := jwt.ParseWithClaims(tokenStr, c, func(t *jwt.Token) (any, error) {
@@ -93,7 +116,10 @@ func ValidateUser(secret, tokenStr string, want TokenType) (*User, error) {
 	if c.TokenType != want || c.UserID == "" {
 		return nil, errors.New("invalid token type")
 	}
-	u := &User{ID: c.UserID, Role: c.Role, AccountType: c.AccountType}
+	u := &User{
+		ID: c.UserID, Role: c.Role, AccountType: c.AccountType,
+		EmailVerified: c.EmailVerified, TokenVersion: c.TokenVersion,
+	}
 	if u.Role == "" {
 		u.Role = RoleUser
 	}
@@ -103,13 +129,15 @@ func ValidateUser(secret, tokenStr string, want TokenType) (*User, error) {
 	return u, nil
 }
 
-func sign(secret, userID, role, accountType string, tt TokenType, ttl time.Duration) (string, error) {
+func sign(secret, userID, role, accountType string, emailVerified bool, tokenVersion int, tt TokenType, ttl time.Duration) (string, error) {
 	now := time.Now()
 	c := claims{
-		UserID:      userID,
-		TokenType:   tt,
-		Role:        role,
-		AccountType: accountType,
+		UserID:        userID,
+		TokenType:     tt,
+		Role:          role,
+		AccountType:   accountType,
+		EmailVerified: emailVerified,
+		TokenVersion:  tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -192,9 +220,23 @@ func UserIDFromContext(ctx context.Context) string {
 	return u.ID
 }
 
+// VerifiedFromContext answers the question the two gated writes ask: is there an
+// authenticated user here, and has that account confirmed its e-mail?
+//
+// `present` is false for an unauthenticated request — which internal callers and
+// tests legitimately are — and the caller must then decide for itself; the gate
+// is about a KNOWN, unverified person, not about the absence of a token.
+func VerifiedFromContext(ctx context.Context) (present, verified bool) {
+	u, ok := UserFromContext(ctx)
+	if !ok || u == nil {
+		return false, false
+	}
+	return true, u.EmailVerified
+}
+
 // WithUserID attaches a user identity to the request context (test helper).
 func WithUserID(r *http.Request, userID string) *http.Request {
-	return WithUser(r, &User{ID: userID, Role: RoleUser, AccountType: AccountTypePerson})
+	return WithUser(r, &User{ID: userID, Role: RoleUser, AccountType: AccountTypePerson, EmailVerified: true})
 }
 
 // WithUser attaches an explicit user identity to the request context (test

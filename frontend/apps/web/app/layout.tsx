@@ -7,6 +7,7 @@ import "./globals.css";
 // by the map components themselves.
 import "maplibre-gl/dist/maplibre-gl.css";
 import { TopNav } from "@/components/top-nav";
+import { VerifyEmailBanner } from "@/components/verify-email-banner";
 import {
   BRAND_NAME, FOOTER_NOTICE, FOOTER_SIGN_IN_LINK, HTML_LANG,
   META_DESCRIPTION, META_TITLE,
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div className="blob b1" aria-hidden="true" />
         <div className="blob b2" aria-hidden="true" />
         <TopNav />
+        <VerifyEmailBanner />
         <main id="content" className="container">{children}</main>
         <footer className="pagefoot">
           <div className="container row-between">

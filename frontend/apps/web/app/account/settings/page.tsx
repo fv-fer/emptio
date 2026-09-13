@@ -7,14 +7,16 @@ import type { AuthUser, ProviderLink } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import {
   ACCOUNT_MEMBER_SINCE, ACCOUNT_TYPE_ROW, AUTH_DISPLAY_NAME_LABEL, AUTH_EMAIL_LABEL, BUSINESS_ACCOUNT_LABEL,
-  CONNECTED_AS, EMAIL_CHANGE_SOON, LINK_FACEBOOK, LINK_GOOGLE, LOADING_PROFILE,
+  CONNECTED_AS, EMAIL_CARD, EMAIL_CHANGE_HINT, EMAIL_CHANGE_LABEL, EMAIL_CHANGE_SEND,
+  EMAIL_CHANGE_SENT, EMAIL_CURRENT_PASSWORD, EMAIL_PENDING_LINE, EMAIL_RESEND, EMAIL_RESENT,
+  EMAIL_UNVERIFIED_LINE, EMAIL_VERIFIED_LINE, EMAIL_VERIFY_HINT, FORGOT_LINK, PASSWORD_FORGOT_HINT, LINK_FACEBOOK, LINK_GOOGLE, LOADING_PROFILE,
   NOT_CONNECTED, NOT_SIGNED_IN_ON_DEVICE, PASSWORD_CHANGED, PASSWORD_CURRENT,
   PASSWORD_CHANGE, PASSWORD_NEW, PASSWORD_SET, PASSWORD_TOO_SHORT, PERSON_ACCOUNT_LABEL,
   PHONE_INVALID, PHONE_LABEL, PHONE_PLACEHOLDER, PHONE_UNVERIFIED,
   PROVIDER_NOT_CONFIGURED, SETTINGS_CONNECTED, SETTINGS_CONTACT, SETTINGS_HEADING,
   SETTINGS_PROFILE, SETTINGS_SAVED, SETTINGS_SIGNIN, SHOW_PHONE_LABEL,
   EDIT_SAVE, SHOW_PHONE_HIDDEN_PREVIEW, SHOW_PHONE_PREVIEW, SIGN_IN,
-  SOMETHING_WENT_WRONG, UNLINK, UNLINK_LAST_METHOD,
+  SOMETHING_WENT_WRONG, UNLINK, UNLINK_LAST_METHOD, EDIT_CANCEL,
 } from "@emptio/i18n";
 import { providerAccessToken, providerConfigured, type Provider } from "@/lib/providers";
 
@@ -75,7 +77,8 @@ export default function SettingsPage() {
           phone={phone} showPhone={showPhone}
           onPhone={setPhone} onShowPhone={setShowPhone} onSaved={apply}
         />
-        <PasswordSection hasPassword={user.has_password ?? true} />
+        <EmailSection user={user} onChanged={apply} />
+        <PasswordSection hasPassword={user.has_password ?? true} email={user.email} />
         <ProvidersSection user={user} onChanged={apply} />
       </div>
     </div>
@@ -152,7 +155,7 @@ function ProfileSection({
           onChange={(e) => onName(e.target.value)} />
       </div>
       <div className="p-meta-line"><span>{AUTH_EMAIL_LABEL}</span><span>{user.email}</span></div>
-      <p className="meta">{EMAIL_CHANGE_SOON}</p>
+
       <div className="p-meta-line"><span>{ACCOUNT_TYPE_ROW}</span>
         <span>{user.account_type === "business" ? BUSINESS_ACCOUNT_LABEL : PERSON_ACCOUNT_LABEL}</span></div>
       {user.created_at ? (
@@ -198,7 +201,7 @@ function ContactSection({
   );
 }
 
-function PasswordSection({ hasPassword }: { hasPassword: boolean }) {
+function PasswordSection({ hasPassword, email }: { hasPassword: boolean; email?: string }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -248,6 +251,120 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }) {
         </button>
         {ok ? <span className="meta">{PASSWORD_CHANGED}</span> : null}
       </div>
+      {/* The way out when the CURRENT password is the thing that is lost: a
+          mailed link, which is also the only path that works when the account
+          has no password at all. */}
+      {hasPassword ? (
+        <p className="meta" style={{ marginTop: 12 }}>
+          {PASSWORD_FORGOT_HINT}{" "}
+          <button type="button" className="link-btn" onClick={() => void gwClient().forgotPassword(email ?? "")}>
+            {FORGOT_LINK}
+          </button>
+        </p>
+      ) : null}
+      {error ? <p className="form-error show" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
+    </Card>
+  );
+}
+
+/** E-pošta: the address, whether it is confirmed, an address change waiting for
+ *  its link, and the two actions that belong with it ("send it again", "move the
+ *  account to a new address").
+ *
+ * The change is a REQUEST: nothing about the account moves until the link mailed
+ * to the NEW address is opened, so a typo cannot lock anybody out — which is why
+ * this card can offer the action without a confirmation dialog. */
+function EmailSection({ user, onChanged }: { user: AuthUser; onChanged: (u: AuthUser) => void }) {
+  const [open, setOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const verified = user.email_verified !== false;
+  const pending = user.pending_email ?? "";
+
+  async function resend() {
+    setBusy(true);
+    setError(null);
+    try {
+      await gwClient().resendVerification();
+      setDone(true);
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function change() {
+    setBusy(true);
+    setError(null);
+    try {
+      onChanged(await gwClient().requestEmailChange(newEmail.trim(), password));
+      setDone(true);
+      setOpen(false);
+      setNewEmail("");
+      setPassword("");
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title={EMAIL_CARD}>
+      <div className="p-meta-line">
+        <span>{user.email}</span>
+        <span className={verified ? "meta" : "meta myad-pending"}>
+          {verified ? EMAIL_VERIFIED_LINE : EMAIL_UNVERIFIED_LINE}
+        </span>
+      </div>
+      {pending ? <p className="meta">{EMAIL_PENDING_LINE} <strong>{pending}</strong></p> : null}
+      {!verified ? (
+        <>
+          <p className="meta" style={{ marginTop: 8 }}>{EMAIL_VERIFY_HINT}</p>
+          <button type="button" className="btn btn-xs btn-primary" style={{ marginTop: 10 }}
+                  disabled={busy} onClick={() => void resend()}>
+            {busy ? "…" : done ? EMAIL_RESENT : EMAIL_RESEND}
+          </button>
+        </>
+      ) : null}
+
+      {open ? (
+        <div style={{ marginTop: 16, display: "grid", gap: 10 }}>
+          <p className="meta">{EMAIL_CHANGE_HINT}</p>
+          <label className="meta" htmlFor="st-newemail">{EMAIL_CHANGE_LABEL}</label>
+          <input id="st-newemail" className="input" type="email" value={newEmail}
+                 onChange={(e) => setNewEmail(e.target.value)} />
+          {/* Required only when there IS a password: a Google-only account has
+              just proved itself with the provider. */}
+          {user.has_password !== false ? (
+            <>
+              <label className="meta" htmlFor="st-emailpw">{EMAIL_CURRENT_PASSWORD}</label>
+              <input id="st-emailpw" className="input" type="password" autoComplete="current-password"
+                     value={password} onChange={(e) => setPassword(e.target.value)} />
+            </>
+          ) : null}
+          <div className="settings-actions">
+            <button type="button" className="btn btn-primary"
+                    disabled={busy || !newEmail.includes("@") || (user.has_password !== false && !password)}
+                    onClick={() => void change()}>
+              {busy ? "…" : EMAIL_CHANGE_SEND}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)}>{EDIT_CANCEL}</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="btn btn-xs btn-secondary" style={{ marginTop: 12 }}
+                onClick={() => { setOpen(true); setDone(false); }}>
+          {EMAIL_CHANGE_SEND}
+        </button>
+      )}
+
+      {done && !open ? <p className="meta" role="status" style={{ marginTop: 10 }}>{EMAIL_CHANGE_SENT}</p> : null}
       {error ? <p className="form-error show" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
     </Card>
   );

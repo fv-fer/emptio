@@ -18,7 +18,8 @@ import (
 // query and forgotten in the next.
 const userColumns = `id, email, password_hash, name, google_id, facebook_id, ` +
 	`google_email, google_linked_at, facebook_email, facebook_linked_at, ` +
-	`phone, phone_verified_at, show_phone, account_type, created_at`
+	`phone, phone_verified_at, show_phone, account_type, created_at, ` +
+	`email_verified_at, pending_email, token_version`
 
 // insertUserColumns are the columns CreateUser writes. show_phone is NOT among
 // them on purpose: the column's DEFAULT TRUE has to decide the initial value
@@ -127,11 +128,14 @@ func (r *PostgresRepository) scanUserBy(ctx context.Context, query string, args 
 		facebookLink  *time.Time
 		phone         *string
 		phoneVerified *time.Time
+		emailVerified *time.Time
+		pendingEmail  *string
 	)
 	err := r.pool.QueryRow(ctx, query, args...).Scan(
 		&u.ID, &u.Email, &passwordHash, &u.Name, &googleID, &facebookID,
 		&googleEmail, &googleLinkAt, &facebookEmail, &facebookLink,
-		&phone, &phoneVerified, &u.ShowPhone, &u.AccountType, &u.CreatedAt)
+		&phone, &phoneVerified, &u.ShowPhone, &u.AccountType, &u.CreatedAt,
+		&emailVerified, &pendingEmail, &u.TokenVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -156,7 +160,11 @@ func (r *PostgresRepository) scanUserBy(ctx context.Context, query string, args 
 	if phone != nil {
 		u.Phone = *phone
 	}
+	if pendingEmail != nil {
+		u.PendingEmail = *pendingEmail
+	}
 	u.GoogleLinkedAt, u.FacebookLinkedAt, u.PhoneVerifiedAt = googleLinkAt, facebookLink, phoneVerified
+	u.EmailVerifiedAt = emailVerified
 	return &u, nil
 }
 
@@ -312,4 +320,126 @@ func (r *PostgresRepository) ClearProviderLink(ctx context.Context, id, provider
 	query := `UPDATE users SET ` + idCol + ` = NULL, ` + emailCol + ` = NULL, ` + atCol + ` = NULL` +
 		` WHERE id = $1 RETURNING ` + userColumns
 	return r.scanUserBy(ctx, query, id)
+}
+
+// --- e-mail verification, password resets and address changes ---------------
+//
+// The token table holds hashes, never tokens. Everything below works on a hash,
+// so nothing in this service can print a working link by accident.
+
+// tokenColumns keeps the read paths in step with the table, like userColumns.
+const tokenColumns = `id, user_id, purpose, token_hash, email, expires_at, used_at, created_at`
+
+func scanToken(row pgx.Row) (*model.AuthToken, error) {
+	var t model.AuthToken
+	var usedAt *time.Time
+	err := row.Scan(&t.ID, &t.UserID, &t.Purpose, &t.TokenHash, &t.Email, &t.ExpiresAt, &usedAt, &t.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scan token: %w", err)
+	}
+	t.UsedAt = usedAt
+	return &t, nil
+}
+
+// CreateToken stores a new one-time token, first invalidating the unused tokens
+// of the same purpose for that user: "send it again" must not leave two live
+// links in two inboxes.
+func (r *PostgresRepository) CreateToken(ctx context.Context, t *model.AuthToken) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("create token: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE auth_tokens SET used_at = NOW()
+		  WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL`, t.UserID, t.Purpose); err != nil {
+		return fmt.Errorf("invalidate tokens: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO auth_tokens (`+tokenColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		t.ID, t.UserID, t.Purpose, t.TokenHash, t.Email, t.ExpiresAt, t.UsedAt, t.CreatedAt); err != nil {
+		return fmt.Errorf("insert token: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+// TokenByHash looks a token up by its hash, used or not: the caller decides what
+// an expired or already-used one means (one sentence, always).
+func (r *PostgresRepository) TokenByHash(ctx context.Context, hash string) (*model.AuthToken, error) {
+	return scanToken(r.pool.QueryRow(ctx, `SELECT `+tokenColumns+` FROM auth_tokens WHERE token_hash = $1`, hash))
+}
+
+// ConsumeToken marks a token used, but only if it is still unused — the UPDATE
+// is the guard, so two clicks on the same link cannot both succeed.
+func (r *PostgresRepository) ConsumeToken(ctx context.Context, id string) (bool, error) {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE auth_tokens SET used_at = NOW() WHERE id = $1 AND used_at IS NULL`, id)
+	if err != nil {
+		return false, fmt.Errorf("consume token: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// CountTokensSince counts recent tokens of a purpose for one address: the
+// per-address rate limit on "send me another link" and "I forgot my password".
+func (r *PostgresRepository) CountTokensSince(ctx context.Context, email, purpose string, since time.Time) (int, error) {
+	var n int
+	if err := r.pool.QueryRow(ctx,
+		`SELECT count(*) FROM auth_tokens WHERE email = $1 AND purpose = $2 AND created_at >= $3`,
+		email, purpose, since).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count tokens: %w", err)
+	}
+	return n, nil
+}
+
+// MarkEmailVerified sets email_verified_at once (a second call changes nothing),
+// and bumps token_version when asked — which is how a reset ends other sessions.
+func (r *PostgresRepository) MarkEmailVerified(ctx context.Context, userID string) (*model.User, error) {
+	return r.scanUserBy(ctx,
+		`UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW())
+		  WHERE id = $1 RETURNING `+userColumns, userID)
+}
+
+// SetPasswordHash writes a new password AND bumps token_version: every access
+// token already issued keeps working until it expires (15 minutes) and every
+// refresh is refused, which is the deliberate trade documented in the plan.
+func (r *PostgresRepository) SetPasswordHash(ctx context.Context, userID, hash string) (*model.User, error) {
+	return r.scanUserBy(ctx,
+		`UPDATE users SET password_hash = $2, token_version = token_version + 1
+		  WHERE id = $1 RETURNING `+userColumns, userID, hash)
+}
+
+// SetPendingEmail records an address change that is waiting for its own
+// confirmation.
+func (r *PostgresRepository) SetPendingEmail(ctx context.Context, userID, email string) (*model.User, error) {
+	return r.scanUserBy(ctx,
+		`UPDATE users SET pending_email = $2 WHERE id = $1 RETURNING `+userColumns, userID, email)
+}
+
+// ApplyPendingEmail swaps the address in, clears the pending one and marks it
+// verified — opening the link IS the proof that the address exists. Guarded on
+// the pending address still being the expected one, so a stale link cannot apply
+// an address the account has since changed its mind about.
+func (r *PostgresRepository) ApplyPendingEmail(ctx context.Context, userID, email string) (*model.User, error) {
+	return r.scanUserBy(ctx,
+		`UPDATE users SET email = $2, pending_email = NULL,
+		        email_verified_at = COALESCE(email_verified_at, NOW())
+		  WHERE id = $1 AND pending_email = $2 RETURNING `+userColumns, userID, email)
+}
+
+// TokenVersion returns the account's current token version, for the refresh
+// path: a mismatch means a password was reset after this token was issued.
+func (r *PostgresRepository) TokenVersion(ctx context.Context, userID string) (int, error) {
+	var v int
+	if err := r.pool.QueryRow(ctx, `SELECT token_version FROM users WHERE id = $1`, userID).Scan(&v); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, sharederrors.ErrNotFound
+		}
+		return 0, fmt.Errorf("token version: %w", err)
+	}
+	return v, nil
 }

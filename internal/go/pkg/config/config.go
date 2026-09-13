@@ -4,21 +4,34 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
 type Config struct {
-	ListenAddr          string
-	DatabaseURL         string
-	KafkaBrokers        []string
-	SchemaRegistryURL   string
-	JWTSecret           string
-	RedisAddr           string
-	MinioEndpoint       string
-	MinioAccessKey      string
-	MinioSecretKey      string
-	MeiliURL            string
-	MeiliAPIKey         string
+	ListenAddr        string
+	DatabaseURL       string
+	KafkaBrokers      []string
+	SchemaRegistryURL string
+	JWTSecret         string
+	RedisAddr         string
+	MinioEndpoint     string
+	MinioAccessKey    string
+	MinioSecretKey    string
+	MeiliURL          string
+	MeiliAPIKey       string
+	// Mail is the SMTP transport for transactional e-mail (verification links,
+	// password resets). MAIL_HOST empty means "not configured" — the mailer then
+	// refuses loudly instead of silently doing nothing. AppBaseURL is the public
+	// site the links in those letters point at.
+	MailHost            string
+	MailPort            int
+	MailUser            string
+	MailPassword        string
+	MailFrom            string
+	MailFromName        string
+	MailTLS             string
+	AppBaseURL          string
 	AuthServiceURL      string
 	ListingsServiceURL  string
 	SearchServiceURL    string
@@ -40,6 +53,14 @@ func Load() *Config {
 		MinioSecretKey:      Getenv("MINIO_SECRET_KEY", "emptio12345"),
 		MeiliURL:            Getenv("MEILI_URL", "http://localhost:7700"),
 		MeiliAPIKey:         Getenv("MEILI_API_KEY", "emptio"),
+		MailHost:            Getenv("MAIL_HOST", ""),
+		MailPort:            GetenvInt("MAIL_PORT", 587),
+		MailUser:            Getenv("MAIL_USER", ""),
+		MailPassword:        Getenv("MAIL_PASSWORD", ""),
+		MailFrom:            Getenv("MAIL_FROM", "no-reply@emptio.local"),
+		MailFromName:        Getenv("MAIL_FROM_NAME", "emptio"),
+		MailTLS:             Getenv("MAIL_TLS", "starttls"),
+		AppBaseURL:          Getenv("APP_BASE_URL", "http://localhost:3000"),
 		AuthServiceURL:      Getenv("AUTH_SERVICE_URL", "http://auth-service:8080"),
 		ListingsServiceURL:  Getenv("LISTINGS_SERVICE_URL", "http://listings:8080"),
 		SearchServiceURL:    Getenv("SEARCH_SERVICE_URL", "http://search-service:8080"),
@@ -53,6 +74,17 @@ func Load() *Config {
 func Getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return def
+}
+
+// GetenvInt reads a numeric setting, falling back to def when it is unset or
+// unparseable (a typo in MAIL_PORT must not take a service down at boot).
+func GetenvInt(key string, def int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return def
 }

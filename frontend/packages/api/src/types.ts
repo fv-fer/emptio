@@ -19,6 +19,14 @@ export interface AuthUser {
    *  in settings rather than confirming the old one). */
   has_password?: boolean;
   provider_links?: ProviderLink[];
+  /** Whether the address has been confirmed. False only for an e-mail signup
+   *  that has not opened its link (a provider signup is verified by the
+   *  provider), and the two writes that attract abuse — publishing a listing and
+   *  messaging a seller — are refused until it is true. */
+  email_verified?: boolean;
+  /** An address change waiting for its own confirmation, so settings can say so
+   *  instead of pretending the change happened. */
+  pending_email?: string;
 }
 
 /** One connected sign-in provider, as shown in "Povezani računi". The e-mail

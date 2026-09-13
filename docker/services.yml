@@ -20,6 +20,20 @@ services:
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # Transactional e-mail. In development this is Mailpit (see
+      # docker/infrastructure.yml); in production it is any SMTP provider. A
+      # deployment that sets neither ends up with a mailer that refuses loudly
+      # instead of silently dropping letters.
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@emptio.local}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-emptio}
+      MAIL_TLS: ${MAIL_TLS:-none}
+      # Where the links in those letters point: the browser's address for the web
+      # app, not the compose-internal one.
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       # Comma-separated emails whose users get the admin role (derived at
       # token issuance, no DB storage; re-login promotes/demotes).
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}

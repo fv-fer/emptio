@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/health"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
@@ -104,6 +105,14 @@ func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string, durationDays *int) (*model.Listing, error) {
+	// Publishing is one of the two writes an unconfirmed address may not make
+	// (messaging a seller is the other): it is the abuse vector, and everything
+	// read-only stays open to the account. The claim rides in the access token,
+	// so this costs no round trip; an absent identity (an internal caller, a
+	// test) is not what the gate is about.
+	if present, verified := sharedauth.VerifiedFromContext(ctx); present && !verified {
+		return nil, sharederrors.ErrForbidden("potvrdite e-poštu prije objave oglasa")
+	}
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err
 	}
