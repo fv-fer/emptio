@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/services/auth-service/internal/model"
@@ -11,7 +13,19 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const userColumns = `id, email, password_hash, name, google_id, facebook_id, account_type, created_at`
+// userColumns is the canonical select list, in the exact order scanUserBy maps
+// it. Every read path goes through it, so a new column cannot be added to one
+// query and forgotten in the next.
+const userColumns = `id, email, password_hash, name, google_id, facebook_id, ` +
+	`google_email, google_linked_at, facebook_email, facebook_linked_at, ` +
+	`phone, phone_verified_at, show_phone, account_type, created_at`
+
+// insertUserColumns are the columns CreateUser writes. show_phone is NOT among
+// them on purpose: the column's DEFAULT TRUE has to decide the initial value
+// (D9 publishes the phone by default), and an explicit Go zero value would
+// quietly insert FALSE for every new account.
+const insertUserColumns = `id, email, password_hash, name, google_id, google_email,
+	google_linked_at, facebook_id, facebook_email, facebook_linked_at, account_type, created_at`
 
 // CreateUser inserts a user row. A unique-violation on email yields
 // sharederrors.ErrConflict.
@@ -19,6 +33,29 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, u *model.User) erro
 	// Empty OAuth ids must insert as NULL: Postgres UNIQUE treats '' as a
 	// value, so two non-OAuth users would collide on google_id/facebook_id.
 	googleID, facebookID := nilString(u.GoogleID), nilString(u.FacebookID)
+	// A provider id without its display pair gets the values the schema
+	// backfill uses for the rows that predate those columns: the account e-mail
+	// is the provider's e-mail and created_at is when the link happened. That
+	// keeps "a linked provider always has an address in the settings page" true
+	// for every caller, not only for the one that remembers to fill them.
+	googleEmail, googleLinkedAt := u.GoogleEmail, u.GoogleLinkedAt
+	if u.GoogleID != "" {
+		if googleEmail == "" {
+			googleEmail = u.Email
+		}
+		if googleLinkedAt == nil {
+			googleLinkedAt = &u.CreatedAt
+		}
+	}
+	facebookEmail, facebookLinkedAt := u.FacebookEmail, u.FacebookLinkedAt
+	if u.FacebookID != "" {
+		if facebookEmail == "" {
+			facebookEmail = u.Email
+		}
+		if facebookLinkedAt == nil {
+			facebookLinkedAt = &u.CreatedAt
+		}
+	}
 	// Empty account_type gets the person default (matches the DB default so
 	// old callers that don't set it still land on person).
 	accountType := u.AccountType
@@ -26,8 +63,9 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, u *model.User) erro
 		accountType = "person"
 	}
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO users (`+userColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		u.ID, u.Email, u.PasswordHash, u.Name, googleID, facebookID, accountType, u.CreatedAt,
+		`INSERT INTO users (`+insertUserColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		u.ID, u.Email, u.PasswordHash, u.Name, googleID, nilString(googleEmail), googleLinkedAt,
+		facebookID, nilString(facebookEmail), facebookLinkedAt, accountType, u.CreatedAt,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -57,32 +95,6 @@ func (r *PostgresRepository) GetUserByID(ctx context.Context, id string) (*model
 	return r.scanUserBy(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
 }
 
-// scanUserBy runs a single-row query and scans it into a User. google_id and
-// facebook_id are nullable (NULL for password-only accounts), so they are
-// scanned into *string and normalized to "".
-func (r *PostgresRepository) scanUserBy(ctx context.Context, query string, args ...any) (*model.User, error) {
-	var (
-		u          model.User
-		googleID   *string
-		facebookID *string
-	)
-	err := r.pool.QueryRow(ctx, query, args...).Scan(
-		&u.ID, &u.Email, &u.PasswordHash, &u.Name, &googleID, &facebookID, &u.AccountType, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("scan user: %w", err)
-	}
-	if googleID != nil {
-		u.GoogleID = *googleID
-	}
-	if facebookID != nil {
-		u.FacebookID = *facebookID
-	}
-	return &u, nil
-}
-
 // GetUserByGoogleID returns the user linked to the provider account, or
 // (nil, nil) when not found.
 func (r *PostgresRepository) GetUserByGoogleID(ctx context.Context, googleID string) (*model.User, error) {
@@ -95,17 +107,125 @@ func (r *PostgresRepository) GetUserByFacebookID(ctx context.Context, facebookID
 	return r.scanUserBy(ctx, `SELECT `+userColumns+` FROM users WHERE facebook_id = $1`, facebookID)
 }
 
+// scanUserBy runs a single-row query that returns userColumns and maps it into
+// a User, returning (nil, nil) when the statement matched no row — which is how
+// the UPDATE ... RETURNING writes report "this user no longer exists".
+//
+// Every nullable column is scanned through a pointer and normalized to its zero
+// value: password_hash is NULL for an OAuth-only account, the provider ids are
+// NULL when that provider is not linked, and the phone/provider display columns
+// are NULL until the settings page fills them.
+func (r *PostgresRepository) scanUserBy(ctx context.Context, query string, args ...any) (*model.User, error) {
+	var (
+		u             model.User
+		passwordHash  *string
+		googleID      *string
+		facebookID    *string
+		googleEmail   *string
+		googleLinkAt  *time.Time
+		facebookEmail *string
+		facebookLink  *time.Time
+		phone         *string
+		phoneVerified *time.Time
+	)
+	err := r.pool.QueryRow(ctx, query, args...).Scan(
+		&u.ID, &u.Email, &passwordHash, &u.Name, &googleID, &facebookID,
+		&googleEmail, &googleLinkAt, &facebookEmail, &facebookLink,
+		&phone, &phoneVerified, &u.ShowPhone, &u.AccountType, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scan user: %w", err)
+	}
+	if passwordHash != nil {
+		u.PasswordHash = *passwordHash
+	}
+	if googleID != nil {
+		u.GoogleID = *googleID
+	}
+	if facebookID != nil {
+		u.FacebookID = *facebookID
+	}
+	if googleEmail != nil {
+		u.GoogleEmail = *googleEmail
+	}
+	if facebookEmail != nil {
+		u.FacebookEmail = *facebookEmail
+	}
+	if phone != nil {
+		u.Phone = *phone
+	}
+	u.GoogleLinkedAt, u.FacebookLinkedAt, u.PhoneVerifiedAt = googleLinkAt, facebookLink, phoneVerified
+	return &u, nil
+}
+
+// RecordVerifiedSale notes that buyerID has confirmed buying from sellerID.
+// This is the write half of the verified-sales counter and the whole DISTINCT
+// rule is the ON CONFLICT clause: the PRIMARY KEY (seller_id, buyer_id) means a
+// seller who sold five items to the same person has ONE verified sale with
+// them, so a redelivered event — or a second confirmation between the same two
+// people — is a silent no-op rather than a second row or an error. DO NOTHING
+// (rather than DO UPDATE) also keeps the FIRST confirmation's listing_id and
+// confirmed_at: the row answers "these two have completed a sale", and letting
+// a later event rewrite the pair's history would make the audit trail move.
+func (r *PostgresRepository) RecordVerifiedSale(ctx context.Context, sellerID, buyerID, listingID string, confirmedAt time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO verified_sales (seller_id, buyer_id, listing_id, confirmed_at)
+		 VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (seller_id, buyer_id) DO NOTHING`,
+		sellerID, buyerID, listingID, confirmedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("record verified sale: %w", err)
+	}
+	return nil
+}
+
+// VerifiedSaleCount returns how many distinct buyers have confirmed a sale with
+// sellerID — 0 when there are none, which is the answer the public seller card
+// publishes as verified_sales. The primary key's leading column serves it, so
+// this stays a count over the pair index and needs no extra column or cache.
+func (r *PostgresRepository) VerifiedSaleCount(ctx context.Context, sellerID string) (int, error) {
+	var n int
+	if err := r.pool.QueryRow(ctx,
+		`SELECT count(*) FROM verified_sales WHERE seller_id = $1`, sellerID,
+	).Scan(&n); err != nil {
+		return 0, fmt.Errorf("verified sale count: %w", err)
+	}
+	return n, nil
+}
+
+// providerColumns maps a provider to its three columns (identity, display
+// e-mail, linked-at). The identity column is the login authority and is UNIQUE;
+// the other two are display/audit only. Unknown providers are rejected rather
+// than defaulted: the column names are built into the SQL, and a silent default
+// is how a caller links the wrong provider.
+func providerColumns(provider string) (idCol, emailCol, atCol string, ok bool) {
+	switch provider {
+	case "google":
+		return "google_id", "google_email", "google_linked_at", true
+	case "facebook":
+		return "facebook_id", "facebook_email", "facebook_linked_at", true
+	default:
+		return "", "", "", false
+	}
+}
+
 // LinkProvider attaches a provider account to an existing user by email. This
 // is how an OAuth login joins an account that was already registered with a
-// password (or via the other provider). Returns sharederrors.ErrNotFound when
-// no user with that email exists.
-func (r *PostgresRepository) LinkProvider(ctx context.Context, email, provider, providerID string) error {
-	col := "facebook_id"
-	if provider == "google" {
-		col = "google_id"
+// password (or via the other provider) — implicit linking is intended there,
+// and only there: the settings page links by user id so it can never merge two
+// accounts (D10). Returns sharederrors.ErrNotFound when no user with that email
+// exists.
+func (r *PostgresRepository) LinkProvider(ctx context.Context, email, provider, providerID string, linkedAt time.Time) error {
+	idCol, emailCol, atCol, ok := providerColumns(provider)
+	if !ok {
+		return sharederrors.ErrInvalidInput("provider must be google or facebook")
 	}
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE users SET `+col+` = $1 WHERE email = $2`, providerID, email,
+		`UPDATE users SET `+idCol+` = $1, `+emailCol+` = $2, `+atCol+` = $3 WHERE email = $4`,
+		providerID, nilString(email), linkedAt, email,
 	)
 	if err != nil {
 		return fmt.Errorf("link provider: %w", err)
@@ -114,4 +234,82 @@ func (r *PostgresRepository) LinkProvider(ctx context.Context, email, provider, 
 		return sharederrors.ErrNotFound
 	}
 	return nil
+}
+
+// UpdateProfile applies a partial edit of the settings page's contact/profile
+// fields: a nil argument means "not sent, leave it alone", "" for phone means
+// "clear it". It returns the row as it now stands, or (nil, nil) when the user
+// disappeared between the service's read and this write.
+func (r *PostgresRepository) UpdateProfile(ctx context.Context, id string, name, phone *string, showPhone *bool) (*model.User, error) {
+	sets := []string{}
+	args := []any{id}
+	if name != nil {
+		args = append(args, *name)
+		sets = append(sets, fmt.Sprintf("name = $%d", len(args)))
+	}
+	if phone != nil {
+		args = append(args, nilString(*phone))
+		sets = append(sets, fmt.Sprintf("phone = $%d", len(args)))
+	}
+	if showPhone != nil {
+		args = append(args, *showPhone)
+		sets = append(sets, fmt.Sprintf("show_phone = $%d", len(args)))
+	}
+	if len(sets) == 0 {
+		// The service rejects an empty edit before reaching here; this keeps the
+		// statement from ever being built with an empty SET list.
+		return r.GetUserByID(ctx, id)
+	}
+	query := `UPDATE users SET ` + strings.Join(sets, ", ") + ` WHERE id = $1 RETURNING ` + userColumns
+	return r.scanUserBy(ctx, query, args...)
+}
+
+// UpdatePassword replaces the stored bcrypt hash. Whether the caller was
+// allowed to (the current-password proof) is the service's decision — the
+// repository only writes.
+func (r *PostgresRepository) UpdatePassword(ctx context.Context, id, passwordHash string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, passwordHash)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return sharederrors.ErrNotFound
+	}
+	return nil
+}
+
+// SetProviderLink stores a verified provider identity together with its display
+// e-mail and the moment it was linked (D10: e-mail and timestamp so the
+// settings page can say WHICH account is connected). A unique-violation on the
+// identity column means the identity is already attached to another user and
+// yields sharederrors.ErrConflict — that constraint, not the service's prior
+// check, is what makes concurrent links safe.
+func (r *PostgresRepository) SetProviderLink(ctx context.Context, id, provider, providerID, email string, linkedAt time.Time) (*model.User, error) {
+	idCol, emailCol, atCol, ok := providerColumns(provider)
+	if !ok {
+		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
+	}
+	query := `UPDATE users SET ` + idCol + ` = $2, ` + emailCol + ` = $3, ` + atCol + ` = $4` +
+		` WHERE id = $1 RETURNING ` + userColumns
+	u, err := r.scanUserBy(ctx, query, id, providerID, nilString(email), linkedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, sharederrors.ErrConflict
+		}
+		return nil, err
+	}
+	return u, nil
+}
+
+// ClearProviderLink detaches a provider from the user: identity, display e-mail
+// and timestamp go together, so no stale address survives an unlink.
+func (r *PostgresRepository) ClearProviderLink(ctx context.Context, id, provider string) (*model.User, error) {
+	idCol, emailCol, atCol, ok := providerColumns(provider)
+	if !ok {
+		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
+	}
+	query := `UPDATE users SET ` + idCol + ` = NULL, ` + emailCol + ` = NULL, ` + atCol + ` = NULL` +
+		` WHERE id = $1 RETURNING ` + userColumns
+	return r.scanUserBy(ctx, query, id)
 }

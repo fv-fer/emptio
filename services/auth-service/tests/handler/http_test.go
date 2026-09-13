@@ -38,6 +38,30 @@ type mockService struct {
 
 	meUser *model.User
 	meErr  error
+
+	updateUser *model.User
+	updateErr  error
+	gotName    *string
+	gotPhone   *string
+	gotShow    *bool
+
+	passwordErr  error
+	passwordCall int
+	gotCurrentPw string
+	gotNewPw     string
+
+	linkUser        *model.User
+	linkErr         error
+	gotLinkProvider string
+	gotLinkToken    string
+
+	unlinkUser        *model.User
+	unlinkErr         error
+	gotUnlinkProvider string
+
+	seller      model.SellerProfile
+	sellerErr   error
+	gotSellerID string
 }
 
 func (m *mockService) Register(_ context.Context, _, _, _, _ string) (*model.User, model.Tokens, error) {
@@ -62,19 +86,53 @@ func (m *mockService) GetUserByID(_ context.Context, _ string) (*model.User, err
 	return m.meUser, m.meErr
 }
 
+func (m *mockService) UpdateProfile(_ context.Context, _ string, name, phone *string, showPhone *bool) (*model.User, error) {
+	m.gotName, m.gotPhone, m.gotShow = name, phone, showPhone
+	return m.updateUser, m.updateErr
+}
+
+func (m *mockService) UpdatePassword(_ context.Context, _, currentPassword, newPassword string) error {
+	m.passwordCall++
+	m.gotCurrentPw, m.gotNewPw = currentPassword, newPassword
+	return m.passwordErr
+}
+
+func (m *mockService) LinkProvider(_ context.Context, _, provider, accessToken string) (*model.User, error) {
+	m.gotLinkProvider, m.gotLinkToken = provider, accessToken
+	return m.linkUser, m.linkErr
+}
+
+func (m *mockService) UnlinkProvider(_ context.Context, _, provider string) (*model.User, error) {
+	m.gotUnlinkProvider = provider
+	return m.unlinkUser, m.unlinkErr
+}
+
+func (m *mockService) GetSellerProfile(_ context.Context, id string) (model.SellerProfile, error) {
+	m.gotSellerID = id
+	return m.seller, m.sellerErr
+}
+
 func testUser() *model.User {
 	return &model.User{ID: "usr-1", Email: "alice@example.com", Name: "Alice", AccountType: "person", CreatedAt: time.Now().UTC()}
 }
 
 // newMux wires the handler exactly like cmd/main.go: Go 1.22 method-qualified
-// patterns, with /me behind the real AuthMiddleware.
+// patterns, the settings routes behind the real AuthMiddleware, and the public
+// seller card in front of nothing.
 func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/auth/register", h.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
 	mux.HandleFunc("POST /api/v1/auth/oauth", h.OAuth)
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.Refresh)
-	mux.Handle("GET /api/v1/auth/me", sharedauth.AuthMiddleware("test-secret")(http.HandlerFunc(h.Me)))
+	mux.HandleFunc("GET /api/v1/sellers/{id}", h.SellerProfile)
+
+	authMw := sharedauth.AuthMiddleware("test-secret")
+	mux.Handle("GET /api/v1/auth/me", authMw(http.HandlerFunc(h.Me)))
+	mux.Handle("PATCH /api/v1/auth/me", authMw(http.HandlerFunc(h.UpdateMe)))
+	mux.Handle("POST /api/v1/auth/password", authMw(http.HandlerFunc(h.ChangePassword)))
+	mux.Handle("POST /api/v1/auth/providers/{provider}/link", authMw(http.HandlerFunc(h.LinkProvider)))
+	mux.Handle("DELETE /api/v1/auth/providers/{provider}", authMw(http.HandlerFunc(h.UnlinkProvider)))
 	return mux
 }
 
@@ -356,5 +414,349 @@ func TestMeUnauthenticated(t *testing.T) {
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401 (body %s)", w.Code, w.Body.String())
+	}
+}
+
+// --- account settings ---
+
+// doAuthedRequest goes through the full mux with a real Bearer token, which is
+// how the gateway delivers these routes (the gateway proxies /api/v1/auth/ as a
+// public catch-all, so the service's own middleware is the one that guards them).
+func doAuthedRequest(t *testing.T, h *handler.Handler, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	access, _, err := sharedauth.GenerateTokensBasic("test-secret", "usr-1")
+	if err != nil {
+		t.Fatalf("generate access token: %v", err)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
+	req.Header.Set("Authorization", "Bearer "+access)
+	w := httptest.NewRecorder()
+	newMux(h).ServeHTTP(w, req)
+	return w
+}
+
+// settingsUser is a user with everything the settings page renders: a published
+// phone, a password and one connected provider.
+func settingsUser() *model.User {
+	linked := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	return &model.User{
+		ID: "usr-1", Email: "alice@example.com", Name: "Alice", AccountType: "person",
+		CreatedAt: time.Now().UTC(), PasswordHash: "$2a$10$hash",
+		Phone: "+385912345678", ShowPhone: true,
+		GoogleID: "google-sub-1", GoogleEmail: "alice@gmail.com", GoogleLinkedAt: &linked,
+	}
+}
+
+// TestMeCarriesSettingsFields pins the extension of /me: every existing field
+// keeps its name, and the settings facts are added alongside them.
+func TestMeCarriesSettingsFields(t *testing.T) {
+	h := handler.New(&mockService{meUser: settingsUser()})
+	w := doAuthedRequest(t, h, http.MethodGet, "/api/v1/auth/me", "")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if body["id"] != "usr-1" || body["email"] != "alice@example.com" || body["name"] != "Alice" {
+		t.Errorf("existing fields changed shape: %v", body)
+	}
+	if body["account_type"] != "person" {
+		t.Errorf("account_type = %v", body["account_type"])
+	}
+	if body["phone"] != "+385912345678" {
+		t.Errorf("phone = %v, want the stored number", body["phone"])
+	}
+	if body["phone_verified"] != false {
+		t.Errorf("phone_verified = %v, want false: there is no SMS provider in this stack", body["phone_verified"])
+	}
+	if body["show_phone"] != true {
+		t.Errorf("show_phone = %v, want true", body["show_phone"])
+	}
+	if body["has_password"] != true {
+		t.Errorf("has_password = %v, want true", body["has_password"])
+	}
+	links, ok := body["provider_links"].([]any)
+	if !ok || len(links) != 1 {
+		t.Fatalf("provider_links = %v, want one entry", body["provider_links"])
+	}
+	link := links[0].(map[string]any)
+	if link["provider"] != "google" || link["email"] != "alice@gmail.com" || link["linked_at"] == nil {
+		t.Errorf("unexpected provider link: %v", link)
+	}
+	if _, leaked := body["google_id"]; leaked {
+		t.Error("the provider ID is the login authority and must not be serialized")
+	}
+}
+
+func TestUpdateMeForwardsEveryField(t *testing.T) {
+	svc := &mockService{updateUser: settingsUser()}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPatch, "/api/v1/auth/me",
+		`{"name":"Alice","phone":"+385 91 234-5678","show_phone":false}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotName == nil || *svc.gotName != "Alice" {
+		t.Errorf("name forwarded as %v", svc.gotName)
+	}
+	if svc.gotPhone == nil || *svc.gotPhone != "+385 91 234-5678" {
+		t.Errorf("phone forwarded as %v (the handler must not pre-normalize)", svc.gotPhone)
+	}
+	if svc.gotShow == nil || *svc.gotShow {
+		t.Errorf("show_phone forwarded as %v, want false", svc.gotShow)
+	}
+	if body := decodeBody(t, w); body["has_password"] != true {
+		t.Errorf("a settings write answers with the profile: %v", body)
+	}
+}
+
+// TestUpdateMePartialUpdateKeepsAbsentFieldsAbsent is the whole reason the body
+// fields are pointers: {"show_phone": false} must not read as "name and phone
+// were sent empty".
+func TestUpdateMePartialUpdateKeepsAbsentFieldsAbsent(t *testing.T) {
+	svc := &mockService{updateUser: settingsUser()}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPatch, "/api/v1/auth/me", `{"show_phone":false}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotName != nil || svc.gotPhone != nil {
+		t.Errorf("absent fields must stay nil: name=%v phone=%v", svc.gotName, svc.gotPhone)
+	}
+	if svc.gotShow == nil || *svc.gotShow {
+		t.Errorf("show_phone = %v, want an explicit false", svc.gotShow)
+	}
+}
+
+func TestUpdateMeClearPhone(t *testing.T) {
+	svc := &mockService{updateUser: settingsUser()}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPatch, "/api/v1/auth/me", `{"phone":""}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotPhone == nil || *svc.gotPhone != "" {
+		t.Errorf("phone forwarded as %v, want an explicit empty string", svc.gotPhone)
+	}
+}
+
+func TestUpdateMeBadBody(t *testing.T) {
+	w := doAuthedRequest(t, handler.New(&mockService{}), http.MethodPatch, "/api/v1/auth/me", `not-json`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestUpdateMeValidationErrorPassesThrough(t *testing.T) {
+	svc := &mockService{updateErr: sharederrors.ErrInvalidInput("phone must be an international number such as +385 91 234 5678")}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPatch, "/api/v1/auth/me", `{"phone":"0912345678"}`)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", w.Code, w.Body.String())
+	}
+	if body := decodeBody(t, w); body["code"] != "invalid_input" {
+		t.Errorf("unexpected error body: %v", body)
+	}
+}
+
+func TestUpdateMeUnauthenticated(t *testing.T) {
+	w := doRequest(t, handler.New(&mockService{updateUser: settingsUser()}), http.MethodPatch, "/api/v1/auth/me", `{"name":"Alice"}`)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (body %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestChangePasswordNoContent(t *testing.T) {
+	svc := &mockService{}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/password",
+		`{"current_password":"oldpassword","new_password":"newpassword123"}`)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204 (body %s)", w.Code, w.Body.String())
+	}
+	if w.Body.Len() != 0 {
+		t.Errorf("204 must have an empty body, got %q", w.Body.String())
+	}
+	if svc.passwordCall != 1 || svc.gotCurrentPw != "oldpassword" || svc.gotNewPw != "newpassword123" {
+		t.Errorf("service got call=%d current=%q new=%q", svc.passwordCall, svc.gotCurrentPw, svc.gotNewPw)
+	}
+}
+
+func TestChangePasswordUnauthorized(t *testing.T) {
+	svc := &mockService{passwordErr: &sharederrors.AppError{
+		Code: "unauthorized", Message: "current password is incorrect", Status: http.StatusUnauthorized,
+	}}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/password",
+		`{"current_password":"wrong","new_password":"newpassword123"}`)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (body %s)", w.Code, w.Body.String())
+	}
+	if body := decodeBody(t, w); body["message"] != "current password is incorrect" {
+		t.Errorf("unexpected error body: %v", body)
+	}
+}
+
+func TestChangePasswordBadBody(t *testing.T) {
+	w := doAuthedRequest(t, handler.New(&mockService{}), http.MethodPost, "/api/v1/auth/password", `not-json`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestLinkProviderPassesProviderAndToken(t *testing.T) {
+	svc := &mockService{linkUser: settingsUser()}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/providers/google/link", `{"access_token":"tok-1"}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotLinkProvider != "google" || svc.gotLinkToken != "tok-1" {
+		t.Errorf("service got provider=%q token=%q", svc.gotLinkProvider, svc.gotLinkToken)
+	}
+	if body := decodeBody(t, w); body["id"] != "usr-1" {
+		t.Errorf("the answer must be the profile: %v", body)
+	}
+}
+
+func TestLinkProviderConflictExplainsItself(t *testing.T) {
+	svc := &mockService{linkErr: sharederrors.ErrConflictMsg("Ovaj Google račun je već povezan s drugim korisnikom.")}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/providers/google/link", `{"access_token":"tok-1"}`)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if body["code"] != "conflict" || body["message"] != "Ovaj Google račun je već povezan s drugim korisnikom." {
+		t.Errorf("the sentence must reach the user verbatim: %v", body)
+	}
+}
+
+func TestUnlinkProviderPassesProvider(t *testing.T) {
+	svc := &mockService{unlinkUser: settingsUser()}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodDelete, "/api/v1/auth/providers/facebook", "")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotUnlinkProvider != "facebook" {
+		t.Errorf("service got provider=%q, want facebook", svc.gotUnlinkProvider)
+	}
+}
+
+func TestUnlinkProviderLastMethodConflict(t *testing.T) {
+	svc := &mockService{unlinkErr: sharederrors.ErrConflictMsg(
+		"Ovo je vaš jedini način prijave. Postavite lozinku ili povežite drugi račun prije odvajanja.")}
+	w := doAuthedRequest(t, handler.New(svc), http.MethodDelete, "/api/v1/auth/providers/google", "")
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if body["message"] != "Ovo je vaš jedini način prijave. Postavite lozinku ili povežite drugi račun prije odvajanja." {
+		t.Errorf("unexpected error body: %v", body)
+	}
+}
+
+// --- public seller profile ---
+
+// TestSellerProfileHidesPhoneAtTheHTTPLayer is the leak test: with the switch
+// off the JSON must not contain the key at all, in any spelling.
+func TestSellerProfileHidesPhoneAtTheHTTPLayer(t *testing.T) {
+	svc := &mockService{seller: model.NewSellerProfile(&model.User{
+		ID: "usr-2", Email: "seller@example.com", Name: "Seller",
+		Phone: "+385912345678", ShowPhone: false, CreatedAt: time.Now().UTC(),
+	})}
+	// No Authorization header: this route is public by design.
+	w := doRequest(t, handler.New(svc), http.MethodGet, "/api/v1/sellers/usr-2", "")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if svc.gotSellerID != "usr-2" {
+		t.Errorf("service got id %q, want usr-2", svc.gotSellerID)
+	}
+	body := decodeBody(t, w)
+	if _, present := body["phone"]; present {
+		t.Fatalf("phone key must be absent when show_phone is false: %s", w.Body.String())
+	}
+	if _, present := body["email"]; present {
+		t.Fatalf("the public seller card must never carry an email: %s", w.Body.String())
+	}
+	if body["id"] != "usr-2" || body["name"] != "Seller" {
+		t.Errorf("unexpected seller card: %v", body)
+	}
+	if _, present := body["member_since"]; !present {
+		t.Errorf("member_since missing: %v", body)
+	}
+}
+
+func TestSellerProfilePublishesPhone(t *testing.T) {
+	svc := &mockService{seller: model.NewSellerProfile(&model.User{
+		ID: "usr-2", Name: "Seller", Phone: "+385912345678", ShowPhone: true, CreatedAt: time.Now().UTC(),
+	})}
+	w := doRequest(t, handler.New(svc), http.MethodGet, "/api/v1/sellers/usr-2", "")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	if body := decodeBody(t, w); body["phone"] != "+385912345678" {
+		t.Errorf("phone = %v, want the published number", body["phone"])
+	}
+}
+
+func TestSellerProfileNotFound(t *testing.T) {
+	h := handler.New(&mockService{sellerErr: sharederrors.ErrNotFound})
+	w := doRequest(t, h, http.MethodGet, "/api/v1/sellers/ghost", "")
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (body %s)", w.Code, w.Body.String())
+	}
+}
+
+// TestSellerProfileCarriesVerifiedSales: the counter is shown along the seller's
+// name, so the public card must publish it — it is the number a buyer judges a
+// seller by, and it has to be visible without a session.
+func TestSellerProfileCarriesVerifiedSales(t *testing.T) {
+	seller := model.NewSellerProfile(&model.User{ID: "usr-2", Name: "Seller", CreatedAt: time.Now().UTC()})
+	seller.VerifiedSales = 3
+	svc := &mockService{seller: seller}
+
+	w := doRequest(t, handler.New(svc), http.MethodGet, "/api/v1/sellers/usr-2", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	if body["verified_sales"] != float64(3) {
+		t.Errorf("verified_sales = %v, want 3", body["verified_sales"])
+	}
+	if body["name"] != "Seller" {
+		t.Errorf("unexpected seller card: %v", body)
+	}
+}
+
+// TestSellerProfileWithoutSalesReportsZero is the shape test: a seller with no
+// confirmed sale must answer verified_sales 0 — the key present and JSON number,
+// never omitted and never null, so every client renders the same badge instead
+// of each deciding what a missing key means.
+func TestSellerProfileWithoutSalesReportsZero(t *testing.T) {
+	svc := &mockService{seller: model.NewSellerProfile(&model.User{
+		ID: "usr-2", Name: "New Seller", CreatedAt: time.Now().UTC(),
+	})}
+
+	w := doRequest(t, handler.New(svc), http.MethodGet, "/api/v1/sellers/usr-2", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	got, present := body["verified_sales"]
+	if !present {
+		t.Fatalf("verified_sales key missing from the seller card: %s", w.Body.String())
+	}
+	if got == nil {
+		t.Fatalf("verified_sales must not be null: %s", w.Body.String())
+	}
+	if got != float64(0) {
+		t.Errorf("verified_sales = %v, want 0", got)
 	}
 }
