@@ -601,3 +601,25 @@ export const SELLER_LISTINGS_COUNT_ONE = "oglas";
 export const SELLER_NO_LISTINGS = "Ovaj prodavatelj trenutačno nema aktivnih oglasa.";
 export const SELLER_BACK_TO_LISTING = "Natrag na oglas";
 export const SELLER_MEMBER_SINCE_PREFIX = "Na emptiju od";
+
+// ── reporting a listing ──────────────────────────────────────────────────────
+// A report is a signal a human reads, never an automatic punishment — the copy
+// says so, because a person deciding whether to press the button deserves to
+// know what happens next (and what does not).
+export const REPORT_LISTING = "Prijavi oglas";
+export const REPORT_REPORTED = "Prijavljeno";
+export const REPORT_DIALOG_TITLE = "Prijavite oglas";
+export const REPORT_DIALOG_HINT =
+  "Recite nam što nije u redu. Prijavu čita moderator i odlučuje što dalje — oglas se ne uklanja automatski.";
+export const REPORT_REASON_FRAUD = "Prevara ili obmana";
+export const REPORT_REASON_COUNTERFEIT = "Krivotvorina";
+export const REPORT_REASON_PROHIBITED = "Zabranjen ili nedopušten predmet";
+export const REPORT_REASON_OTHER = "Nešto drugo";
+export const REPORT_NOTE_LABEL = "Detalji (neobavezno)";
+export const REPORT_NOTE_PLACEHOLDER = "Npr. ista fotografija se vrti na tri oglasa…";
+export const REPORT_SUBMIT = "Pošalji prijavu";
+export const REPORT_CANCEL = "Odustani";
+export const REPORT_SENT = "Hvala — pregledat ćemo oglas.";
+export const REPORT_SIGN_IN_HINT = "Za prijavu oglasa morate biti prijavljeni.";
+export const REPORT_SIGN_IN_CTA = "Prijavite se";
+export const REPORT_CLOSE = "Zatvori";

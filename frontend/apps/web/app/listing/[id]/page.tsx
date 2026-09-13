@@ -10,6 +10,7 @@ import { AttrIcon } from "@/components/attr-icon";
 import { ListingLocationMap } from "@/components/listing-location-map";
 import { ListingStateBanner } from "@/components/listing-state-banner";
 import { OwnerListingBar } from "@/components/owner-listing-bar";
+import { ReportListing } from "@/components/report-listing-dialog";
 import { SellerContact } from "@/components/seller-contact";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
@@ -133,6 +134,11 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <MessageSeller listingId={l.id} sellerId={l.seller_id} disabledReason={offOffer ? state : undefined} />
           {l.seller_id ? <SellerContact sellerId={l.seller_id} fallbackName={undefined} /> : null}
           <p className="meta" style={{ fontSize: 11.5 }}>{SAFETY_NOTE}</p>
+          {/* The report button sits with the safety note on purpose: the person
+              who needs it has just read it. It knows who is looking (the
+              session lives in the browser) and asks the service whether this
+              person already reported the ad. */}
+          <ReportListing listingId={l.id} sellerId={l.seller_id} />
         </aside>
       </div>
     </div>

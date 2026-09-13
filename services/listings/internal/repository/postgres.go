@@ -189,6 +189,10 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			UNIQUE (listing_id, reporter_id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_reports_listing ON reports(listing_id)`,
+		// The reporter's own words, optional. Nullable rather than NOT NULL
+		// DEFAULT '': "wrote nothing" is a real state, and NULL keeps it legible
+		// in the table and in a moderator's filter.
+		`ALTER TABLE reports ADD COLUMN IF NOT EXISTS note TEXT`,
 		// ── listing lifecycle: duration, expiry, pause, moderation ──────────
 		// See docs/plans/account-settings-and-listing-lifecycle.md. No migration
 		// tool: every statement here must be idempotent, and the ORDER matters

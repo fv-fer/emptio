@@ -1,9 +1,9 @@
 import type {
   AttributeField, AuthUser, Category, ChatAttachment, ConfirmedSale,
-  Conversation, DurationOption, Listing, ListingEdit, ListingState,
-  ListingWrite, LocationNode, MediaAsset, Message, RecommendationPage,
-  RecommendationQuery, RemovalQuota, SearchQuery, SellerProfile, Street,
-  Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
+  Conversation, DurationOption, Listing, ListingEdit, ListingReport,
+  ListingState, ListingWrite, LocationNode, MediaAsset, Message, ReportReason,
+  RecommendationPage, RecommendationQuery, RemovalQuota, SearchQuery,
+  SellerProfile, Street, Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
 } from "./types";
 
 export interface GatewayOptions {
@@ -380,6 +380,31 @@ export class GatewayClient {
     const res = await this.impl(this.base + "/api/v1/conversations/" + conversationId + "/attachments/" + attachmentId + "/" + size + "/raw", { headers });
     if (!res.ok) throw new ApiError("attachment bytes: " + res.status, res.status);
     return res.blob();
+  }
+
+  /** Report a listing. `note` is optional; the four reasons are the values the
+   *  service accepts. A second report for the same listing answers 409, and
+   *  reporting your own listing is refused — both are the service's sentences,
+   *  which the dialog shows as they arrive. */
+  reportListing(id: string, reason: ReportReason, note?: string) {
+    return this.request<ListingReport>("/api/v1/listings/" + id + "/reports", {
+      method: "POST",
+      body: JSON.stringify(note ? { reason, note } : { reason }),
+    });
+  }
+
+  /** Has the signed-in caller already reported this listing? One boolean, read
+   *  by the page to show "Prijavljeno" instead of a button whose only answer
+   *  would be 409. Its own route on purpose: the listing read is a server-side
+   *  call with no viewer token. */
+  myReport(id: string) {
+    return this.request<{ reported: boolean }>("/api/v1/listings/" + id + "/report");
+  }
+
+  /** A listing's reports, newest first — a MODERATOR's read (the gateway gates
+   *  it to admins). The rows quote the people who filed them. */
+  listingReports(id: string) {
+    return this.request<ListingReport[]>("/api/v1/listings/" + id + "/reports");
   }
 }
 

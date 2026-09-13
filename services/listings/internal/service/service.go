@@ -75,6 +75,8 @@ type Repository interface {
 	LocationByID(ctx context.Context, id string) (*model.Location, error)
 	CreateReport(ctx context.Context, rep *model.Report) error
 	CountReports(ctx context.Context, listingID string) (int, error)
+	ReportedBy(ctx context.Context, listingID, reporterID string) (bool, error)
+	ListReports(ctx context.Context, listingID string) ([]model.Report, error)
 	RecordView(ctx context.Context, listingID, userID string) (bool, error)
 	ListBySeller(ctx context.Context, sellerID string) ([]model.Listing, error)
 	ListForReindex(ctx context.Context, afterCreatedAt time.Time, afterID string, limit int) ([]model.Listing, error)
@@ -199,6 +201,27 @@ func (s *Service) Get(ctx context.Context, viewerID, id string) (*model.Listing,
 	return l, nil
 }
 
+// ReportedBy answers "has this person already reported this listing?".
+//
+// It is its own read rather than a flag on the listing payload, and that is a
+// correction to the plan: the listing page is a SERVER component, so its read
+// carries no viewer token and a flag there would never reach the browser. The
+// component that needs the answer runs in the browser, where the session lives,
+// so the answer is one indexed EXISTS on its own route.
+func (s *Service) ReportedBy(ctx context.Context, userID, listingID string) (bool, error) {
+	if userID == "" {
+		return false, nil
+	}
+	l, err := s.repo.GetByID(ctx, listingID)
+	if err != nil {
+		return false, err
+	}
+	if l == nil {
+		return false, sharederrors.ErrNotFound
+	}
+	return s.repo.ReportedBy(ctx, listingID, userID)
+}
+
 // List returns one page of the advertised listings. Visibility is decided by
 // the repository's SQL predicate (the deadline, not the stored status), so a
 // listing whose duration ran out is already gone before any sweeper has run.
@@ -284,7 +307,14 @@ func (s *Service) Streets(ctx context.Context, locationID, q string, limit int) 
 // Report records a user's report on a listing and publishes listings.reported
 // (best-effort). The listing must exist; a duplicate report from the same
 // user surfaces as ErrConflict. Returns the report with the new total count.
-func (s *Service) Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error) {
+//
+// Two rules the server owns rather than the UI:
+//   - you cannot report your own listing. Nothing stopped a seller from
+//     inflating their own report count before this, which is noise in the one
+//     number a moderator uses to sort by.
+//   - the note is optional, but capped, and trimmed: it is free text from a
+//     stranger and ends up on a moderator's screen.
+func (s *Service) Report(ctx context.Context, userID, listingID, reason, note string) (*model.Report, error) {
 	l, err := s.repo.GetByID(ctx, listingID)
 	if err != nil {
 		return nil, err
@@ -292,14 +322,22 @@ func (s *Service) Report(ctx context.Context, userID, listingID, reason string) 
 	if l == nil {
 		return nil, sharederrors.ErrNotFound
 	}
+	if l.SellerID == userID {
+		return nil, sharederrors.ErrInvalidInput("ne možete prijaviti vlastiti oglas")
+	}
 	if !model.ValidReportReasons[reason] {
 		return nil, sharederrors.ErrInvalidInput("reason must be one of fraud, counterfeit, prohibited, other")
+	}
+	note = strings.TrimSpace(note)
+	if runes := []rune(note); len(runes) > model.ReportNoteMaxLen {
+		return nil, sharederrors.ErrInvalidInput("note is too long (max 500 characters)")
 	}
 	rep := &model.Report{
 		ID:         idgen.NewID(),
 		ListingID:  listingID,
 		ReporterID: userID,
 		Reason:     reason,
+		Note:       note,
 		CreatedAt:  time.Now().UTC(),
 	}
 	if err := s.repo.CreateReport(ctx, rep); err != nil {
@@ -316,12 +354,43 @@ func (s *Service) Report(ctx context.Context, userID, listingID, reason string) 
 		ListingID:   listingID,
 		ReporterID:  userID,
 		Reason:      reason,
+		Note:        note,
 		ReportCount: count,
 		CreatedAt:   rep.CreatedAt,
 	}); err != nil {
 		s.logger.Error("publish listing reported", "listing_id", listingID, "error", err)
 	}
 	return rep, nil
+}
+
+// Reports is the moderator's read of a listing's reports, newest first. Only
+// the route's admin gate protects it (see cmd/main.go): the reports of one
+// listing are not something a seller, or the reported reporter, may enumerate.
+//
+// The listing does not have to exist any more — a report is a record of what
+// somebody saw, and deleting the ad must not delete the evidence.
+func (s *Service) Reports(ctx context.Context, listingID string) ([]model.Report, error) {
+	reports, err := s.repo.ListReports(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if reports == nil {
+		// Never nil on the wire: an admin screen mapping over null is a crash,
+		// and "no reports" is not the same answer as "not loaded".
+		return []model.Report{}, nil
+	}
+	// ReportCount means "how many reports this LISTING has" everywhere else (it
+	// is what the POST response carries and what the fraud score compares), so
+	// the list stamps the same total on every row rather than leaving zeroes that
+	// look like a bug. One indexed count, on an admin screen.
+	count, err := s.repo.CountReports(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range reports {
+		reports[i].ReportCount = count
+	}
+	return reports, nil
 }
 
 // View records that a user viewed a listing. The unique view is persisted in

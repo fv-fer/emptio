@@ -76,6 +76,13 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL))))))
 	mux.Handle("POST /api/v1/listings/{id}/reports", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// Reading a listing's reports is a moderator's job too — the rows quote the
+	// people who filed them.
+	mux.Handle("GET /api/v1/listings/{id}/reports", rl.Middleware(authMw(adminMw(
+		newProxy(parseURL(cfg.ListingsServiceURL))))))
+	// The caller's own report on a listing — one boolean, for the report button.
+	mux.Handle("GET /api/v1/listings/{id}/report", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("POST /api/v1/listings/{id}/view", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	// The seller's own listings (every status + unique-view counters) — JWT.

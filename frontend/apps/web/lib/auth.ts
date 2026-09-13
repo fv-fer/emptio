@@ -43,6 +43,24 @@ export function sessionValid(): boolean {
   return payload.exp * 1000 > Date.now();
 }
 
+/** The signed-in user's id, read straight out of the access token.
+ *
+ * The claim is `uid` and the token is already in the browser, so "is this my
+ * listing?" costs nothing — the alternative is a GET /auth/me per component
+ * that needs to know, and several of them do (the owner bar, the report
+ * button). It is a READ of an unsigned-by-us value for display only: every
+ * decision that matters is still made by the server, which never trusts the
+ * claim without verifying the signature.
+ *
+ * Returns undefined when there is no session or the token cannot be read; the
+ * caller must then treat the answer as "not mine" and let the server decide. */
+export function currentUserId(): string | undefined {
+  const t = window.localStorage.getItem(ACCESS_TOKEN_KEY);
+  if (!t) return undefined;
+  const uid = decodeJwtPayload(t)?.uid;
+  return typeof uid === "string" && uid !== "" ? uid : undefined;
+}
+
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
     const b64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");

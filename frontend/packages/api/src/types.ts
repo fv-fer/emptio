@@ -185,6 +185,23 @@ export interface Listing {
   updated_at?: string;
 }
 
+/** Why somebody reported a listing: the four values the database accepts. The
+ *  wire value stays English; the label is translated in @emptio/i18n. */
+export type ReportReason = "fraud" | "counterfeit" | "prohibited" | "other";
+
+/** One report on a listing. `note` is the reporter's own words, empty when they
+ *  wrote nothing; `report_count` is the listing's total after this report, which
+ *  is the number a moderator sorts by. */
+export interface ListingReport {
+  id: string;
+  listing_id: string;
+  reporter_id: string;
+  reason: ReportReason;
+  note: string;
+  report_count: number;
+  created_at: string;
+}
+
 /** A listing's stored state. Six values, and the pair a reader must not
  *  confuse: `paused` is the seller's holiday (it comes back by itself when
  *  paused_until passes), `suspended` is a moderator's review (it comes back

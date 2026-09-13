@@ -319,6 +319,34 @@ func TestPublishReportedRoundTrip(t *testing.T) {
 	}
 }
 
+// TestPublishReportNoteRoundTrip is the same regression guard for the reporter's
+// own words: the field exists on the struct AND in the schema WITH A DEFAULT, so
+// a publisher that forgets to name it produces a perfectly valid message with an
+// empty note — no error anywhere, and the moderator reads nothing.
+func TestPublishReportNoteRoundTrip(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+
+	err := p.PublishReported(context.Background(), model.ListingReportEvent{
+		ListingID:   "lst-1",
+		ReporterID:  "user-9",
+		Reason:      "counterfeit",
+		Note:        "ista slika se vrti na tri oglasa",
+		ReportCount: 2,
+		CreatedAt:   time.Unix(1700000000, 0).UTC(),
+	})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	data, err := sharedavro.DecodeKafka(sharedavro.ListingReportEventSchema(), w.messages[0].Value)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got := sharedavro.GetString(data, "note"); got != "ista slika se vrti na tri oglasa" {
+		t.Fatalf("note = %q, want the reporter's words (a missing field silently becomes the default)", got)
+	}
+}
+
 // TestPublishDeadlinesRoundTrip is the regression test for the one mistake this
 // projection cannot survive: the lifecycle fields exist on the event struct, the
 // Avro schema carries them WITH DEFAULTS, so forgetting to put them in the

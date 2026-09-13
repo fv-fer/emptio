@@ -670,6 +670,7 @@ func TestCreateReportAndCount(t *testing.T) {
 		ListingID:  l.ID,
 		ReporterID: "user-9",
 		Reason:     "fraud",
+		Note:       "ista slika se vrti na tri oglasa",
 		CreatedAt:  time.Now().UTC(),
 	}
 	if err := repo.CreateReport(ctx, rep); err != nil {
@@ -695,6 +696,91 @@ func TestCreateReportAndCount(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("count = %d, want 2", n)
+	}
+}
+
+// TestReportsAreReadableByAModerator: the note survives the round trip, an
+// empty note reads back as "" (not as a row full of NULLs and not as the string
+// "NULL"), and the list comes back newest first — the order a moderator triages
+// in.
+func TestReportsAreReadableByAModerator(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	l := newListing(suffix)
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create listing: %v", err)
+	}
+
+	base := time.Now().UTC()
+	for _, r := range []struct {
+		who, reason, note string
+		at                time.Time
+	}{
+		{"user-9", "fraud", "prodaje se ukradeni bicikl", base.Add(-2 * time.Minute)},
+		{"user-8", "other", "", base.Add(-1 * time.Minute)},
+		{"user-7", "prohibited", "oružje", base},
+	} {
+		if err := repo.CreateReport(ctx, &model.Report{
+			ID:         fmt.Sprintf("test-rep-%d-%s", suffix, r.who),
+			ListingID:  l.ID,
+			ReporterID: r.who,
+			Reason:     r.reason,
+			Note:       r.note,
+			CreatedAt:  r.at,
+		}); err != nil {
+			t.Fatalf("create report by %s: %v", r.who, err)
+		}
+	}
+
+	reports, err := repo.ListReports(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("list reports: %v", err)
+	}
+	if len(reports) != 3 {
+		t.Fatalf("got %d reports, want 3", len(reports))
+	}
+	if reports[0].ReporterID != "user-7" || reports[2].ReporterID != "user-9" {
+		t.Fatalf("order = %s…%s, want newest first", reports[0].ReporterID, reports[2].ReporterID)
+	}
+	if reports[2].Note != "prodaje se ukradeni bicikl" {
+		t.Fatalf("note = %q, want the reporter's words", reports[2].Note)
+	}
+	if reports[1].Note != "" {
+		t.Fatalf("a report without a note must read back as \"\", got %q", reports[1].Note)
+	}
+}
+
+// TestReportedBy is what the listing page reads to render "Prijavljeno" instead
+// of a button whose only answer is 409 — and it must be per person, not per
+// listing.
+func TestReportedBy(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	l := newListing(suffix)
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create listing: %v", err)
+	}
+
+	mine, err := repo.ReportedBy(ctx, l.ID, "user-9")
+	if err != nil {
+		t.Fatalf("reported by: %v", err)
+	}
+	if mine {
+		t.Fatal("nothing has been reported yet")
+	}
+	if err := repo.CreateReport(ctx, &model.Report{
+		ID: fmt.Sprintf("test-rep-%d", suffix), ListingID: l.ID, ReporterID: "user-9",
+		Reason: "fraud", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create report: %v", err)
+	}
+	if mine, err = repo.ReportedBy(ctx, l.ID, "user-9"); err != nil || !mine {
+		t.Fatalf("reported by me = %v (%v), want true", mine, err)
+	}
+	if other, err := repo.ReportedBy(ctx, l.ID, "user-8"); err != nil || other {
+		t.Fatalf("reported by somebody else = %v (%v), want false", other, err)
 	}
 }
 
