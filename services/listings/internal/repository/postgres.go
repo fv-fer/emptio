@@ -189,6 +189,80 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			UNIQUE (listing_id, reporter_id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_reports_listing ON reports(listing_id)`,
+		// ── listing lifecycle: duration, expiry, pause, moderation ──────────
+		// See docs/plans/account-settings-and-listing-lifecycle.md. No migration
+		// tool: every statement here must be idempotent, and the ORDER matters
+		// (the status migration runs before the CHECK that would reject it).
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS duration_days INTEGER NOT NULL DEFAULT 30`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS visible_until TIMESTAMPTZ`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS paused_until TIMESTAMPTZ`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS suspension_reason TEXT`,
+		// Backfill for listings that predate durations: they get the new default
+		// tier, 30 days from their own created_at. Guarded by expires_at IS NULL
+		// and duration_days <> 0, so it re-runs as a no-op — including for
+		// unlimited listings created later (duration_days = 0 keeps expires_at
+		// NULL on purpose).
+		`UPDATE listings SET expires_at = created_at + INTERVAL '30 days'
+		  WHERE expires_at IS NULL AND duration_days <> 0`,
+		// visible_until is the column every read filters on, so it must be set
+		// for existing rows too: equal to the deadline while active, the 24 h
+		// grace window for a listing that already sold (sold_at is backfilled
+		// from updated_at, which is when the old code flipped the status), and
+		// the deadline for the hidden states.
+		`UPDATE listings SET sold_at = updated_at WHERE status = 'sold' AND sold_at IS NULL`,
+		`UPDATE listings SET visible_until = expires_at
+		  WHERE visible_until IS NULL AND expires_at IS NOT NULL
+		    AND status IN ('active', 'expired', 'paused', 'suspended')`,
+		`UPDATE listings SET visible_until = sold_at + INTERVAL '24 hours'
+		  WHERE visible_until IS NULL AND sold_at IS NOT NULL AND status = 'sold'`,
+		// The state rename: `archived` was two different things at once (the
+		// seller took the ad down vs a moderator pulled it) and is replaced by
+		// `removed`. This MUST run before the CHECK below, or the surviving
+		// archived rows fail it and the service refuses to start.
+		`UPDATE listings SET status = 'removed' WHERE status = 'archived'`,
+		// ADD CONSTRAINT is not idempotent, hence the DROP in front of it.
+		`ALTER TABLE listings DROP CONSTRAINT IF EXISTS listings_status_check,
+		  ADD CONSTRAINT listings_status_check
+		  CHECK (status IN ('active', 'sold', 'expired', 'paused', 'suspended', 'removed'))`,
+		// The sweeper's two partial indexes. A partial index predicate must be
+		// IMMUTABLE, which is why the deadline lives in the index *condition*
+		// (a runtime range scan) and never in the predicate.
+		`CREATE INDEX IF NOT EXISTS listings_due_expiry_idx ON listings (expires_at)
+		  WHERE status = 'active' AND expires_at IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS listings_due_pause_idx ON listings (paused_until)
+		  WHERE status = 'paused' AND paused_until IS NOT NULL`,
+		// The browse index that was missing: the public list orders by
+		// created_at over the advertised set, and without this it is a
+		// sequential scan of the whole table (measured: 237 ms / 8,342 buffers
+		// on a million-row table, against 0.20 ms / 43 buffers with it).
+		`CREATE INDEX IF NOT EXISTS listings_visible_created_idx ON listings (created_at DESC)
+		  WHERE status IN ('active', 'sold')`,
+		// "Moji oglasi" reads one seller's rows newest-first; the same
+		// argument as above, on the read the seller uses most.
+		`CREATE INDEX IF NOT EXISTS listings_seller_created_idx ON listings (seller_id, created_at DESC)`,
+		// ── who bought it, and how often a seller may delete ads ─────────────
+		// The buyer the seller picked when marking the listing sold (NULL =
+		// "someone else"), and the moment that buyer confirmed the transaction
+		// in the chat. Only a confirmation counts towards the seller's verified
+		// sale total, and only once per distinct buyer.
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS sold_to_user_id TEXT`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS sale_confirmed_at TIMESTAMPTZ`,
+		// Manual removals, one row per taken-down ad. This is what the 5-per-30
+		// days quota counts: the rule exists so that "ukloni" is not the reflex
+		// and "prodano" is — a removed ad is gone (and cannot be republished),
+		// while a sold one keeps its history and tells buyers the item is gone.
+		// The automatic removal of stale sold listings does NOT write here: it
+		// is the system cleaning up, not the seller acting.
+		`CREATE TABLE IF NOT EXISTS listing_removals (
+			id TEXT PRIMARY KEY,
+			seller_id TEXT NOT NULL,
+			listing_id TEXT NOT NULL,
+			removed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS listing_removals_seller_idx ON listing_removals (seller_id, removed_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_listings_location_category_status ON listings(location_id, category_id, status)`,
 	}
 	return dbutil.InitSchema(ctx, r.pool, queries)

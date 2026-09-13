@@ -14,9 +14,6 @@ func TestStatusConstants(t *testing.T) {
 	if model.StatusSold != "sold" {
 		t.Fatalf("StatusSold = %q, want sold", model.StatusSold)
 	}
-	if model.StatusArchived != "archived" {
-		t.Fatalf("StatusArchived = %q, want archived", model.StatusArchived)
-	}
 }
 
 func TestListingFields(t *testing.T) {

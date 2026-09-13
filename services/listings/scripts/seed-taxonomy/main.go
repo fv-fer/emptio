@@ -81,7 +81,22 @@ func main() {
 		fmt.Printf("seeded %d locations\n", len(locs))
 	}
 
-	if err := seedtaxonomy.Publish(ctx, *brokers, *srURL, cats, locs); err != nil {
+	// Publish the DATABASE's category list, not the file's. A category the file
+	// no longer defines is kept while listings reference it — and if the
+	// snapshot omitted it, the search consumer could not route its documents:
+	// they would quietly land in the legacy fallback index and disappear from
+	// category search (found exactly that way: one listing in a kept category,
+	// 35 rows against 34 documents). The file stays the authority on attributes;
+	// the database is the authority on what exists.
+	snapshot, err := seedtaxonomy.ListCategories(ctx, pool)
+	if err != nil {
+		log.Fatalf("read categories for the snapshot: %v", err)
+	}
+	if len(snapshot) > len(cats) {
+		fmt.Printf("snapshot covers %d categories (%d from the file, %d kept in the database)\n",
+			len(snapshot), len(cats), len(snapshot)-len(cats))
+	}
+	if err := seedtaxonomy.Publish(ctx, *brokers, *srURL, snapshot, locs); err != nil {
 		log.Fatalf("publish taxonomy.changed: %v", err)
 	}
 	fmt.Println("published taxonomy.changed")

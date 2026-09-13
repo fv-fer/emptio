@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/meilisearch/meilisearch-go"
 )
@@ -45,6 +46,14 @@ type Filters struct {
 	// Sort is the Meilisearch sort expression list (e.g. ["views:desc"]).
 	// Empty means the engine's default ranking rules (relevance first).
 	Sort []string
+	// Now is the reference instant (unix seconds) the visibility terms are
+	// compared against. 0 means "use this process's clock", which is only a
+	// convenience for callers that have no reason to pin it (tests do).
+	//
+	// Visibility is decided HERE, at query time, and not by the documents'
+	// status: an expired listing disappears at its deadline even if every
+	// worker is down, because the filter — not a job — is what hides it.
+	Now int64
 }
 
 type Client struct {
@@ -218,7 +227,31 @@ func BuildFilterFor(f Filters, allowedAttr []string) string {
 	}
 	allowAll := allowedAttr == nil
 
+	now := f.Now
+	if now == 0 {
+		now = time.Now().Unix()
+	}
+
 	var parts []string
+	// Visibility first, and in every query: it is the one term that must never
+	// be forgotten by a new caller (recommendations, maps, a future feed all go
+	// through here). The index keeps one document per non-removed listing, so a
+	// hidden listing is FILTERED, not deleted:
+	//
+	//   hidden            true for expired/paused/suspended — present but not
+	//                     advertised (D6)
+	//   hidden_until      when a pause ends and the listing returns BY ITSELF;
+	//                     0 means no auto-return exists (a suspension, or an
+	//                     expiry), and only a decision or a renewal brings
+	//                     those back
+	//   visible_until     when advertising stops for a listing that IS listed;
+	//                     0 means "until the seller acts" (unlimited duration)
+	//
+	// A document written before these fields existed has neither, which is why
+	// `make republish` is a required step of the release that introduced them:
+	// Meilisearch excludes a document whose filtered field is missing.
+	parts = append(parts, fmt.Sprintf("(hidden = false OR (hidden_until > 0 AND hidden_until <= %d))", now))
+	parts = append(parts, fmt.Sprintf("(visible_until = 0 OR visible_until > %d)", now))
 	if f.LocationID != "" {
 		parts = append(parts, fmt.Sprintf("location_id = %q", f.LocationID))
 	}

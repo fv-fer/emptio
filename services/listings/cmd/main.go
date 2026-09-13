@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
@@ -20,12 +22,14 @@ import (
 var (
 	repo *repository.PostgresRepository
 	pub  *publisher.Publisher
+	svc  *service.Service
 )
 
 func main() {
 	if err := serverutil.Run(serverutil.Options{
 		ServiceName: "listings",
 		Routes:      registerRoutes,
+		OnStart:     startSweeper,
 		ShutdownHooks: []serverutil.ShutdownHook{
 			func(context.Context) error {
 				if repo != nil {
@@ -45,6 +49,52 @@ func main() {
 	}
 }
 
+// startSweeper launches the expiry sweeper: one pass now (so a restart does not
+// wait a minute to catch up), then every LISTINGS_SWEEP_INTERVAL. The default is
+// 60 s and `0` disables it — one-shot tools and tests must never sweep as a side
+// effect of starting a process, and a deployment that wants the sweeper as a
+// separate job can simply turn it off here and call `make sweep`.
+//
+// The pass itself is guarded by a Postgres advisory lock, so running this
+// goroutine on every replica is safe: one sweeps, the others skip the tick.
+func startSweeper(ctx context.Context, _ *sharedconfig.Config, logger *slog.Logger) error {
+	raw := sharedconfig.Getenv("LISTINGS_SWEEP_INTERVAL", "60s")
+	interval, err := time.ParseDuration(raw)
+	if err != nil {
+		// A malformed interval is a configuration error that would otherwise
+		// silently expire nothing: refuse to start instead.
+		return fmt.Errorf("LISTINGS_SWEEP_INTERVAL %q: %w", raw, err)
+	}
+	if interval <= 0 {
+		logger.Warn("sweeper disabled", "LISTINGS_SWEEP_INTERVAL", raw)
+		return nil
+	}
+	go func() {
+		logger.Info("sweeper started", "interval", interval.String())
+		// The zero time means "the database clock decides" — the deadlines and
+		// the comparison happen in one statement, on one clock (D3).
+		sweep := func() {
+			if _, _, err := svc.SweepDue(ctx, time.Time{}); err != nil && ctx.Err() == nil {
+				// The service already logs what it flipped; this is the failure
+				// path (the database went away mid-pass).
+				logger.Error("sweep", "error", err)
+			}
+		}
+		sweep()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}()
+	return nil
+}
+
 func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.Logger) {
 	ctx := context.Background()
 	var err error
@@ -58,15 +108,35 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("publisher", "error", err)
 		os.Exit(1)
 	}
-	svc := service.New(repo, pub, logger)
+	svc = service.New(repo, pub, logger)
 	h := handler.New(svc)
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)
+	// The moderation route is gated INSIDE the service as well as at the
+	// gateway: this port is published on the host, and "the gateway checks it"
+	// is not a security boundary.
+	protectedAdmin := func(next http.Handler) http.Handler {
+		return sharedauth.AuthMiddleware(cfg.JWTSecret)(sharedauth.AdminMiddleware(cfg.JWTSecret)(next))
+	}
 
 	mux.HandleFunc("GET /api/v1/listings", h.List)
-	mux.HandleFunc("GET /api/v1/listings/{id}", h.Get)
+	// The duration tiers are a literal path, so it wins over the {id} pattern
+	// below (Go 1.22 mux precedence: the most specific pattern matches).
+	mux.HandleFunc("GET /api/v1/listings/durations", h.Durations)
+	// Reading one listing is public, but behind OPTIONAL auth: a token, when
+	// present, is what tells the service whether the reader is the seller (a
+	// removed listing's content is for its owner only).
+	mux.Handle("GET /api/v1/listings/{id}", sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(http.HandlerFunc(h.Get)))
 	mux.Handle("POST /api/v1/listings", protected(http.HandlerFunc(h.Create)))
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
+	mux.Handle("POST /api/v1/listings/{id}/renew", protected(http.HandlerFunc(h.Renew)))
+	// Selling: the seller names the buyer (or says "somebody else"), and that
+	// buyer — and only that buyer — confirms it afterwards.
+	mux.Handle("POST /api/v1/listings/{id}/sale", protected(http.HandlerFunc(h.Sale)))
+	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", protected(http.HandlerFunc(h.ConfirmSale)))
+	mux.Handle("GET /api/v1/me/sales", protected(http.HandlerFunc(h.MySales)))
+	mux.Handle("GET /api/v1/me/removal-quota", protected(http.HandlerFunc(h.RemovalQuota)))
+	mux.Handle("PATCH /api/v1/listings/{id}/moderation", protectedAdmin(http.HandlerFunc(h.Moderate)))
 	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
 	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 	mux.Handle("GET /api/v1/me/listings", protected(http.HandlerFunc(h.Mine)))

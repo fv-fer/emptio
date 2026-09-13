@@ -234,8 +234,8 @@ func TestCloseClosesAllWriters(t *testing.T) {
 	if err := p.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if w.closeCount != 5 {
-		t.Fatalf("closeCount = %d, want 5 (one per topic)", w.closeCount)
+	if w.closeCount != 6 {
+		t.Fatalf("closeCount = %d, want 6 (one per topic)", w.closeCount)
 	}
 }
 
@@ -316,5 +316,69 @@ func TestPublishReportedRoundTrip(t *testing.T) {
 	}
 	if int(sharedavro.GetInt64(data, "report_count")) != 5 {
 		t.Fatalf("report_count = %v, want 5", data["report_count"])
+	}
+}
+
+// TestPublishDeadlinesRoundTrip is the regression test for the one mistake this
+// projection cannot survive: the lifecycle fields exist on the event struct, the
+// Avro schema carries them WITH DEFAULTS, so forgetting to put them in the
+// payload does not fail — Avro silently encodes "no deadline" (0) and every
+// document in the search index looks permanently visible. The symptom is not an
+// error anywhere; it is a marketplace that keeps advertising expired ads.
+func TestPublishDeadlinesRoundTrip(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+
+	expires := time.Unix(1800000000, 0).UTC()
+	visible := time.Unix(1800000000, 0).UTC()
+	sold := time.Unix(1799990000, 0).UTC()
+	paused := time.Unix(1799900000, 0).UTC()
+	evt := testEvent()
+	evt.Type = "status_changed"
+	evt.Status = model.StatusSuspended
+	evt.ExpiresAt = expires.Unix()
+	evt.VisibleUntil = visible.Unix()
+	evt.SoldAt = sold.Unix()
+	evt.PausedUntil = paused.Unix()
+
+	if err := p.PublishStatusChanged(context.Background(), evt); err != nil {
+		t.Fatalf("PublishStatusChanged: %v", err)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), w.messages[0].Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	for _, tc := range []struct {
+		key  string
+		want int64
+	}{
+		{"expires_at", expires.Unix()},
+		{"visible_until", visible.Unix()},
+		{"sold_at", sold.Unix()},
+		{"paused_until", paused.Unix()},
+	} {
+		if got := sharedavro.GetInt64(raw, tc.key); got != tc.want {
+			t.Errorf("%s = %d, want %d (the index builds its visibility terms from these)", tc.key, got, tc.want)
+		}
+	}
+}
+
+// TestPublishZeroDeadlinesStayZero: "no deadline" must travel as 0 and never as
+// the epoch, because 0 is what the search filter reads as "never expires".
+func TestPublishZeroDeadlinesStayZero(t *testing.T) {
+	w := &fakeWriter{}
+	p := newPublisher(t, w)
+	evt := testEvent()
+	if err := p.PublishCreated(context.Background(), evt); err != nil {
+		t.Fatalf("PublishCreated: %v", err)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.ListingEventSchema(), w.messages[0].Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	for _, key := range []string{"expires_at", "visible_until", "sold_at", "paused_until"} {
+		if got := sharedavro.GetInt64(raw, key); got != 0 {
+			t.Errorf("%s = %d, want 0 (an unlimited listing has no deadline)", key, got)
+		}
 	}
 }

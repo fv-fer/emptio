@@ -25,13 +25,28 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	// Public auth routes (login/register): rate-limited only, no JWT.
 	mux.Handle("/api/v1/auth/", rl.Middleware(
 		newProxy(parseURL(cfg.AuthServiceURL))))
+	// The public seller card behind "Prikaži broj" on a listing page — the one
+	// cross-user read the product has (a buyer without an account must be able
+	// to call about an ad), and therefore public and rate-limited only. Its own
+	// proxy instance, like every other pattern here: a shared handler value can
+	// silently drop one of two registrations.
+	mux.Handle("GET /api/v1/sellers/{id}", rl.Middleware(
+		newProxy(parseURL(cfg.AuthServiceURL))))
 
 	// Public listing reads. Each pattern gets its own proxy instance (the
 	// same-handler-value dual registration can silently drop one pattern).
 	mux.Handle("GET /api/v1/listings", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
-	mux.Handle("GET /api/v1/listings/{id}", rl.Middleware(
+	// The duration tiers the sell page offers (public: they are part of the
+	// product, not of someone's account).
+	mux.Handle("GET /api/v1/listings/durations", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
+	// One listing is public, but behind OPTIONAL auth: a token, when present,
+	// is what tells the service whether the reader is the seller — a removed
+	// listing shows its content to nobody else. Anonymous visitors keep
+	// working exactly as before.
+	mux.Handle("GET /api/v1/listings/{id}", rl.Middleware(sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
 
 	// Protected listing writes (JWT + rate-limited).
 	mux.Handle("POST /api/v1/listings", rl.Middleware(authMw(
@@ -40,6 +55,25 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// "Objavi ponovno": republishing an expired listing, with a fresh duration.
+	mux.Handle("POST /api/v1/listings/{id}/renew", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// Selling and its confirmation: the seller marks the ad sold and may name
+	// the buyer; that buyer confirms in the chat, which is what earns the
+	// seller a verified sale.
+	mux.Handle("POST /api/v1/listings/{id}/sale", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("GET /api/v1/me/sales", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("GET /api/v1/me/removal-quota", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// Moderation is ADMIN-ONLY and is the one listing route a seller cannot
+	// call: suspending, approving and rejecting are a moderator's decisions
+	// (the service checks the role again on its own port).
+	mux.Handle("PATCH /api/v1/listings/{id}/moderation", rl.Middleware(authMw(adminMw(
+		newProxy(parseURL(cfg.ListingsServiceURL))))))
 	mux.Handle("POST /api/v1/listings/{id}/reports", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("POST /api/v1/listings/{id}/view", rl.Middleware(authMw(

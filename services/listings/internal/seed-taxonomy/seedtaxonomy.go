@@ -172,6 +172,63 @@ func UpsertLocations(ctx context.Context, pool *pgxpool.Pool, locs []LocationDef
 // tree + attribute schemas AND the full location hierarchy (country → county →
 // city → neighbourhood, each with its own lat/lon). Both are idempotent for
 // consumers: they replace their state wholesale on every snapshot.
+// ListCategories reads every category row, so a caller can publish a snapshot
+// that covers the DATABASE rather than only the seed file. That distinction is
+// not academic: `seed-taxonomy` keeps a category the file no longer defines
+// while listings still reference it, and a category the search consumer has
+// never heard of cannot route a document — its listings silently land in the
+// legacy fallback index and vanish from category search. The seed file is the
+// authority on attributes; the database is the authority on what exists.
+func ListCategories(ctx context.Context, pool *pgxpool.Pool) ([]CategoryDef, error) {
+	rows, err := pool.Query(ctx,
+		`SELECT c.id, c.name, c.parent_id, c.search_template, COALESCE(c.card_attrs, '{}')
+		   FROM categories c ORDER BY c.id`)
+	if err != nil {
+		return nil, fmt.Errorf("list categories: %w", err)
+	}
+	defer rows.Close()
+
+	// Attributes come from the file (the authority); a category the file does
+	// not describe is published with none, which is exactly how the consumer
+	// treats an unknown-schema category today.
+	attrsByCat, err := listAttributes(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	var out []CategoryDef
+	for rows.Next() {
+		var c CategoryDef
+		if err := rows.Scan(&c.ID, &c.Name, &c.ParentID, &c.SearchTemplate, &c.CardAttrs); err != nil {
+			return nil, fmt.Errorf("scan category: %w", err)
+		}
+		c.Attributes = attrsByCat[c.ID]
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// listAttributes reads every category_attributes row, keyed by category.
+func listAttributes(ctx context.Context, pool *pgxpool.Pool) (map[string][]model.AttributeDef, error) {
+	rows, err := pool.Query(ctx,
+		`SELECT category_id, key, label, type, required, searchable, values, unit
+		   FROM category_attributes ORDER BY category_id, key`)
+	if err != nil {
+		return nil, fmt.Errorf("list attributes: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string][]model.AttributeDef{}
+	for rows.Next() {
+		var catID string
+		var a model.AttributeDef
+		if err := rows.Scan(&catID, &a.Key, &a.Label, &a.Type, &a.Required, &a.Searchable, &a.Values, &a.Unit); err != nil {
+			return nil, fmt.Errorf("scan attribute: %w", err)
+		}
+		out[catID] = append(out[catID], a)
+	}
+	return out, rows.Err()
+}
+
 func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef, locs []LocationDef) error {
 	schemaJSON, err := sharedavro.SchemaJSON("taxonomy_event")
 	if err != nil {

@@ -1,5 +1,6 @@
-// Package service holds the listings business logic: validation, status flow,
-// and event publishing (publish-after-commit, failures logged not fatal).
+// Package service holds the listings business logic: validation, the six-state
+// lifecycle (including selling and the sweeper that materialises what time
+// does), and event publishing (publish-after-commit, failures logged not fatal).
 package service
 
 import (
@@ -13,16 +14,50 @@ import (
 	"time"
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
+	"github.com/fv-fer/emptio/internal/pkg/health"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
 	"github.com/fv-fer/emptio/services/listings/internal/model"
 )
 
+// The service body, in three sections, plus the Repository interface it needs:
+//
+//   - listings and taxonomy: create, validate, read, publish, republish
+//   - the seller-facing lifecycle: edit, sold, pause, remove, renew, moderation,
+//     and the sweeper that materialises what time does
+//   - selling: mark sold, name the buyer, the buyer's confirmation, and the
+//     take-down quota
+
 type Repository interface {
 	CreateListing(ctx context.Context, l *model.Listing) error
 	GetByID(ctx context.Context, id string) (*model.Listing, error)
-	List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error)
-	Update(ctx context.Context, l *model.Listing) error
-	SetStatus(ctx context.Context, id, status string) error
+	List(ctx context.Context, q model.BrowseQuery) ([]model.Listing, error)
+	ListByIDs(ctx context.Context, ids []string) ([]model.Listing, error)
+	// Lifecycle transitions. Each is one guarded statement (see the lifecycle
+	// section in repository/crud.go) and reports whether it applied; false means
+	// the row had already moved on, which the service answers with 409.
+	UpdateEditable(ctx context.Context, id string, priceCents int64, description string, now time.Time) (bool, error)
+	SetSold(ctx context.Context, id, buyerID string) (bool, error)
+	SetPaused(ctx context.Context, id string, days int) (bool, error)
+	Resume(ctx context.Context, id string) (bool, error)
+	SetRemoved(ctx context.Context, id string) (bool, error)
+	Renew(ctx context.Context, id string, durationDays int) (bool, error)
+	Suspend(ctx context.Context, id, reason string) (bool, error)
+	// Selling: the buyer the seller named, that buyer's confirmation, the
+	// seller's confirmed-sale list, and the take-down quota's ledger.
+	ConfirmSale(ctx context.Context, listingID, buyerID string) (bool, error)
+	ConfirmedSalesSince(ctx context.Context, sellerID string, since time.Time) ([]model.ConfirmedSale, error)
+	RecordRemoval(ctx context.Context, sellerID, listingID string) error
+	CountRemovalsSince(ctx context.Context, sellerID string, since time.Time) (int, error)
+	Approve(ctx context.Context, id string) (bool, error)
+	Reject(ctx context.Context, id, reason string) (bool, error)
+	// Sweeper plumbing: the two time-driven flips, the cross-replica lock that
+	// keeps one pass at a time, and the per-root document counts that
+	// `make verify-search` compares with the index.
+	ExpireDue(ctx context.Context, now *time.Time, limit int) ([]string, error)
+	ResumeDue(ctx context.Context, now *time.Time, limit int) ([]string, error)
+	RemoveStaleSold(ctx context.Context, now *time.Time, after time.Duration, limit int) ([]string, error)
+	TrySweepLock(ctx context.Context) (func(context.Context), bool, error)
+	DocCounts(ctx context.Context) (map[string]int, error)
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryExists(ctx context.Context, id string) (bool, error)
 	CategoryRoot(ctx context.Context, id string) (string, error)
@@ -47,6 +82,9 @@ type Repository interface {
 
 type Publisher interface {
 	PublishCreated(ctx context.Context, evt model.ListingEvent) error
+	// PublishSaleConfirmed announces a buyer's confirmation so auth-service can
+	// count the seller's verified sales (one per distinct buyer).
+	PublishSaleConfirmed(ctx context.Context, evt model.SaleConfirmedEvent) error
 	PublishUpdated(ctx context.Context, evt model.ListingEvent) error
 	PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error
 	PublishReported(ctx context.Context, evt model.ListingReportEvent) error
@@ -63,7 +101,7 @@ func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
 	return &Service{repo: repo, pub: pub, logger: logger}
 }
 
-func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string, durationDays *int) (*model.Listing, error) {
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err
 	}
@@ -76,6 +114,16 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 	}
 	if err := validateCondition(condition); err != nil {
 		return nil, err
+	}
+	// The duration tier is the server's to decide: absent means the default 30
+	// days, and anything outside the published tiers is a 400 rather than a
+	// silently-accepted number the sell page could never have offered.
+	duration := model.DurationDefault
+	if durationDays != nil {
+		duration = *durationDays
+	}
+	if !model.ValidDuration(duration) {
+		return nil, sharederrors.ErrInvalidInput("duration_days must be 30, 60, 90 or 0")
 	}
 	if err := s.validateLocation(ctx, locationID); err != nil {
 		return nil, err
@@ -97,20 +145,21 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 	}
 	now := time.Now().UTC()
 	l := &model.Listing{
-		ID:          idgen.NewID(),
-		SellerID:    sellerID,
-		Title:       title,
-		Description: description,
-		PriceCents:  priceCents,
-		Condition:   condition,
-		CategoryID:  categoryID,
-		LocationID:  locationID,
-		Street:      street,
-		Attributes:  attributes,
-		ImageURLs:   imageURLs,
-		Status:      model.StatusActive,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:           idgen.NewID(),
+		SellerID:     sellerID,
+		Title:        title,
+		Description:  description,
+		PriceCents:   priceCents,
+		Condition:    condition,
+		CategoryID:   categoryID,
+		LocationID:   locationID,
+		Street:       street,
+		Attributes:   attributes,
+		ImageURLs:    imageURLs,
+		Status:       model.StatusActive,
+		DurationDays: duration,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 	applyPin(l, pin)
 	if err := s.repo.CreateListing(ctx, l); err != nil {
@@ -124,86 +173,69 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 	if created == nil {
 		return nil, sharederrors.ErrNotFound
 	}
+	created.Derive(time.Now())
 	s.publish(ctx, "created", created)
 	return created, nil
 }
 
-func (s *Service) Get(ctx context.Context, id string) (*model.Listing, error) {
+// Get returns one listing for a reader. A `removed` listing is only readable in
+// full by the person who removed it: anybody else gets the same state — so a
+// dead link explains itself instead of looking like a typo — with the content
+// (description, photos, attributes, exact street) stripped. There is no
+// session-less way to see a taken-down ad's text.
+func (s *Service) Get(ctx context.Context, viewerID, id string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if l == nil {
 		return nil, sharederrors.ErrNotFound
+	}
+	now := time.Now()
+	l.Derive(now)
+	if l.State == model.StatusRemoved && viewerID != l.SellerID {
+		stripContent(l)
 	}
 	return l, nil
 }
 
-func (s *Service) List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error) {
-	return s.repo.List(ctx, locationID, categoryID)
+// List returns one page of the advertised listings. Visibility is decided by
+// the repository's SQL predicate (the deadline, not the stored status), so a
+// listing whose duration ran out is already gone before any sweeper has run.
+func (s *Service) List(ctx context.Context, q model.BrowseQuery) ([]model.Listing, error) {
+	if q.Limit <= 0 || q.Limit > maxBrowseLimit {
+		q.Limit = defaultBrowseLimit
+	}
+	if q.Now.IsZero() {
+		q.Now = time.Now()
+	}
+	list, err := s.repo.List(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	for i := range list {
+		list[i].Derive(now)
+	}
+	return list, nil
 }
 
-func (s *Service) Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
-	l, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if l == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	if l.SellerID != userID {
-		return nil, sharederrors.ErrNotFound
-	}
-	if err := validate(title, priceCents, categoryID, locationID); err != nil {
-		return nil, err
-	}
-	if err := validateStreet(street); err != nil {
-		return nil, err
-	}
-	street = strings.TrimSpace(street)
-	if err := validateCondition(condition); err != nil {
-		return nil, err
-	}
-	if err := s.validateLocation(ctx, locationID); err != nil {
-		return nil, err
-	}
-	if err := s.validatePin(ctx, pin, locationID); err != nil {
-		return nil, err
-	}
-	if err := s.validateCategory(ctx, categoryID, attributes); err != nil {
-		return nil, err
-	}
-	if err := validateImageURLs(imageURLs); err != nil {
-		return nil, err
-	}
-	if attributes == nil {
-		attributes = map[string]string{}
-	}
-	if imageURLs == nil {
-		imageURLs = []string{}
-	}
-	l.Title, l.Description = title, description
-	l.PriceCents, l.Condition, l.CategoryID, l.LocationID = priceCents, condition, categoryID, locationID
-	l.Street = street
-	l.Attributes = attributes
-	l.ImageURLs = imageURLs
-	// The pin is replaced wholesale, like every other field here: a request
-	// without one clears the listing's pin (the sell page's "back to the
-	// suggested location" action), it is not a partial update.
-	applyPin(l, pin)
-	l.UpdatedAt = time.Now().UTC()
-	if err := s.repo.Update(ctx, l); err != nil {
-		return nil, err
-	}
-	updated, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if updated == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	s.publish(ctx, "updated", updated)
-	return updated, nil
+// Browse paging bounds. The endpoint is public and unauthenticated, so it must
+// never be able to ask for the whole catalogue in one request.
+const (
+	defaultBrowseLimit = 40
+	maxBrowseLimit     = 100
+)
+
+// stripContent removes everything that is the ad's content rather than its
+// identity, for a listing whose owner took it down (see Get).
+func stripContent(l *model.Listing) {
+	l.Description = ""
+	l.ImageURLs = []string{}
+	l.Attributes = map[string]string{}
+	l.Street = ""
+	l.Lat, l.Lon, l.PinLat, l.PinLon = nil, nil, nil, nil
+	l.PinSource, l.PinSourceStored = "", ""
 }
 
 // minStreetQueryLen is the shortest prefix worth suggesting for: a single letter
@@ -247,37 +279,6 @@ func (s *Service) Streets(ctx context.Context, locationID, q string, limit int) 
 		streets = []model.Street{}
 	}
 	return streets, nil
-}
-
-func (s *Service) SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error) {
-	l, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if l == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	if l.SellerID != userID {
-		return nil, sharederrors.ErrNotFound
-	}
-	if status != model.StatusSold && status != model.StatusArchived {
-		return nil, sharederrors.ErrInvalidInput("status must be sold or archived")
-	}
-	if !validTransition(l.Status, status) {
-		return nil, sharederrors.ErrConflict
-	}
-	if err := s.repo.SetStatus(ctx, id, status); err != nil {
-		return nil, err
-	}
-	updated, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if updated == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	s.publish(ctx, "status_changed", updated)
-	return updated, nil
 }
 
 // Report records a user's report on a listing and publishes listings.reported
@@ -353,7 +354,10 @@ func (s *Service) View(ctx context.Context, userID, listingID string) error {
 }
 
 // ListMine returns the caller's own listings (every status, newest first)
-// with their unique-view counters — the /api/v1/me/listings read.
+// with their unique-view counters — the /api/v1/me/listings read. Every row
+// carries its derived `state` and `days_left` as well as the raw deadlines, so
+// the "Moji oglasi" screen can show a countdown without deciding anything
+// itself: the server is the authority on what is still on offer.
 func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listing, error) {
 	list, err := s.repo.ListBySeller(ctx, sellerID)
 	if err != nil {
@@ -361,6 +365,10 @@ func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listin
 	}
 	if list == nil {
 		list = []model.Listing{}
+	}
+	now := time.Now()
+	for i := range list {
+		list[i].Derive(now)
 	}
 	return list, nil
 }
@@ -641,18 +649,6 @@ func (s *Service) publish(ctx context.Context, typ string, l *model.Listing) {
 	}
 }
 
-// validTransition enforces active→sold→archived; archived is terminal.
-func validTransition(from, to string) bool {
-	switch from {
-	case model.StatusActive:
-		return to == model.StatusSold || to == model.StatusArchived
-	case model.StatusSold:
-		return to == model.StatusArchived
-	default: // archived is terminal
-		return false
-	}
-}
-
 func validate(title string, priceCents int64, categoryID, locationID string) error {
 	if title == "" {
 		return sharederrors.ErrInvalidInput("title is required")
@@ -763,5 +759,557 @@ func toEvent(typ string, l model.Listing) model.ListingEvent {
 		PriceCents: l.PriceCents, Condition: condition, CategoryID: l.CategoryID, LocationID: l.LocationID,
 		Lat: l.Lat, Lon: l.Lon, PinSource: l.PinSource, Attributes: l.Attributes, ImageURLs: l.ImageURLs, Status: l.Status,
 		CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt,
+		// Deadlines travel as unix seconds with 0 = "none", which is exactly
+		// how the Avro record carries them: the search consumer's projection
+		// reads them and nothing else.
+		ExpiresAt:    unixOrZero(l.ExpiresAt),
+		VisibleUntil: unixOrZero(l.VisibleUntil),
+		SoldAt:       unixOrZero(l.SoldAt),
+		PausedUntil:  unixOrZero(l.PausedUntil),
 	}
+}
+
+// unixOrZero keeps "no deadline" distinct from 1970 in the event payload.
+func unixOrZero(t *time.Time) int64 {
+	if t == nil {
+		return 0
+	}
+	return t.Unix()
+}
+
+// --- the seller-facing lifecycle ---
+
+// The seller's own moves: edit a published listing, mark it sold, pause it
+// for a holiday, take it down, publish it again — plus the admin moderation
+// route and the sweeper that materialises what time does.
+//
+// Two rules run through all of it:
+//
+//   - Transitions are checked against the DERIVED state (model.StateOf), not the
+//     stored status, because that is the state the seller is looking at: a
+//     listing whose deadline passed a second ago already reads "istekao", so it
+//     must be renewable then and there, sweeper or no sweeper.
+//   - Ownership failures are 404, never 403 — another seller's listing should
+//     not even be confirmed to exist.
+
+// Counters exposed at /metrics. They are the reason a stuck sweeper is
+// visible: if `emptio_listings_expired_total` stops moving while listings keep
+// being published, the goroutine is off (or LISTINGS_SWEEP_INTERVAL is 0).
+var (
+	expiredCounter = health.NewCounter("emptio_listings_expired_total",
+		"Listings the sweeper moved from active to expired")
+	resumedCounter = health.NewCounter("emptio_listings_resumed_total",
+		"Listings the sweeper returned from a seller pause to active")
+	retiredCounter = health.NewCounter("emptio_listings_retired_total",
+		"Sold listings the sweeper removed once their retention window passed")
+)
+
+// Durations returns the duration tiers the API accepts (public: the sell page
+// renders these instead of hard-coding its own list).
+func (s *Service) Durations() []model.DurationOption {
+	return model.DurationOptions
+}
+
+// Edit applies a partial update to a seller's own listing. Only the fields the
+// request actually carries are considered; anything a published listing no
+// longer accepts (D5 — everything but price and description) is a 409, unless
+// the value sent is the one already stored, in which case it is a no-op and a
+// retry stays idempotent.
+func (s *Service) Edit(ctx context.Context, userID, id string, e model.EditRequest) (*model.Listing, error) {
+	l, err := s.owned(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	l.Derive(now)
+	if l.State == model.StatusSuspended {
+		return nil, sharederrors.ErrConflictMsg("oglas je na pregledu i ne može se mijenjati")
+	}
+	if e.Empty() {
+		return nil, sharederrors.ErrInvalidInput("no fields to update")
+	}
+	if locked := e.LockedChanges(l); len(locked) > 0 {
+		return nil, sharederrors.ErrConflictMsg(
+			"nakon objave mogu se mijenjati samo cijena i opis (poslano: " + strings.Join(locked, ", ") + ")")
+	}
+	if e.PriceCents != nil && *e.PriceCents <= 0 {
+		return nil, sharederrors.ErrInvalidInput("price_cents must be positive")
+	}
+	if e.PriceCents == nil && e.Description == nil {
+		// Everything sent was a no-op (an identical title, say). Report success
+		// with the row as it stands instead of writing a pointless UPDATE.
+		return l, nil
+	}
+	price, description := l.PriceCents, l.Description
+	if e.PriceCents != nil {
+		price = *e.PriceCents
+	}
+	if e.Description != nil {
+		description = *e.Description
+	}
+	if _, err := s.repo.UpdateEditable(ctx, id, price, description, now.UTC()); err != nil {
+		return nil, err
+	}
+	updated, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	updated.Derive(time.Now())
+	s.publish(ctx, "updated", updated)
+	return updated, nil
+}
+
+// SetStatus applies a seller's own state change (PATCH …/{id}/status).
+//
+//	status=sold     from active or paused — ends the offer, keeps the ad in
+//	                search for the 24 h grace window
+//	status=paused   from active, with days ∈ {1,3,7} — the holiday pause
+//	status=active   from paused — an early return, which hands back the unused
+//	                days of the pause
+//	status=removed  from anything except removed/suspended — final
+//
+// `expired` and `suspended` are rejected with 400 for everyone: a deadline
+// expires a listing, not a client, and suspension is a moderator's decision on
+// its own admin-only route (D7b). A suspended listing refuses every seller
+// change with 409 (it is under review; the seller has no move).
+func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days *int) (*model.Listing, error) {
+	if !model.SellerStatuses[status] {
+		if status == model.StatusExpired {
+			return nil, sharederrors.ErrInvalidInput("status cannot be expired: the deadline expires a listing")
+		}
+		if status == model.StatusSuspended {
+			return nil, sharederrors.ErrInvalidInput("status cannot be suspended: that is a moderation decision")
+		}
+		return nil, sharederrors.ErrInvalidInput("status must be active, sold, paused or removed")
+	}
+	l, err := s.owned(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	l.Derive(time.Now())
+	if l.Status == model.StatusSuspended {
+		return nil, sharederrors.ErrConflictMsg("oglas je na pregledu")
+	}
+
+	var applied bool
+	switch status {
+	case model.StatusSold:
+		if l.State != model.StatusActive && l.State != model.StatusPaused {
+			return nil, stateConflict(l.State, "prodati se može samo aktivan oglas")
+		}
+		// The status route is the shortcut: it marks the listing sold without
+		// naming a buyer ("sold to somebody else"). The full flow — picking one
+		// of the people who messaged you — is POST /listings/{id}/sale.
+		applied, err = s.repo.SetSold(ctx, id, "")
+	case model.StatusPaused:
+		if l.State != model.StatusActive {
+			return nil, stateConflict(l.State, "pauzirati se može samo aktivan oglas")
+		}
+		if days == nil {
+			return nil, sharederrors.ErrInvalidInput("days is required when pausing (1, 3 or 7)")
+		}
+		if !model.ValidPauseDays(*days) {
+			return nil, sharederrors.ErrInvalidInput("days must be 1, 3 or 7")
+		}
+		applied, err = s.repo.SetPaused(ctx, id, *days)
+	case model.StatusActive:
+		if l.State != model.StatusPaused {
+			return nil, stateConflict(l.State, "vratiti se može samo pauziran oglas")
+		}
+		applied, err = s.repo.Resume(ctx, id)
+	case model.StatusRemoved:
+		if l.State == model.StatusRemoved {
+			return nil, stateConflict(l.State, "oglas je već uklonjen")
+		}
+		// A SOLD listing is not the seller's to erase. Its record is what the
+		// buyer was asked to confirm — deleting the ad right after somebody put
+		// their name on it would make the confirmation meaningless — and it
+		// leaves the board by itself once the retention window passes. The API
+		// refuses for the same reason the interface stops offering the button.
+		if l.State == model.StatusSold {
+			return nil, sharederrors.ErrConflictMsg(
+				"prodani oglas se uklanja automatski i ne može se ručno ukloniti")
+		}
+		// The monthly quota is checked before the write and recorded after it:
+		// a refused or raced removal must never burn one of the five.
+		if err := s.checkRemovalQuota(ctx, userID); err != nil {
+			return nil, err
+		}
+		applied, err = s.repo.SetRemoved(ctx, id)
+		if err == nil && applied {
+			if rerr := s.repo.RecordRemoval(ctx, userID, id); rerr != nil {
+				// The listing IS removed; failing the request now would be a lie.
+				// The ledger is what protects the quota, so a write failure here
+				// is worth an error log rather than a 500 on a completed action.
+				s.logger.Error("record removal", "listing_id", id, "seller_id", userID, "error", rerr)
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		// The row moved between the read above and the write: exactly the race
+		// the guarded single statement exists to lose safely.
+		return nil, sharederrors.ErrConflict
+	}
+	return s.reload(ctx, "status_changed", id)
+}
+
+// Renew publishes an expired listing again (D7) with a fresh duration — the
+// listing's own tier unless the body asks for another one. Only an expired
+// listing renews: `removed` is final (publish a new listing instead), and
+// everything else is already live.
+func (s *Service) Renew(ctx context.Context, userID, id string, durationDays *int) (*model.Listing, error) {
+	l, err := s.owned(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	l.Derive(time.Now())
+	if l.State != model.StatusExpired {
+		return nil, stateConflict(l.State, "ponovno se može objaviti samo istekao oglas")
+	}
+	duration := l.DurationDays
+	if durationDays != nil {
+		duration = *durationDays
+	}
+	if !model.ValidDuration(duration) {
+		return nil, sharederrors.ErrInvalidInput("duration_days must be 30, 60, 90 or 0")
+	}
+	applied, err := s.repo.Renew(ctx, id, duration)
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		return nil, sharederrors.ErrConflict
+	}
+	return s.reload(ctx, "updated", id)
+}
+
+// Moderation is the moderator's side of the same state machine, on its own
+// admin-only route (D7b): a suspend hides a listing and stops its clock, an
+// approve restores exactly the days it had, a reject removes it for good.
+func (s *Service) Moderate(ctx context.Context, id, action, reason string) (*model.Listing, error) {
+	l, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	l.Derive(time.Now())
+
+	var applied bool
+	switch action {
+	case "suspend":
+		if l.State != model.StatusActive {
+			return nil, stateConflict(l.State, "suspending needs an active listing")
+		}
+		applied, err = s.repo.Suspend(ctx, id, reason)
+	case "approve":
+		if l.Status != model.StatusSuspended {
+			return nil, stateConflict(l.State, "approving needs a suspended listing")
+		}
+		applied, err = s.repo.Approve(ctx, id)
+	case "reject":
+		if l.Status != model.StatusSuspended {
+			return nil, stateConflict(l.State, "rejecting needs a suspended listing")
+		}
+		applied, err = s.repo.Reject(ctx, id, reason)
+	default:
+		return nil, sharederrors.ErrInvalidInput("action must be suspend, approve or reject")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		return nil, sharederrors.ErrConflict
+	}
+	s.logger.Info("listing moderation", "listing_id", id, "action", action, "reason", reason)
+	return s.reload(ctx, "status_changed", id)
+}
+
+// SweepDue runs one sweeper pass: expire what is due and end the holidays that
+// are over, then publish the change for every affected row so the search index
+// follows (a lost publish costs tidiness, never correctness — the read paths
+// already decide by deadline, D1).
+//
+// `now` pins the reference instant so tests can sweep weeks into the future in
+// microseconds; the zero value means "the database clock decides", which is
+// what production uses, so the comparison happens inside the same statement
+// that reads the deadlines (D3).
+//
+// The whole pass is guarded by a Postgres advisory lock: a second replica
+// simply skips its tick instead of racing the first.
+func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed int, err error) {
+	release, ok, err := s.repo.TrySweepLock(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	if !ok {
+		return 0, 0, nil
+	}
+	defer release(ctx)
+
+	var pinned *time.Time
+	if !now.IsZero() {
+		pinned = &now
+	}
+	expiredIDs, err := s.repo.ExpireDue(ctx, pinned, sweepBatch)
+	if err != nil {
+		return 0, 0, err
+	}
+	resumedIDs, err := s.repo.ResumeDue(ctx, pinned, sweepBatch)
+	if err != nil {
+		return 0, 0, err
+	}
+	// The third — and last — thing time does to a listing: a sold ad that has
+	// been sold for a month is finished, so it leaves the working set (and the
+	// index) for good. This is the "logic to remove the sold listing" the user
+	// asked for, and it is deliberate that it does NOT spend the seller's
+	// take-down quota.
+	var retiredIDs []string
+	if soldRetention > 0 {
+		retiredIDs, err = s.repo.RemoveStaleSold(ctx, pinned, soldRetention, sweepBatch)
+		if err != nil {
+			return 0, 0, err
+		}
+		retiredCounter.Add(int64(len(retiredIDs)))
+	}
+	expired, resumed = len(expiredIDs), len(resumedIDs)
+	expiredCounter.Add(int64(expired))
+	resumedCounter.Add(int64(resumed))
+
+	if expired > 0 || resumed > 0 || len(retiredIDs) > 0 {
+		s.logger.Info("sweep", "expired", expired, "resumed", resumed, "retired", len(retiredIDs))
+	}
+	// Publish after commit, one event per row, failures logged (never fatal):
+	// the index is a projection, and the truth is the deadline.
+	for _, ids := range [][]string{expiredIDs, resumedIDs, retiredIDs} {
+		rows, lerr := s.repo.ListByIDs(ctx, ids)
+		if lerr != nil {
+			s.logger.Error("sweep re-read", "error", lerr, "rows", len(ids))
+			continue
+		}
+		for i := range rows {
+			s.publish(ctx, "status_changed", &rows[i])
+		}
+	}
+	return expired, resumed, nil
+}
+
+// publishSale announces a buyer's confirmation. Publish-after-commit, failures
+// logged: a lost event costs the seller a badge until the next confirmation,
+// never a wrong number — the count is a projection of DISTINCT buyers, and the
+// listings row remains the authority.
+func (s *Service) publishSale(ctx context.Context, l *model.Listing) {
+	if l.SoldToUserID == nil || l.SaleConfirmedAt == nil {
+		return
+	}
+	evt := model.SaleConfirmedEvent{
+		ListingID:   l.ID,
+		SellerID:    l.SellerID,
+		BuyerID:     *l.SoldToUserID,
+		ConfirmedAt: *l.SaleConfirmedAt,
+	}
+	if err := s.pub.PublishSaleConfirmed(ctx, evt); err != nil {
+		s.logger.Error("publish sales.confirmed", "listing_id", l.ID, "error", err)
+	}
+}
+
+// sweepBatch caps how many rows one statement of a pass flips; the ticker
+// simply runs again 60 seconds later if there were more.
+const sweepBatch = 500
+
+// owned loads a listing and enforces that the caller is its seller. A missing
+// listing and somebody else's listing are both 404: telling a stranger that an
+// id exists is already a leak.
+func (s *Service) owned(ctx context.Context, userID, id string) (*model.Listing, error) {
+	l, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil || l.SellerID != userID {
+		return nil, sharederrors.ErrNotFound
+	}
+	return l, nil
+}
+
+// reload reads a listing back after a transition (through the JOIN, so the
+// payload is complete), derives its display state and publishes the event.
+func (s *Service) reload(ctx context.Context, eventType, id string) (*model.Listing, error) {
+	l, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	l.Derive(time.Now())
+	s.publish(ctx, eventType, l)
+	return l, nil
+}
+
+// stateConflict explains a transition the current state does not allow, naming
+// the state so a client log says what actually happened.
+func stateConflict(state, want string) error {
+	return sharederrors.ErrConflictMsg("cannot change a " + state + " listing: " + want)
+}
+
+// --- selling ---
+
+// Marking a listing sold, naming the buyer, and the buyer's confirmation —
+// plus the take-down quota that nudges sellers towards "prodano" instead of
+// "ukloni".
+
+// removalQuota is how many listings one seller may take down by hand inside
+// removalWindow. The user's rule: "we should limit that to 5 times per month so
+// users don't remove their listings often rather marked them as sold". A removed
+// listing is final and invisible everywhere, while a sold one keeps its history
+// and tells buyers the item is gone — so the quota makes the honest action the
+// cheap one. It is a quota on the SELLER's manual removals only: the automatic
+// cleanup of stale sold listings never touches it.
+const (
+	removalQuota  = 5
+	removalWindow = 30 * 24 * time.Hour
+)
+
+// soldRetention is how long a sold listing stays in the working set before the
+// sweeper removes it for good. It is the answer to "there is no logic to remove
+// the sold listing": a finished ad has done its job, and leaving it (and its
+// search document) around forever is what makes the catalogue grow without
+// bound. 0 disables the pass.
+const soldRetention = 30 * 24 * time.Hour
+
+// Sale marks a listing sold on behalf of its seller, optionally naming the buyer
+// they picked from the people who messaged them. Naming is a claim, not proof:
+// only that buyer's own confirmation counts (see ConfirmSale), which is what
+// keeps the verified-sale record honest.
+//
+// `buyerID == ""` means "sold to somebody else" — the user asked for that option
+// explicitly, and it is not a lesser outcome: plenty of sales happen over the
+// phone or in person.
+func (s *Service) Sale(ctx context.Context, sellerID, listingID, buyerID string) (*model.Listing, error) {
+	l, err := s.owned(ctx, sellerID, listingID)
+	if err != nil {
+		return nil, err
+	}
+	l.Derive(time.Now())
+	if l.Status == model.StatusSuspended {
+		return nil, sharederrors.ErrConflictMsg("oglas je na pregledu")
+	}
+	if l.State != model.StatusActive && l.State != model.StatusPaused {
+		return nil, stateConflict(l.State, "prodati se može samo aktivan oglas")
+	}
+	buyerID = strings.TrimSpace(buyerID)
+	if buyerID == sellerID {
+		return nil, sharederrors.ErrInvalidInput("buyer_id cannot be the seller")
+	}
+	applied, err := s.repo.SetSold(ctx, listingID, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		return nil, sharederrors.ErrConflict
+	}
+	return s.reload(ctx, "status_changed", listingID)
+}
+
+// ConfirmSale is the buyer's side: the person the seller named confirms in the
+// chat that the transaction really happened. It is the only thing that earns a
+// verified sale, and it can only ever be done by the named buyer, once.
+//
+// A caller who is not the buyer gets 403 rather than 404: the listing is public,
+// so hiding it would be theatre — and "you are not the buyer of this ad" is a
+// sentence the interface can show.
+func (s *Service) ConfirmSale(ctx context.Context, buyerID, listingID string) (*model.Listing, error) {
+	l, err := s.repo.GetByID(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	if l.Status != model.StatusSold {
+		return nil, stateConflict(l.State, "potvrditi se može samo prodan oglas")
+	}
+	if l.SoldToUserID == nil || *l.SoldToUserID != buyerID {
+		return nil, sharederrors.ErrForbidden("niste kupac ovog oglasa")
+	}
+	applied, err := s.repo.ConfirmSale(ctx, listingID, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	confirmed, err := s.repo.GetByID(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if confirmed == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	confirmed.Derive(time.Now())
+	if applied {
+		// Publish-after-commit, once: a repeated confirmation is a no-op above,
+		// so auth-service cannot be told twice about the same pair.
+		s.publishSale(ctx, confirmed)
+		s.logger.Info("sale confirmed", "listing_id", listingID, "seller_id", confirmed.SellerID, "buyer_id", buyerID)
+	}
+	return confirmed, nil
+}
+
+// MySales lists the caller's confirmed sales newer than `since` — the read
+// behind the confetti: the seller sits on their account page, the buyer
+// confirms in the chat, and the next poll brings the news.
+func (s *Service) MySales(ctx context.Context, sellerID string, since time.Time) ([]model.ConfirmedSale, error) {
+	sales, err := s.repo.ConfirmedSalesSince(ctx, sellerID, since)
+	if err != nil {
+		return nil, err
+	}
+	if sales == nil {
+		sales = []model.ConfirmedSale{}
+	}
+	return sales, nil
+}
+
+// RemovalQuota returns how many take-downs the caller has left this month.
+func (s *Service) RemovalQuota(ctx context.Context, sellerID string) (*model.RemovalQuota, error) {
+	now := time.Now()
+	windowStart := now.Add(-removalWindow)
+	used, err := s.repo.CountRemovalsSince(ctx, sellerID, windowStart)
+	if err != nil {
+		return nil, err
+	}
+	remaining := removalQuota - used
+	if remaining < 0 {
+		remaining = 0
+	}
+	return &model.RemovalQuota{
+		Limit: removalQuota, Used: used, Remaining: remaining,
+		WindowDays: int(removalWindow.Hours() / 24),
+		// The oldest removal in the window is the one that frees a slot.
+		ResetsAt: now.Add(removalWindow),
+	}, nil
+}
+
+// checkRemovalQuota refuses a take-down once the seller has used their five.
+// The sentence names the alternative, because the rule exists to push sellers
+// towards it.
+func (s *Service) checkRemovalQuota(ctx context.Context, sellerID string) error {
+	used, err := s.repo.CountRemovalsSince(ctx, sellerID, time.Now().Add(-removalWindow))
+	if err != nil {
+		return err
+	}
+	if used >= removalQuota {
+		return sharederrors.ErrConflictMsg(
+			"dosegnut je mjesečni limit od 5 uklanjanja. Označite oglas kao prodano ili pokušajte sljedeći mjesec.")
+	}
+	return nil
+}
+
+// RemovalQuotaLeft is the repository count exposed for the service to reuse.
+func (s *Service) removalUsed(ctx context.Context, sellerID string) (int, error) {
+	return s.repo.CountRemovalsSince(ctx, sellerID, time.Now().Add(-removalWindow))
 }

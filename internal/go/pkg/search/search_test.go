@@ -106,17 +106,57 @@ func TestBuildFilterConditionEmptyOmitted(t *testing.T) {
 	}
 }
 
-func TestBuildFilterEmpty(t *testing.T) {
-	if got := sharedsearch.BuildFilter(sharedsearch.Filters{}); got != "" {
-		t.Fatalf("expected empty filter, got %q", got)
+// visibilityFilter is the exact expression BuildFilterFor must emit for a given
+// instant. It is asserted verbatim (not with Contains) because this string is
+// the sole thing that hides an expired, paused or suspended listing from
+// search: a silent change to it is a silent change to what the whole
+// marketplace shows. The listings repository's drift test asserts the same
+// fixture table against model.Visible and the Postgres predicate, so the three
+// implementations cannot drift apart one at a time.
+func visibilityFilter(now int64) string {
+	return fmt.Sprintf("(hidden = false OR (hidden_until > 0 AND hidden_until <= %d)) AND (visible_until = 0 OR visible_until > %d)", now, now)
+}
+
+func TestBuildFilterVisibilityIsAlwaysFirst(t *testing.T) {
+	f := sharedsearch.Filters{Now: 1700000000, LocationID: "osijek"}
+	got := sharedsearch.BuildFilter(f)
+	want := visibilityFilter(1700000000) + ` AND location_id = "osijek"`
+	if got != want {
+		t.Fatalf("filter = %q, want %q", got, want)
 	}
 }
 
-func TestBuildFilterGeoRequiresBoth(t *testing.T) {
+func TestBuildFilterAlwaysCarriesVisibility(t *testing.T) {
+	// Even a filter with nothing else in it — an empty browse, a
+	// recommendation page, a map query — must still exclude what is not on
+	// offer. This is the regression test for "somebody added a new caller and
+	// forgot the visibility terms".
+	if got := sharedsearch.BuildFilter(sharedsearch.Filters{Now: 1700000000}); got != visibilityFilter(1700000000) {
+		t.Fatalf("empty filter = %q, want the visibility terms", got)
+	}
+}
+
+func TestBuildFilterNowDefaultsToTheClock(t *testing.T) {
+	got := sharedsearch.BuildFilter(sharedsearch.Filters{})
+	if !strings.HasPrefix(got, "(hidden = false OR (hidden_until > 0 AND hidden_until <= ") {
+		t.Fatalf("filter %q must carry the visibility terms with this process's clock", got)
+	}
+	if strings.Contains(got, "<= 0)") {
+		t.Fatalf("filter %q used 0 as the reference instant", got)
+	}
+}
+
+func TestBuildFilterGeometryNeedsBothCoordinates(t *testing.T) {
+	// A radius without a longitude is dropped rather than sent as a
+	// half-specified geo filter (which Meilisearch would reject outright).
 	lat := 45.55
-	f := sharedsearch.Filters{Lat: &lat, RadiusKm: 5}
-	if got := sharedsearch.BuildFilter(f); got != "" {
+	f := sharedsearch.Filters{Lat: &lat, RadiusKm: 5, Now: 1700000000}
+	got := sharedsearch.BuildFilter(f)
+	if strings.Contains(got, "_geoRadius") {
 		t.Fatalf("geo without lon should be dropped, got %q", got)
+	}
+	if got != visibilityFilter(1700000000) {
+		t.Fatalf("filter = %q, want only the visibility terms", got)
 	}
 }
 

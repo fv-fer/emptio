@@ -114,8 +114,11 @@ func newListing(suffix int64) *model.Listing {
 		Attributes:  map[string]string{"brand": "cannondale"},
 		ImageURLs:   []string{"https://example.com/a.jpg", "https://example.com/b.jpg"},
 		Status:      model.StatusActive,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		// The 30-day default tier: CreateListing derives expires_at and
+		// visible_until from it in SQL.
+		DurationDays: model.DurationDefault,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 }
 
@@ -203,7 +206,7 @@ func TestGetByIDNotFoundReturnsNil(t *testing.T) {
 	}
 }
 
-func TestListExcludesArchivedAndFilters(t *testing.T) {
+func TestListShowsOnlyAdvertisedListingsAndFilters(t *testing.T) {
 	repo := newTestRepo(t)
 	cleanupTestListings(t)
 	ctx := context.Background()
@@ -213,41 +216,41 @@ func TestListExcludesArchivedAndFilters(t *testing.T) {
 	if err := repo.CreateListing(ctx, active); err != nil {
 		t.Fatalf("create active: %v", err)
 	}
-	archived := newListing(suffix + 1)
-	if err := repo.CreateListing(ctx, archived); err != nil {
-		t.Fatalf("create archived: %v", err)
+	removed := newListing(suffix + 1)
+	if err := repo.CreateListing(ctx, removed); err != nil {
+		t.Fatalf("create removed: %v", err)
 	}
 	otherCity := newListing(suffix + 2) // same category, different location
 	otherCity.LocationID = "split"
 	if err := repo.CreateListing(ctx, otherCity); err != nil {
 		t.Fatalf("create other location: %v", err)
 	}
-	if err := repo.SetStatus(ctx, archived.ID, model.StatusArchived); err != nil {
-		t.Fatalf("set status: %v", err)
+	if applied, err := repo.SetRemoved(ctx, removed.ID); err != nil || !applied {
+		t.Fatalf("remove: %v (applied %v)", err, applied)
 	}
 
-	got, err := repo.List(ctx, "gornji-grad", "")
+	got, err := repo.List(ctx, model.BrowseQuery{LocationID: "gornji-grad", Now: time.Now(), Limit: 100})
 	if err != nil {
 		t.Fatalf("list by location: %v", err)
 	}
 	got = onlyTestRows(got)
 	if len(got) != 1 {
-		t.Fatalf("expected 1 listing for location (archived excluded), got %d: %+v", len(got), got)
+		t.Fatalf("expected 1 listing for location (removed excluded), got %d: %+v", len(got), got)
 	}
 	if got[0].ID != active.ID {
 		t.Fatalf("expected %s, got %s", active.ID, got[0].ID)
 	}
 
-	byCat, err := repo.List(ctx, "", "vehicles")
+	byCat, err := repo.List(ctx, model.BrowseQuery{CategoryID: "vehicles", Now: time.Now(), Limit: 100})
 	if err != nil {
 		t.Fatalf("list by category: %v", err)
 	}
 	byCat = onlyTestRows(byCat)
 	if len(byCat) != 2 {
-		t.Fatalf("expected 2 listings for category (archived excluded), got %d", len(byCat))
+		t.Fatalf("expected 2 listings for category (removed excluded), got %d", len(byCat))
 	}
 
-	both, err := repo.List(ctx, "gornji-grad", "vehicles")
+	both, err := repo.List(ctx, model.BrowseQuery{LocationID: "gornji-grad", CategoryID: "vehicles", Now: time.Now(), Limit: 100})
 	if err != nil {
 		t.Fatalf("list by location+category: %v", err)
 	}
@@ -270,46 +273,85 @@ func onlyTestRows(in []model.Listing) []model.Listing {
 	return out
 }
 
-func TestUpdateFullRow(t *testing.T) {
+// TestUpdateEditableTouchesOnlyPriceAndDescription: the repository statement
+// exists for exactly two columns (D5). Nothing else on a published listing is
+// writable, so nothing else can be written by accident.
+func TestUpdateEditableTouchesOnlyPriceAndDescription(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
 	l := newListing(time.Now().UnixNano())
 	if err := repo.CreateListing(ctx, l); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	l.Title = "Mountain bike"
-	l.PriceCents = 99900
-	l.CategoryID = "bikes"
-	l.LocationID = "centar"
-	l.Status = model.StatusSold
-	l.UpdatedAt = time.Now().UTC()
-	if err := repo.Update(ctx, l); err != nil {
-		t.Fatalf("update: %v", err)
+	applied, err := repo.UpdateEditable(ctx, l.ID, 99900, "hardtail", time.Now().UTC())
+	if err != nil || !applied {
+		t.Fatalf("update: %v (applied %v)", err, applied)
 	}
 	got, err := repo.GetByID(ctx, l.ID)
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if got.Title != "Mountain bike" || got.PriceCents != 99900 || got.Status != model.StatusSold {
-		t.Fatalf("update not applied: %+v", got)
+	if got.PriceCents != 99900 || got.Description != "hardtail" {
+		t.Fatalf("edit not applied: %+v", got)
 	}
-	if got.CategoryID != "bikes" || got.LocationID != "centar" {
-		t.Fatalf("taxonomy not applied: %+v", got)
+	if got.Title != l.Title || got.CategoryID != l.CategoryID || got.LocationID != l.LocationID {
+		t.Fatalf("an edit touched a locked field: %+v", got)
 	}
-	if got.Category != "Bikes" || got.Location != "Centar" {
-		t.Fatalf("resolved names not refreshed: %+v", got)
+	// The D4b invariant survives an edit: an active listing's visible_until is
+	// still its expires_at, so the edit cannot have moved the advertising
+	// deadline.
+	if got.ExpiresAt == nil || got.VisibleUntil == nil || !got.VisibleUntil.Equal(*got.ExpiresAt) {
+		t.Fatalf("the edit moved the advertising deadline: %v vs %v", got.VisibleUntil, got.ExpiresAt)
 	}
-	// Centar is a neighbourhood of Zagreb: the pin follows the new location and
-	// is spread around its centroid (45.8131, 15.9775).
-	assertSpreadPin(t, got, 45.8131, 15.9775, 120)
 }
 
-func TestSetStatusUnknownIDReturnsNotFound(t *testing.T) {
+// TestUpdateEditableRefusesSuspendedRows: the guard is in the WHERE, so the
+// state a service read a moment ago and the state the write sees cannot
+// disagree.
+func TestUpdateEditableRefusesSuspendedRows(t *testing.T) {
 	repo := newTestRepo(t)
-	err := repo.SetStatus(context.Background(), "no-such-id", model.StatusSold)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
-		t.Fatalf("expected not found, got %v", err)
+	ctx := context.Background()
+	l := newListing(time.Now().UnixNano())
+	if err := repo.CreateListing(ctx, l); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if applied, err := repo.Suspend(ctx, l.ID, "review"); err != nil || !applied {
+		t.Fatalf("suspend: %v", err)
+	}
+	applied, err := repo.UpdateEditable(ctx, l.ID, 1, "nope", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if applied {
+		t.Fatal("a suspended listing accepted a seller write")
+	}
+}
+
+// TestTransitionsOnAnUnknownIDDoNothing: every transition is a guarded
+// statement, so a row that is not there (or not in the expected state) reports
+// "not applied" rather than inventing a row or failing.
+func TestTransitionsOnAnUnknownIDDoNothing(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	for name, fn := range map[string]func() (bool, error){
+		"sold":      func() (bool, error) { return repo.SetSold(ctx, "no-such-id", "") },
+		"paused":    func() (bool, error) { return repo.SetPaused(ctx, "no-such-id", 3) },
+		"resumed":   func() (bool, error) { return repo.Resume(ctx, "no-such-id") },
+		"removed":   func() (bool, error) { return repo.SetRemoved(ctx, "no-such-id") },
+		"renewed":   func() (bool, error) { return repo.Renew(ctx, "no-such-id", 30) },
+		"confirmed": func() (bool, error) { return repo.ConfirmSale(ctx, "no-such-id", "buyer-1") },
+		"suspended": func() (bool, error) { return repo.Suspend(ctx, "no-such-id", "") },
+		"approved":  func() (bool, error) { return repo.Approve(ctx, "no-such-id") },
+		"rejected":  func() (bool, error) { return repo.Reject(ctx, "no-such-id", "") },
+		"edited":    func() (bool, error) { return repo.UpdateEditable(ctx, "no-such-id", 1, "x", time.Now()) },
+	} {
+		applied, err := fn()
+		if err != nil {
+			t.Fatalf("%s: unexpected error %v", name, err)
+		}
+		if applied {
+			t.Fatalf("%s applied to a listing that does not exist", name)
+		}
 	}
 }
 
@@ -579,6 +621,7 @@ func TestGetCategoryAttributesSearchTemplate(t *testing.T) {
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO category_attributes (category_id, key, label, type, required, searchable) VALUES
 			($1, 'keep', 'Keep', 'string', false, true),
+			($1, 'also_keep', 'Also keep', 'string', false, true),
 			($1, 'drop', 'Drop', 'string', false, true),
 			($1, 'hidden', 'Hidden', 'boolean', false, false),
 			($2, 'keep', 'Keep', 'string', false, true),
@@ -715,10 +758,12 @@ func TestPinIsStableAcrossReads(t *testing.T) {
 	}
 }
 
-// TestListForReindexPagesAndSkipsArchived covers the one-shot backfill's read
-// path: keyset paging must reach every live listing exactly once, and archived
-// listings (which have no search document) must never be re-published.
-func TestListForReindexPagesAndSkipsArchived(t *testing.T) {
+// TestListForReindexPagesAndSkipsRemoved covers the one-shot backfill's read
+// path: keyset paging must reach every listing that owns a document exactly
+// once, and removed listings (whose document is deleted) must never be
+// re-published. Hidden states ARE re-published on purpose — that is how a
+// document written before the visibility terms existed gets repaired.
+func TestListForReindexPagesAndSkipsRemoved(t *testing.T) {
 	repo := newTestRepo(t)
 	ctx := context.Background()
 	suffix := time.Now().UnixNano()
@@ -730,8 +775,8 @@ func TestListForReindexPagesAndSkipsArchived(t *testing.T) {
 		}
 		ids = append(ids, l.ID)
 	}
-	if err := repo.SetStatus(ctx, ids[2], model.StatusArchived); err != nil {
-		t.Fatalf("archive: %v", err)
+	if applied, err := repo.SetRemoved(ctx, ids[2]); err != nil || !applied {
+		t.Fatalf("remove: %v (applied %v)", err, applied)
 	}
 
 	seen := map[string]bool{}
@@ -814,11 +859,13 @@ func TestClearingThePinRestoresTheSpread(t *testing.T) {
 		t.Fatalf("get: %v", err)
 	}
 
-	// A full Update without a pin clears it (Update replaces the whole row).
-	withPin.PinLat, withPin.PinLon, withPin.PinSourceStored = nil, nil, ""
-	withPin.UpdatedAt = time.Now().UTC()
-	if err := repo.Update(ctx, withPin); err != nil {
-		t.Fatalf("update: %v", err)
+	// There is no seller-facing way to clear a pin any more (the pin is a
+	// create-time decision), so the columns are cleared directly: this is the
+	// read path's fallback under test, not a supported flow.
+	pool := testPool(t)
+	if _, err := pool.Exec(ctx,
+		`UPDATE listings SET pin_lat = NULL, pin_lon = NULL, pin_source = NULL WHERE id = $1`, withPin.ID); err != nil {
+		t.Fatalf("clear the pin: %v", err)
 	}
 
 	cleared, err := repo.GetByID(ctx, l.ID)
@@ -856,18 +903,17 @@ func TestPinSurvivesAnUnrelatedEdit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	got.Title = "Renamed bike"
-	got.UpdatedAt = time.Now().UTC()
-	if err := repo.Update(ctx, got); err != nil {
-		t.Fatalf("update: %v", err)
+	// A price edit is the only write a published listing accepts now.
+	if applied, err := repo.UpdateEditable(ctx, l.ID, 4242, got.Description, time.Now().UTC()); err != nil || !applied {
+		t.Fatalf("edit: %v", err)
 	}
 
 	after, err := repo.GetByID(ctx, l.ID)
 	if err != nil {
 		t.Fatalf("get after: %v", err)
 	}
-	if after.Title != "Renamed bike" {
-		t.Fatalf("title not updated: %+v", after)
+	if after.PriceCents != 4242 {
+		t.Fatalf("edit not applied: %+v", after)
 	}
 	if after.PinSource != model.PinSourceSeller || after.PinLat == nil || *after.PinLat != pinLat {
 		t.Fatalf("pin lost or relabelled by an unrelated edit: %+v", after)

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -56,6 +57,15 @@ type mockService struct {
 	gotLimit       int
 	streets        []model.Street
 	report         *model.Report
+	gotDuration    *int
+	gotDays        *int
+	gotEdit        model.EditRequest
+	gotBrowse      model.BrowseQuery
+	gotAction      string
+	gotReason      string
+	gotBuyer       string
+	sales          []model.ConfirmedSale
+	quota          *model.RemovalQuota
 }
 
 // Streets serves the sell-page autocomplete; the handler only forwards the path
@@ -89,7 +99,7 @@ func (m *mockService) ListMine(_ context.Context, sellerID string) ([]model.List
 	return m.listings, nil
 }
 
-func (m *mockService) Create(_ context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (m *mockService) Create(_ context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string, durationDays *int) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -104,53 +114,110 @@ func (m *mockService) Create(_ context.Context, sellerID, title, description, co
 	m.gotAttrs = attributes
 	m.gotImages = imageURLs
 	m.gotPin = pin
+	m.gotDuration = durationDays
 	if m.listing == nil {
 		m.listing = &model.Listing{ID: "lst-1", SellerID: sellerID, Status: model.StatusActive}
 	}
 	return m.listing, nil
 }
 
-func (m *mockService) Get(_ context.Context, id string) (*model.Listing, error) {
+func (m *mockService) Get(_ context.Context, viewerID, id string) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
+	m.gotUserID = viewerID
 	m.gotID = id
 	return m.listing, nil
 }
 
-func (m *mockService) List(_ context.Context, locationID, categoryID string) ([]model.Listing, error) {
+func (m *mockService) List(_ context.Context, q model.BrowseQuery) ([]model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
-	m.gotLocationID = locationID
-	m.gotCategoryID = categoryID
+	m.gotLocationID = q.LocationID
+	m.gotCategoryID = q.CategoryID
+	m.gotBrowse = q
 	return m.listings, nil
 }
 
-func (m *mockService) Update(_ context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error) {
+func (m *mockService) Edit(_ context.Context, userID, id string, e model.EditRequest) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
-	if !validImages(imageURLs) {
-		return nil, sharederrors.ErrInvalidInput("image_urls must be valid http(s) URLs")
-	}
 	m.gotUserID = userID
 	m.gotID = id
-	m.gotLocationID = locationID
-	m.gotCategoryID = categoryID
-	m.gotImages = imageURLs
-	m.gotPin = pin
+	m.gotEdit = e
+	if m.listing == nil {
+		m.listing = &model.Listing{ID: "lst-1", SellerID: userID, Status: model.StatusActive}
+	}
 	return m.listing, nil
 }
 
-func (m *mockService) SetStatus(_ context.Context, userID, id, status string) (*model.Listing, error) {
+func (m *mockService) SetStatus(_ context.Context, userID, id, status string, days *int) (*model.Listing, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.gotUserID = userID
 	m.gotID = id
 	m.gotStatus = status
+	m.gotDays = days
 	return m.listing, nil
+}
+
+func (m *mockService) Renew(_ context.Context, userID, id string, durationDays *int) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID = userID
+	m.gotID = id
+	m.gotDuration = durationDays
+	return m.listing, nil
+}
+
+func (m *mockService) Moderate(_ context.Context, id, action, reason string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotID = id
+	m.gotAction = action
+	m.gotReason = reason
+	return m.listing, nil
+}
+
+func (m *mockService) Sale(_ context.Context, sellerID, listingID, buyerID string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID, m.gotBuyer = sellerID, listingID, buyerID
+	return m.listing, nil
+}
+
+func (m *mockService) ConfirmSale(_ context.Context, buyerID, listingID string) (*model.Listing, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID = buyerID, listingID
+	return m.listing, nil
+}
+
+func (m *mockService) MySales(_ context.Context, sellerID string, _ time.Time) ([]model.ConfirmedSale, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID = sellerID
+	return m.sales, nil
+}
+
+func (m *mockService) RemovalQuota(_ context.Context, sellerID string) (*model.RemovalQuota, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID = sellerID
+	return m.quota, nil
+}
+
+func (m *mockService) Durations() []model.DurationOption {
+	return model.DurationOptions
 }
 
 func (m *mockService) ListCategories(_ context.Context) ([]model.Category, error) {
@@ -231,10 +298,17 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	protected := sharedauth.AuthMiddleware("test-secret")
 	mux.Handle("GET /api/v1/listings", http.HandlerFunc(h.List))
-	mux.Handle("GET /api/v1/listings/{id}", http.HandlerFunc(h.Get))
+	mux.Handle("GET /api/v1/listings/durations", http.HandlerFunc(h.Durations))
+	mux.Handle("GET /api/v1/listings/{id}", sharedauth.OptionalAuthMiddleware("test-secret")(http.HandlerFunc(h.Get)))
 	mux.Handle("POST /api/v1/listings", protected(http.HandlerFunc(h.Create)))
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
+	mux.Handle("POST /api/v1/listings/{id}/renew", protected(http.HandlerFunc(h.Renew)))
+	mux.Handle("POST /api/v1/listings/{id}/sale", protected(http.HandlerFunc(h.Sale)))
+	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", protected(http.HandlerFunc(h.ConfirmSale)))
+	mux.Handle("GET /api/v1/me/sales", protected(http.HandlerFunc(h.MySales)))
+	mux.Handle("GET /api/v1/me/removal-quota", protected(http.HandlerFunc(h.RemovalQuota)))
+	mux.Handle("PATCH /api/v1/listings/{id}/moderation", protected(http.HandlerFunc(h.Moderate)))
 	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
 	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
@@ -385,10 +459,13 @@ func TestListListings(t *testing.T) {
 	}
 }
 
-func TestUpdateListing(t *testing.T) {
+// TestPatchIsPartialAndTyped: the PATCH body is decoded into pointers, so the
+// service can tell "field not sent" from "field sent as zero" — the difference
+// between a partial edit and wiping a value.
+func TestPatchIsPartialAndTyped(t *testing.T) {
 	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	h := handler.New(svc)
-	body := `{"title":"Mountain bike","description":"hardtail","price_cents":99900,"category_id":"bikes","location_id":"centar"}`
+	body := `{"description":"hardtail","price_cents":99900,"title":"Mountain bike"}`
 	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", body)
 
 	if rec.Code != http.StatusOK {
@@ -397,8 +474,18 @@ func TestUpdateListing(t *testing.T) {
 	if svc.gotUserID != "user-1" || svc.gotID != "lst-1" {
 		t.Fatalf("user=%q id=%q", svc.gotUserID, svc.gotID)
 	}
-	if svc.gotCategoryID != "bikes" || svc.gotLocationID != "centar" {
-		t.Fatalf("category_id=%q location_id=%q", svc.gotCategoryID, svc.gotLocationID)
+	if svc.gotEdit.PriceCents == nil || *svc.gotEdit.PriceCents != 99900 {
+		t.Fatalf("price_cents = %v, want 99900", svc.gotEdit.PriceCents)
+	}
+	if svc.gotEdit.Description == nil || *svc.gotEdit.Description != "hardtail" {
+		t.Fatalf("description = %v", svc.gotEdit.Description)
+	}
+	if svc.gotEdit.Title == nil || *svc.gotEdit.Title != "Mountain bike" {
+		t.Fatalf("title = %v", svc.gotEdit.Title)
+	}
+	// Omitted fields stay nil: the handler must not invent values for them.
+	if svc.gotEdit.CategoryID != nil || svc.gotEdit.LocationID != nil || svc.gotEdit.ImageURLs != nil {
+		t.Fatalf("omitted fields became non-nil: %+v", svc.gotEdit)
 	}
 	var out model.Listing
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -406,6 +493,18 @@ func TestUpdateListing(t *testing.T) {
 	}
 	if out.ID != "lst-1" {
 		t.Fatalf("unexpected listing: %+v", out)
+	}
+}
+
+func TestPatchConflictIsPassedThrough(t *testing.T) {
+	svc := &mockService{err: sharederrors.ErrConflictMsg("nakon objave mogu se mijenjati samo cijena i opis")}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", `{"price_cents":100,"title":"x"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", rec.Code)
+	}
+	if out := decodeError(t, rec); out["message"] != "nakon objave mogu se mijenjati samo cijena i opis" {
+		t.Fatalf("the server's sentence must reach the client verbatim: %v", out)
 	}
 }
 
@@ -757,28 +856,28 @@ func TestCreateRejectsHalfPin(t *testing.T) {
 func TestUpdateWithNullPinClearsIt(t *testing.T) {
 	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	h := handler.New(svc)
-	body := `{"title":"Road bike","price_cents":150000,"category_id":"vehicles","location_id":"osijek","pin_lat":null,"pin_lon":null}`
+	body := `{"price_cents":150000,"pin_lat":null,"pin_lon":null}`
 	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", body)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if svc.gotPin != nil {
-		t.Fatalf("null pin should reach the service as no pin, got %+v", svc.gotPin)
+	if svc.gotEdit.PinLat != nil || svc.gotEdit.PinLon != nil {
+		t.Fatalf("explicit nulls must stay nil in the request: %+v", svc.gotEdit)
 	}
 }
 
 func TestUpdateWithImageURLs(t *testing.T) {
 	svc := &mockService{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
 	h := handler.New(svc)
-	body := `{"title":"Mountain bike","price_cents":99900,"category_id":"bikes","city_id":"zagreb","image_urls":["https://example.com/c.jpg"]}`
+	body := `{"price_cents":99900,"image_urls":["https://example.com/c.jpg"]}`
 	rec := doJSON(t, newMux(h), http.MethodPatch, "/api/v1/listings/lst-1", "user-1", body)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if len(svc.gotImages) != 1 || svc.gotImages[0] != "https://example.com/c.jpg" {
-		t.Fatalf("image_urls = %v", svc.gotImages)
+	if svc.gotEdit.ImageURLs == nil || len(*svc.gotEdit.ImageURLs) != 1 || (*svc.gotEdit.ImageURLs)[0] != "https://example.com/c.jpg" {
+		t.Fatalf("image_urls = %v", svc.gotEdit.ImageURLs)
 	}
 }
 

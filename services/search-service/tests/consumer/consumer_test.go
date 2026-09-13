@@ -109,14 +109,26 @@ func newConsumerWithStore(mr *mockReader, ms *mockSearch, mw *mockWriter, store 
 // listingEvent builds a valid ListingEvent payload (lat/lon nil to also
 // exercise the null union branches).
 func listingEvent(evtType, status string) map[string]interface{} {
-	return map[string]interface{}{
+	return listingEventWith(evtType, status, nil)
+}
+
+// listingEventWith is listingEvent plus the lifecycle fields, so the visibility
+// projection can be exercised state by state.
+func listingEventWith(evtType, status string, extra map[string]interface{}) map[string]interface{} {
+	evt := map[string]interface{}{
 		"type": evtType, "id": "lst-1", "seller_id": "user-1", "title": "Road bike",
 		"description": "Lightweight", "price_cents": int64(150000), "condition": "used", "category_id": "cat-vehicles",
 		"location_id": "loc-vienna", "lat": nil, "lon": nil,
 		"attributes": "{}", "status": status, "created_at": int64(1700000000),
 		"updated_at": int64(1700000000),
 		"image_urls": []interface{}{"http://localhost:8080/api/v1/media/med-1"},
+		"expires_at": int64(0), "visible_until": int64(0),
+		"sold_at": int64(0), "paused_until": int64(0),
 	}
+	for k, v := range extra {
+		evt[k] = v
+	}
+	return evt
 }
 
 // wrappedMessage serializes data to Confluent-wrapped Avro (schema ID 1).
@@ -254,16 +266,117 @@ func TestRunStatusChangedArchivedDeletes(t *testing.T) {
 	}
 }
 
-func TestRunStatusChangedSoldIgnored(t *testing.T) {
-	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("status_changed", "sold"))}}
+// TestRunStatusChangedProjection is the projection table from the plan,
+// asserted document by document: one index document per non-removed listing
+// (D6), with visibility expressed as hidden / hidden_until / visible_until.
+//
+// The two hidden states are deliberately opposite in hidden_until: a paused
+// listing comes back BY ITSELF at paused_until, a suspended one has no
+// auto-return at all (hidden_until = 0) — only a moderator's decision brings it
+// back. Getting that backwards would either resurrect a suspended listing
+// silently or hide a paused one forever, so both are asserted.
+func TestRunStatusChangedProjection(t *testing.T) {
+	const expires = int64(1700000000 + 30*24*3600)
+	const pauseEnd = int64(1700000000 + 3*24*3600)
+
+	cases := []struct {
+		name          string
+		status        string
+		extra         map[string]interface{}
+		wantHidden    bool
+		wantHiddenTil int64
+		wantVisible   int64
+	}{
+		{
+			name: "active timed", status: "active",
+			extra:       map[string]interface{}{"expires_at": expires, "visible_until": expires},
+			wantVisible: expires,
+		},
+		{
+			name: "active unlimited", status: "active",
+			extra: map[string]interface{}{"expires_at": int64(0), "visible_until": int64(0)},
+		},
+		{
+			name: "sold keeps its grace window", status: "sold",
+			extra: map[string]interface{}{
+				"expires_at": expires, "sold_at": int64(1700000000),
+				"visible_until": int64(1700000000) + 24*3600,
+			},
+			wantVisible: int64(1700000000) + 24*3600,
+		},
+		{
+			// An event written before visible_until existed still carries
+			// sold_at: the grace must be folded in here too, or a sold listing
+			// would never leave search.
+			name: "sold without visible_until falls back to sold_at", status: "sold",
+			extra:       map[string]interface{}{"sold_at": int64(1700000000)},
+			wantVisible: int64(1700000000) + 24*3600,
+		},
+		{
+			name: "expired is hidden with no auto-return", status: "expired",
+			extra:       map[string]interface{}{"expires_at": int64(1699999999), "visible_until": int64(1699999999)},
+			wantHidden:  true,
+			wantVisible: int64(1699999999),
+		},
+		{
+			name: "paused returns by itself", status: "paused",
+			extra: map[string]interface{}{
+				"expires_at": expires, "visible_until": expires, "paused_until": pauseEnd,
+			},
+			wantHidden:    true,
+			wantHiddenTil: pauseEnd,
+			wantVisible:   expires,
+		},
+		{
+			name: "suspended needs a decision", status: "suspended",
+			extra:       map[string]interface{}{"expires_at": expires, "visible_until": expires},
+			wantHidden:  true,
+			wantVisible: expires,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEventWith("status_changed", tc.status, tc.extra))}}
+			ms := &mockSearch{}
+			c := newConsumer(mr, ms, &mockWriter{})
+			runConsumer(t, c)
+
+			waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+			doc := ms.upserts[0]
+			if doc["hidden"] != tc.wantHidden {
+				t.Errorf("hidden = %v, want %v", doc["hidden"], tc.wantHidden)
+			}
+			if doc["hidden_until"] != tc.wantHiddenTil {
+				t.Errorf("hidden_until = %v, want %v", doc["hidden_until"], tc.wantHiddenTil)
+			}
+			if doc["visible_until"] != tc.wantVisible {
+				t.Errorf("visible_until = %v, want %v", doc["visible_until"], tc.wantVisible)
+			}
+			// A status change must never delete the document: a pause's
+			// auto-return and a suspended listing's approval both depend on the
+			// document still being there to un-hide.
+			if len(ms.deletes) != 0 {
+				t.Errorf("unexpected deletes: %v", ms.deletes)
+			}
+		})
+	}
+}
+
+// TestRunStatusChangedRemovedDeletes: `removed` is the ONLY state that leaves
+// the index.
+func TestRunStatusChangedRemovedDeletes(t *testing.T) {
+	mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEvent("status_changed", "removed"))}}
 	ms := &mockSearch{}
 	c := newConsumer(mr, ms, &mockWriter{})
 	runConsumer(t, c)
 
-	// Give the loop a moment to process the message, then assert no calls.
-	time.Sleep(50 * time.Millisecond)
-	if len(ms.upserts) != 0 || len(ms.deletes) != 0 {
-		t.Fatalf("status_changed=sold must not touch the index: upserts=%v deletes=%v", ms.upserts, ms.deletes)
+	waitFor(t, 2*time.Second, func() bool { return len(ms.deletes) == 1 })
+	if ms.deletes[0] != "lst-1" {
+		t.Fatalf("deleted ids = %v, want [lst-1]", ms.deletes)
+	}
+	if len(ms.upserts) != 0 {
+		t.Fatalf("unexpected upserts: %v", ms.upserts)
 	}
 }
 
@@ -309,7 +422,7 @@ func TestEnsureIndexConfiguresAttributes(t *testing.T) {
 	if ms.ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ms.ensureCalls)
 	}
-	wantFilterable := []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
+	wantFilterable := []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until"}
 	if len(ms.filterable) != len(wantFilterable) {
 		t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
 	}
