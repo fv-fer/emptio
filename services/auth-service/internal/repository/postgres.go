@@ -68,6 +68,21 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			WHERE google_id IS NOT NULL AND google_linked_at IS NULL`,
 		`UPDATE users SET facebook_email = email, facebook_linked_at = created_at
 			WHERE facebook_id IS NOT NULL AND facebook_linked_at IS NULL`,
+		// Addresses are compared byte for byte by a UNIQUE column, and the service
+		// now stores (and looks up) them lower-cased. Rows that predate that are
+		// lowered here, once.
+		//
+		// The NOT EXISTS is what makes this safe to run at boot: two accounts
+		// differing only in case would violate the UNIQUE constraint and take the
+		// whole statement — and with it initSchema — down, so the colliding pair is
+		// deliberately skipped. A duplicate address is a human decision (which
+		// account is real?), not something a migration should guess at.
+		`UPDATE users SET email = lower(email)
+		  WHERE email <> lower(email)
+		    AND NOT EXISTS (
+		      SELECT 1 FROM users u2
+		       WHERE u2.id <> users.id AND lower(u2.email) = lower(users.email)
+		    )`,
 		// Verified sales: the number of DISTINCT people a seller has confirmed
 		// a sale with ("5 sales to 2 people is 2, not 5"). The rule lives in
 		// the PRIMARY KEY, not in Go: a redelivered or duplicated

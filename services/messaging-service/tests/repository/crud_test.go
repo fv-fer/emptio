@@ -37,6 +37,18 @@ func newTestRepo(t *testing.T) *repository.PostgresRepository {
 
 // cleanPool removes rows created by previous tests in this package. Test ids
 // carry a "test-" prefix so they never collide with real data.
+// testPool is a second connection for the tests that seed rows directly (bulk
+// fixtures are SQL's job, not the repository's) or read raw columns back.
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), testDSN(t))
+	if err != nil {
+		t.Fatalf("test pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 func cleanPool(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -544,4 +556,82 @@ func TestListConversationsPage(t *testing.T) {
 	if len(all) < len(ids) {
 		t.Fatalf("unpaged read returned %d, want at least the %d fixtures", len(all), len(ids))
 	}
+}
+
+// TestUnreadCountsAtScale is the check the plan asked for and the first pass
+// skipped: the unread count is what the nav badge polls on EVERY page, so it has
+// to be cheap on a database that has been used for a while, not only on a fixture
+// of two rows.
+//
+// The fixture is deliberately the shape the plan named — 200 conversations and
+// 5 000 messages for one person — built in two statements with generate_series
+// rather than a loop, and the test asserts the ANSWER is right (a fast query that
+// counts wrongly is worse than a slow one) inside a budget so generous that only a
+// plan regression can trip it.
+func TestUnreadCountsAtScale(t *testing.T) {
+	repo := newTestRepo(t)
+	pool := testPool(t)
+	ctx := context.Background()
+	const (
+		buyer  = "test-scale-buyer"
+		seller = "test-scale-seller"
+		convs  = 200
+		perC   = 25 // 5 000 messages
+	)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM conversation_reads WHERE user_id = $1`, buyer)
+		_, _ = pool.Exec(ctx, `DELETE FROM messages WHERE conversation_id LIKE 'test-scale-conv-%'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM conversations WHERE id LIKE 'test-scale-conv-%'`)
+	})
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO conversations (id, listing_id, buyer_id, seller_id, created_at)
+		SELECT 'test-scale-conv-' || g, 'test-scale-lst-' || g, $1, $2, NOW() - (g || ' minutes')::interval
+		  FROM generate_series(1, $3) g`, buyer, seller, convs); err != nil {
+		t.Fatalf("seed conversations: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO messages (id, conversation_id, sender_id, text, kind, created_at)
+		SELECT 'test-scale-msg-' || g || '-' || i, 'test-scale-conv-' || g, $1, 'hi', 'text',
+		       NOW() - (g || ' minutes')::interval + (i || ' seconds')::interval
+		  FROM generate_series(1, $2) g, generate_series(1, $3) i`, seller, convs, perC); err != nil {
+		t.Fatalf("seed messages: %v", err)
+	}
+
+	// One conversation is read up to its newest message: exactly one turns to 0.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
+		VALUES ('test-scale-conv-1', $1, NOW())`, buyer); err != nil {
+		t.Fatalf("seed read marker: %v", err)
+	}
+
+	start := time.Now()
+	counts, err := repo.UnreadCounts(ctx, buyer)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("unread counts: %v", err)
+	}
+	if len(counts) != convs {
+		t.Fatalf("counts cover %d conversations, want %d", len(counts), convs)
+	}
+	total := 0
+	for id, n := range counts {
+		total += n
+		if id == "test-scale-conv-1" && n != 0 {
+			t.Fatalf("the conversation that was read counts %d, want 0", n)
+		}
+		if id != "test-scale-conv-1" && n != perC {
+			t.Fatalf("%s counts %d, want %d", id, n, perC)
+		}
+	}
+	if want := (convs - 1) * perC; total != want {
+		t.Fatalf("total = %d, want %d", total, want)
+	}
+
+	// The plan's budget: this is one indexed query over the caller's own
+	// conversations. A second is a hundred times what it needs, and only a plan
+	// regression (a sequential scan of messages, say) can reach it.
+	if elapsed > time.Second {
+		t.Fatalf("the unread count took %v at %d conversations / %d messages — check the plan", elapsed, convs, convs*perC)
+	}
+	t.Logf("unread counts over %d conversations / %d messages: %v", convs, convs*perC, elapsed)
 }

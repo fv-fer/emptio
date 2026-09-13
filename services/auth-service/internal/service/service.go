@@ -272,7 +272,10 @@ func (s *Service) Register(ctx context.Context, email, password, name, accountTy
 
 // Login verifies the credentials and issues a token pair.
 func (s *Service) Login(ctx context.Context, email, password string) (*model.User, model.Tokens, error) {
-	u, err := s.repo.GetUserByEmail(ctx, email)
+	// The same canonical form registration stores: addresses are compared byte for
+	// byte by a UNIQUE column, so a lookup that does not normalize is a lookup
+	// that fails for anybody who capitalizes differently than they signed up.
+	u, err := s.repo.GetUserByEmail(ctx, normalizeEmail(email))
 	if err != nil {
 		return nil, model.Tokens{}, err
 	}

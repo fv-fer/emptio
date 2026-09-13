@@ -30,6 +30,7 @@ type mockRepo struct {
 	userByGoogle   *model.User
 	userByFb       *model.User
 	createCount    int
+	gotEmailLookup []string
 	createdUsers   []*model.User
 	linkErr        error
 	linkEmail      string
@@ -87,7 +88,8 @@ func (m *mockRepo) CreateUser(_ context.Context, u *model.User) error {
 	return m.createErr
 }
 
-func (m *mockRepo) GetUserByEmail(_ context.Context, _ string) (*model.User, error) {
+func (m *mockRepo) GetUserByEmail(_ context.Context, email string) (*model.User, error) {
+	m.gotEmailLookup = append(m.gotEmailLookup, email)
 	return m.userByEmail, nil
 }
 
@@ -1762,5 +1764,51 @@ func TestLinkingAVerifiedProviderVerifiesTheAccount(t *testing.T) {
 	}
 	if repo2.emailVerified != 0 {
 		t.Fatal("the account must not have been marked verified")
+	}
+}
+
+// TestLoginNormalizesTheAddress: addresses are stored lower-cased and the UNIQUE
+// column compares them byte for byte, so a lookup that does not normalize is a
+// lookup that fails for anybody who capitalizes differently than they signed up.
+// It also decides whether a reset letter is sent at all: forgot-password looks the
+// account up the same way.
+func TestLoginNormalizesTheAddress(t *testing.T) {
+	u := &model.User{ID: "u-1", Email: "ana@example.com", PasswordHash: hashPassword(t, "lozinka12345"), AccountType: "person"}
+	repo := &mockRepo{userByEmail: u}
+	svc := newSvc(repo, &mockPub{})
+
+	if _, _, err := svc.Login(context.Background(), "  Ana@Example.COM  ", "lozinka12345"); err != nil {
+		t.Fatalf("login with a differently-capitalized address: %v", err)
+	}
+	if len(repo.gotEmailLookup) != 1 || repo.gotEmailLookup[0] != "ana@example.com" {
+		t.Fatalf("looked up %v, want the canonical form", repo.gotEmailLookup)
+	}
+}
+
+// TestRegisterAndForgotUseTheSameCanonicalForm: one helper, three callers — a
+// second spelling anywhere is how an account becomes unreachable.
+func TestRegisterAndForgotUseTheSameCanonicalForm(t *testing.T) {
+	repo := &mockRepo{}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+
+	u, _, err := svc.Register(context.Background(), "Ana@Example.com", "lozinka12345", "Ana", "person")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if u.Email != "ana@example.com" {
+		t.Fatalf("stored %q, want the canonical form", u.Email)
+	}
+
+	repo.userByEmail = u
+	if err := svc.ForgotPassword(context.Background(), "ANA@example.com"); err != nil {
+		t.Fatalf("forgot: %v", err)
+	}
+	last := repo.gotEmailLookup[len(repo.gotEmailLookup)-1]
+	if last != "ana@example.com" {
+		t.Fatalf("forgot looked up %q, want the canonical form", last)
+	}
+	if len(n.resetTo) != 1 {
+		t.Fatalf("letters = %v, want one — a lookup that misses sends nothing", n.resetTo)
 	}
 }

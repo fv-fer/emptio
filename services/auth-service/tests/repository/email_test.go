@@ -242,3 +242,51 @@ func TestExistingAccountsWereBackfilledAsVerified(t *testing.T) {
 		t.Fatal("the backfill sets the confirmation to when the account was created")
 	}
 }
+
+// TestEmailBackfillLowersAddressesAndSkipsCollisions: the one-time statement that
+// brings rows written before normalization into line. It must bring a mixed-case
+// address down to its canonical form, and it must NOT take the service down over
+// two accounts that differ only in case — that is a human decision, so the
+// colliding pair is left exactly as it is and initSchema survives the boot.
+func TestEmailBackfillLowersAddressesAndSkipsCollisions(t *testing.T) {
+	repo, pool := newTestRepo(t), tokenPool(t)
+	ctx := context.Background()
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO users (id, email, name, account_type, created_at) VALUES
+		   ('test-email-mixed', 'Test.Email.Backfill@Example.COM', 'Mixed', 'person', NOW()),
+		   ('test-email-dup-a', 'Dup@example.com', 'DupA', 'person', NOW()),
+		   ('test-email-dup-b', 'dup@example.com', 'DupB', 'person', NOW())
+		 ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email`); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	// The same statement initSchema runs, verbatim in behaviour.
+	if _, err := pool.Exec(ctx,
+		`UPDATE users SET email = lower(email)
+		  WHERE email <> lower(email)
+		    AND NOT EXISTS (
+		      SELECT 1 FROM users u2
+		       WHERE u2.id <> users.id AND lower(u2.email) = lower(users.email)
+		    )`); err != nil {
+		t.Fatalf("the backfill must not fail on a colliding pair: %v", err)
+	}
+
+	lowered, err := repo.GetUserByEmail(ctx, "test.email.backfill@example.com")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if lowered == nil {
+		t.Fatal("the mixed-case address was not lowered, so login could never find it")
+	}
+	// Both colliding rows survive, untouched: one of them is still mixed-case-ish
+	// and only a human may merge them.
+	var n int
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*) FROM users WHERE id IN ('test-email-dup-a', 'test-email-dup-b')`).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("the colliding pair lost a row (%d left) — the backfill must skip, not delete", n)
+	}
+}
