@@ -5,7 +5,7 @@ import Link from "next/link";
 import { price } from "@emptio/api";
 import type { ConfirmedSale, Listing, ListingState, RemovalQuota } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
-import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from "@/lib/auth";
+import { sessionValid } from "@/lib/auth";
 import { EditListingDialog } from "@/components/edit-listing-dialog";
 import { ListingActions } from "@/components/listing-actions";
 import { SaleCelebration } from "@/components/sale-celebration";
@@ -104,7 +104,7 @@ export function MyAds() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!window.localStorage.getItem(ACCESS_TOKEN_KEY) && !window.localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    if (!sessionValid()) {
       return; // no session — keep null so nothing renders
     }
     let alive = true;
@@ -135,7 +135,7 @@ export function MyAds() {
   // seller used to be swallowed).
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!window.localStorage.getItem(ACCESS_TOKEN_KEY) && !window.localStorage.getItem(REFRESH_TOKEN_KEY)) return;
+    if (!sessionValid()) return;
     let alive = true;
     const poll = async () => {
       try {

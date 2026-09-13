@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { gwClient } from "@/lib/gateway";
-import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from "@/lib/auth";
+import { sessionValid } from "@/lib/auth";
 
 /** Invisible: records one view of this listing when a signed-in visitor opens
  * it. The backend dedupes per person (POST /listings/{id}/view inserts a
@@ -11,7 +11,7 @@ import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from "@/lib/auth";
 export function RecordView({ listingId }: { listingId: string }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!window.localStorage.getItem(ACCESS_TOKEN_KEY) && !window.localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    if (!sessionValid()) {
       return; // anonymous — the view endpoint is JWT-only
     }
     gwClient()

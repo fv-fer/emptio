@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ApiError } from "@emptio/api";
-import { AUTH_EVENT, ACCESS_TOKEN_KEY, NAME_KEY, REFRESH_TOKEN_KEY, clearTokens } from "@/lib/auth";
+import { AUTH_EVENT, NAME_KEY, clearTokens, sessionValid } from "@/lib/auth";
 import { gwClient } from "@/lib/gateway";
 import {
   BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
@@ -81,9 +81,7 @@ export function TopNav() {
     };
 
     const sync = () => {
-      const access = window.localStorage.getItem(ACCESS_TOKEN_KEY);
-      const refresh = window.localStorage.getItem(REFRESH_TOKEN_KEY);
-      if (!access && !refresh) {
+      if (!sessionValid()) {
         setSignedIn(false);
         setName(null);
         return;

@@ -34,13 +34,35 @@ export function signOut() {
   announceAuth();
 }
 
-/** True when a session token exists and its JWT exp (if readable) is future. */
+/** True when there is a session the browser can still USE.
+ *
+ * That is not the same as "the access token has not expired", which is what this
+ * used to answer — and the difference is a page that looks signed-out. An access
+ * token lives 15 minutes; the refresh token lives 7 days, and the client exchanges
+ * one for the other automatically when a request comes back 401. So a person who
+ * leaves a tab open for a quarter of an hour used to lose the unread badge, the
+ * verification banner and the owner bar on every page — until something else
+ * happened to make a request and the silent refresh put a fresh token in place.
+ *
+ * A component that used to bail out now asks the API, and the API refreshes.
+ * Nothing here is an authorization decision: the server refuses what it refuses
+ * whatever this returns. */
 export function sessionValid(): boolean {
-  const t = window.localStorage.getItem(ACCESS_TOKEN_KEY);
-  if (!t) return false;
+  if (tokenExpired(ACCESS_TOKEN_KEY) === false) return true; // a live access token
+  // No usable access token: is there still a refresh token to get one? An expired
+  // one is worth trying too — the server is the authority on that, not a clock in
+  // the browser.
+  return window.localStorage.getItem(REFRESH_TOKEN_KEY) !== null;
+}
+
+/** True when the token is absent or its exp has passed; false when it is still
+ *  good. Undecodable tokens answer false — the backend decides, not us. */
+function tokenExpired(key: string): boolean {
+  const t = window.localStorage.getItem(key);
+  if (!t) return true;
   const payload = decodeJwtPayload(t);
-  if (!payload || typeof payload.exp !== "number") return true; // undecodable — let the backend decide
-  return payload.exp * 1000 > Date.now();
+  if (!payload || typeof payload.exp !== "number") return false;
+  return payload.exp * 1000 <= Date.now();
 }
 
 /** The signed-in user's id, read straight out of the access token.
