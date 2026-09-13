@@ -6,10 +6,20 @@
  */
 
 // ── brand & metadata ─────────────────────────────────────────────────────────
+//
+// The PRODUCT's name lives here and nowhere else: every user-facing string that
+// needs it is built from BRAND_NAME, and nothing else in the repository is
+// renamed after it. The PROJECT is `emptio` — repo, Go module paths, @emptio/*
+// packages, Docker images, database and topic names all stay as they are (see
+// AGENTS.md and docs/plans/reporting-unread-email-and-brand.md §5.2).
+//
+// The name is still the project's: the branding work is waiting on the owner's
+// choice, and this is the one line that changes when it lands.
 export const BRAND_NAME = "emptio";
-export const META_TITLE = "emptio · kupujte i prodajte u blizini";
+export const BRAND_TAGLINE = "kupujte i prodajte u blizini";
+export const META_TITLE = `${BRAND_NAME} · ${BRAND_TAGLINE}`;
 export const META_DESCRIPTION =
-  "Prototip tržnice oglasâ — kontaktirajte prodavatelje izravno, bez online plaćanja.";
+  "Tržnica oglasâ — kontaktirajte prodavatelje izravno, bez online plaćanja.";
 export const HTML_LANG = "hr";
 /** Displayed currency prefix (Croatia uses EUR). */
 export const CURRENCY_SYMBOL = "€";
@@ -31,7 +41,9 @@ export const NAV_SELL = "Prodaj";
 export const NAV_ACCOUNT_ARIA_LABEL = "Račun";
 
 // ── footer ───────────────────────────────────────────────────────────────────
-export const FOOTER_NOTICE = "© emptio · bez plaćanja u aplikaciji · sigurno se nađite · ";
+/** Built from BRAND_NAME rather than spelled out: a hardcoded "© emptio" would
+ *  quietly survive the rename and end up as the one place the old name lives. */
+export const FOOTER_NOTICE = `© ${BRAND_NAME} · bez plaćanja u aplikaciji · sigurno se nađite · `;
 export const FOOTER_SIGN_IN_LINK = "prijavite se";
 
 // ── home ─────────────────────────────────────────────────────────────────────

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="emptio">
+  <!-- The mark: a price tag on the palette's warm yellow. It reads at 16 px
+       (the tag silhouette is the whole shape, no fine detail), and it does not
+       depend on the product's name — see docs/plans/reporting-unread-email-and-brand.md §5. -->
+  <rect width="64" height="64" rx="14" fill="#F2D76C"/>
+  <path d="M35.6 13.5H49a1.5 1.5 0 0 1 1.5 1.5v13.4a3 3 0 0 1-.88 2.12L33.4 46.74a3 3 0 0 1-4.24 0L16.26 33.84a3 3 0 0 1 0-4.24L32.5 13.38a3 3 0 0 1 2.12-.88Z"
+        fill="#FFFFFF" stroke="#171F2E" stroke-width="3.2" stroke-linejoin="round"/>
+  <circle cx="41.4" cy="22.6" r="4.1" fill="#171F2E"/>
+</svg>

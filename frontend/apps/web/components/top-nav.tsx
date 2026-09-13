@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/brand-mark";
 import { UnreadBadge } from "@/components/unread-badge";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -8,7 +9,7 @@ import { ApiError } from "@emptio/api";
 import { AUTH_EVENT, ACCESS_TOKEN_KEY, NAME_KEY, REFRESH_TOKEN_KEY, clearTokens } from "@/lib/auth";
 import { gwClient } from "@/lib/gateway";
 import {
-  NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
+  BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
   SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER, SIGN_IN,
   TAB_ACCOUNT, TAB_CHATS, TAB_HOME, TAB_SEARCH, TAB_SELL,
 } from "@emptio/i18n";
@@ -116,7 +117,11 @@ export function TopNav() {
     <>
       <header className="topnav">
         <div className="container topnav-inner">
-          <Link href="/" className="logo">emptio<em>.</em></Link>
+          {/* The mark and the name, from the one place the name lives. */}
+          <Link href="/" className="logo">
+            <BrandMark />
+            {BRAND_NAME}<em>.</em>
+          </Link>
           <form className="nav-search" action="/search" role="search">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <input type="search" name="q" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_ARIA_LABEL} />

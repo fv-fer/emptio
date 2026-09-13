@@ -9,7 +9,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { TopNav } from "@/components/top-nav";
 import { VerifyEmailBanner } from "@/components/verify-email-banner";
 import {
-  BRAND_NAME, FOOTER_NOTICE, FOOTER_SIGN_IN_LINK, HTML_LANG,
+  BRAND_NAME, BRAND_TAGLINE, FOOTER_NOTICE, FOOTER_SIGN_IN_LINK, HTML_LANG,
   META_DESCRIPTION, META_TITLE,
 } from "@emptio/i18n";
 
@@ -20,6 +20,12 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-next-mono" }
 export const metadata: Metadata = {
   title: META_TITLE,
   description: META_DESCRIPTION,
+  applicationName: BRAND_NAME,
+  // The manifest route (app/manifest.ts) supplies the name and the icons; the
+  // theme colour is what colours the browser chrome on a phone.
+  manifest: "/manifest.webmanifest",
+  openGraph: { title: META_TITLE, description: META_DESCRIPTION, siteName: BRAND_NAME },
+  twitter: { card: "summary_large_image", title: META_TITLE, description: META_DESCRIPTION },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -34,7 +40,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <footer className="pagefoot">
           <div className="container row-between">
             <span>{FOOTER_NOTICE}<Link href="/auth" className="underline">{FOOTER_SIGN_IN_LINK}</Link></span>
-            <span className="meta">{BRAND_NAME} · REST + Meilisearch</span>
+            {/* Deliberately no "built with" line: what a buyer needs from a
+                footer is who runs this and how to reach them, not the stack. */}
+            <span className="meta">{BRAND_TAGLINE}</span>
           </div>
         </footer>
       </body>

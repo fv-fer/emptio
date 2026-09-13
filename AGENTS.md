@@ -181,6 +181,15 @@ confirmation (403 for anybody else) and publishes `sales.confirmed`, which
 auth-service turns into one verified sale per DISTINCT buyer; a sold listing is
 **not** manually removable (it expires off the board via the retention pass) and a
 seller may take down at most **5 listings per 30 days**.
+- **Brand vs project:** the PRODUCT has a name (`BRAND_NAME` in
+  `frontend/packages/i18n/src/index.ts`) and a mark (`apps/web/lib/brand.ts`,
+  `app/icon.svg` + the generated `app/icon.tsx` / `app/apple-icon.tsx` /
+  `app/opengraph-image.tsx`, and `frontend/scripts/brand_assets.py` for Expo).
+  The PROJECT is `emptio`: repo, Go module paths, `@emptio/*` packages, Docker
+  image names, compose services, database names, Kafka topics and Prometheus jobs
+  are never renamed after the brand. Every user-facing string builds the name from
+  `BRAND_NAME` — a hardcoded "© emptio" survived one rename already and had to be
+  hunted down.
 - **UI copy:** no raw ids, hashes or ISO timestamps in anything a person reads. A
   value with no human form — a listing id, a conversation id, a `created_at` — does
   not belong on the screen; dates go through `formatDate` / `formatDateShort` /
