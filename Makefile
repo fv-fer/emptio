@@ -1,8 +1,8 @@
 COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
-TOPICS := listings.created listings.updated listings.status_changed listings.reported user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq
+TOPICS := listings.created listings.updated listings.status_changed listings.reported sales.confirmed user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq auth-service-dlq
 
-.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles republish load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run maps maps-assets
+.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run maps maps-assets
 
 up: maps-assets ## start all infra + services (incl. the map tiles), then create databases + topics
 	$(COMPOSE) up -d --wait --build
@@ -49,6 +49,19 @@ republish: ## re-publish every listing so the search index picks up re-resolved 
 	@# must never run a stale image. A stale one published the previous record shape and every
 	@# event was rejected by consumers that had not been rebuilt yet.
 	$(COMPOSE) run --rm --build republish
+
+sweep: ## run one expiry pass now: expire what is due + end holidays that are over (requires make up; the service also sweeps every LISTINGS_SWEEP_INTERVAL)
+	@# The same pass as the daemon's ticker, once, on demand: a listing is
+	@# already invisible at its deadline whether or not this has run (visibility
+	@# is a stored deadline compared at query time) — this is what makes the
+	@# stored status agree and publishes the change to the search index.
+	$(COMPOSE) run --rm --build sweep
+
+verify-search: ## count listings per root category vs Meilisearch documents and fail on drift (requires make up)
+	@# The index keeps exactly one document per non-removed listing, so the two
+	@# counts must match. Fewer documents than rows means a lost publish; more
+	@# means documents for listings that no longer exist.
+	$(COMPOSE) run --rm --build verify-search
 
 load-streets: ## load the street-name lookup (maps/data/streets.jsonl.gz) into PG for the sell-page autocomplete (requires make up; no-op until make maps-streets has run)
 	@# The streets table lives in the listings DB, so `make clean` (down -v) or a

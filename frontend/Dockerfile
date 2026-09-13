@@ -37,6 +37,14 @@ ENV NEXT_PUBLIC_GATEWAY_URL=$NEXT_PUBLIC_GATEWAY_URL
 #   --build-arg NEXT_PUBLIC_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/bright
 ARG NEXT_PUBLIC_MAP_STYLE_URL=http://localhost:3005/style/bright
 ENV NEXT_PUBLIC_MAP_STYLE_URL=$NEXT_PUBLIC_MAP_STYLE_URL
+# Third-party sign-in. These are public client ids (a browser must have them),
+# baked in at BUILD time like the two above; the matching secrets live only in
+# the auth service. Empty = the button renders disabled and says why, which is
+# the honest state of a checkout without provider credentials.
+ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID=
+ENV NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID
+ARG NEXT_PUBLIC_FACEBOOK_APP_ID=
+ENV NEXT_PUBLIC_FACEBOOK_APP_ID=$NEXT_PUBLIC_FACEBOOK_APP_ID
 RUN pnpm --filter @emptio/web build
 
 # Deploy a self-contained copy of the web app: production dependencies only,

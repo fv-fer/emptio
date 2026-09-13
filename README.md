@@ -101,6 +101,8 @@ comma/space-separated lists. Key entries:
 | `MEILI_URL` / `MEILI_API_KEY` | `http://localhost:7700` / `emptio` | Search index |
 | `*_SERVICE_URL` | container names | Gateway upstreams (override for host-side runs) |
 | `GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID/SECRET` | empty | OAuth audience validation (recommended for prod) |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_FACEBOOK_APP_ID` | empty | The same client ids, for the BROWSER — baked into the web bundle at build time (`make up`). Empty = the sign-in buttons render disabled and say why |
+| `LISTINGS_SWEEP_INTERVAL` | `60s` | How often the listings daemon expires what is due. `0` disables it (drive the same pass with `make sweep`) |
 
 ## Make targets
 
@@ -111,7 +113,9 @@ comma/space-separated lists. Key entries:
 | `db` / `topics` | Create per-service databases + Kafka topics (idempotent, auto-create is off) |
 | `seed-taxonomy` | Decrypt + load `seed/*.enc` categories/attributes/locations, publish `taxonomy.changed` (docker) |
 | `seed-vehicles` | Decrypt + load the model catalogs (`seed/catalogs/**/*.enc`) into listings |
-| `republish` | Re-emit `listings.updated` for every live listing — refreshes the search index after pin coordinates change (idempotent) |
+| `republish` | Re-emit `listings.updated` for every listing that owns a search document — refreshes the index after pin coordinates or the schema change (idempotent) |
+| `sweep` | Run one expiry pass now: expire what is due + end seller pauses that are over (the daemon also runs it every `LISTINGS_SWEEP_INTERVAL`) |
+| `verify-search` | Count listings per root category vs Meilisearch documents and exit non-zero on drift |
 | `load-streets` | Load `maps/data/streets.jsonl.gz` into PG: the sell page's street autocomplete (requires `make maps-streets`) |
 | `maps-*` | Map tile pipeline (`make maps` lists them): `download` / `tools` / `fonts` / `style` / `build` / `streets` / `up` / `down` / `logs` |
 | `seed-encrypt` / `seed-decrypt` | Seal/unseal EVERYTHING under `seed/` (plaintext `*.json` ⇄ `*.enc`; `SEED_PASSPHRASE`) |
@@ -120,11 +124,71 @@ comma/space-separated lists. Key entries:
 | `build` | `docker compose build` |
 | `tidy` / `gen-schemas` | Module housekeeping / regenerate Avro schemas from `schemas/` |
 
+## Listing lifecycle (expiry, pause, moderation)
+
+A listing is advertised only while a stored deadline says so, and that deadline
+is compared **inside the engine that answers the query** — Postgres for reads,
+Meilisearch for search. An expired ad therefore disappears at its deadline even
+if every worker is down; nothing is visible merely because a job has not run yet.
+
+Six stored states, and two of them are easy to confuse:
+
+| state | who sets it | visible | clock | how it ends |
+|---|---|---|---|---|
+| `active` | the seller | yes | runs | deadline, or a seller action |
+| `sold` | the seller (naming the buyer, or "somebody else") | 24 h grace, then no | stopped | removes itself after the retention window (`SOLD_RETENTION_DAYS`, 30 by default) |
+| `expired` | the sweeper / the deadline | no | ran out | **Objavi ponovno** (renew) |
+| `paused` | the seller (1/3/7 days) | no | frozen | returns to `active` **by itself** at `paused_until` |
+| `suspended` | an admin | no | frozen | a decision: approve → `active`, reject → `removed` |
+| `removed` | seller or admin | no | irrelevant | final — the document leaves the index |
+
+`paused` is the seller's holiday and `suspended` is a moderation review: the
+first has a known length (so the deadline is extended up front), the second does
+not (so `suspended_at` is recorded and the remaining days are restored on
+approval — a suspended listing **cannot expire**, however long the review takes).
+
+Two things keep this honest, and both are worth knowing before a release:
+
+```bash
+make republish     # REQUIRED after deploying a change to the event schema:
+                   # a document written before the visibility fields existed is
+                   # excluded by the new filter until something rewrites it
+make sweep         # one expiry pass on demand (the daemon also does it every 60 s)
+make verify-search # listings per root category vs index documents; non-zero on drift
+```
+
+Durations are tiers: 30 (default), 60, 90 days or unlimited (`duration_days: 0`,
+i.e. `expires_at IS NULL`). All tiers are free until payments exist; the tier is
+recorded now so a paid renewal needs no data migration.
+
+Selling has its own flow: the seller marks a listing sold and picks the person who
+bought it from the people who messaged them (or says "somebody else"), that buyer
+confirms in the chat, and the confirmation — one per distinct buyer — is what puts
+"N potvrđenih prodaja" next to the seller's name. A sold listing has **no
+take-down button**: it leaves the board by itself, and the API refuses a manual
+removal for the same reason. Manual removals of everything else are rationed to
+**5 per 30 days** (`GET /api/v1/me/removal-quota`).
+
+Moderation is an **admin API with no UI yet** (the only route in the product a
+seller cannot call). With an admin token (`role: admin`, derived from
+`ADMIN_EMAILS` at login — an existing session must log in again to gain it):
+
+```bash
+curl -X PATCH localhost:8080/api/v1/listings/$ID/moderation -H "Authorization: Bearer $ADMIN" \
+  -H 'Content-Type: application/json' -d '{"action":"suspend","reason":"sumnja na prevaru"}'
+# action: suspend | approve | reject
+```
+
+`make sweep`, `make verify-search` and the counters are also visible at
+`/metrics` (`emptio_listings_expired_total`, `emptio_listings_resumed_total`): if
+those stop moving while listings keep being published, the sweeper is off.
+
 ## Monitoring
 
 Prometheus scrapes `/metrics` from every service (auto-registered by
-`serverutil.Run`): Go runtime gauges plus `emptio_http_requests_total{service,method,status}`
-HTTP counters. One Grafana dashboard, `emptio overview` (admin/admin):
+`serverutil.Run`): Go runtime gauges, `emptio_http_requests_total{service,method,status}`
+HTTP counters, and per-service domain counters (e.g. the listings sweeper's
+`emptio_listings_expired_total` / `emptio_listings_resumed_total`). One Grafana dashboard, `emptio overview` (admin/admin):
 Services Up, request rate, error rate (5xx), per-service request/error rates,
 goroutines, heap usage. Provisioned as code in `monitoring/` — edit files,
 `docker compose restart prometheus grafana`.

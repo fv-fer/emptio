@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "SaleConfirmedEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "listing_id", "type": "string"},
+    {"name": "seller_id", "type": "string"},
+    {"name": "buyer_id", "type": "string"},
+    {"name": "confirmed_at", "type": "long"}
+  ]
+}

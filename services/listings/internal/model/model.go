@@ -3,10 +3,6 @@ package model
 import "time"
 
 const (
-	StatusActive   = "active"
-	StatusSold     = "sold"
-	StatusArchived = "archived"
-
 	LocationTypeCountry       = "country"
 	LocationTypeCounty        = "county"
 	LocationTypeCity          = "city"
@@ -77,30 +73,71 @@ type Listing struct {
 	Views     int64     `json:"views"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// DurationDays is the tier the seller chose (30|60|90, 0 = unlimited).
+	// ExpiresAt is the deadline that tier bought — NULL means "no deadline",
+	// and NULL is the ONLY authority for unlimited (never duration_days = 0 on
+	// its own). VisibleUntil is when the listing stops being advertised; it
+	// equals ExpiresAt while active and becomes SoldAt + SoldSearchGrace once
+	// the listing sells. See model.Visible and model.VisibleSQL.
+	DurationDays int        `json:"duration_days"`
+	ExpiresAt    *time.Time `json:"expires_at"`
+	VisibleUntil *time.Time `json:"visible_until"`
+	// PausedUntil is the end of a seller's holiday pause (the listing returns
+	// to active by itself), SuspendedAt the start of a moderator's review (it
+	// has no end — only a decision). Two hidden states, two mechanisms.
+	PausedUntil      *time.Time `json:"paused_until"`
+	SoldAt           *time.Time `json:"sold_at"`
+	SuspendedAt      *time.Time `json:"suspended_at"`
+	SuspensionReason string     `json:"suspension_reason"`
+	// SoldToUserID is the buyer the SELLER named when marking the listing sold
+	// (picked from the people who messaged them about it), or NULL for "sold to
+	// someone else / not saying". Naming somebody is not proof: only that buyer
+	// can CONFIRM the sale, and only confirmations count (see SaleConfirmedAt),
+	// so a made-up id inflates nothing.
+	SoldToUserID *string `json:"sold_to_user_id"`
+	// SaleConfirmedAt is set when the named buyer confirmed the transaction in
+	// the chat — that is what earns the seller a verified sale, counted once
+	// per distinct buyer.
+	SaleConfirmedAt *time.Time `json:"sale_confirmed_at"`
+	// State and DaysLeft are derived per read (never stored): State is what a
+	// reader should see — an `active` row past its deadline reads as `expired`
+	// before the sweeper has flipped it — and DaysLeft is the whole days
+	// remaining on the listing's own duration, null for an unlimited one.
+	State    string `json:"state"`
+	DaysLeft *int   `json:"days_left"`
 }
 
 // ListingEvent mirrors the listing_event.avsc record: taxonomy IDs plus
 // lat/lon carrying the PIN resolved for the listing at publish time (see
 // Listing.Lat/Lon and PinSource), so the search index and its geo filters agree
-// with what the maps draw.
+// with what the maps draw. The deadline fields are unix seconds with 0 meaning
+// "none", which is exactly how the Avro record carries them — the search
+// consumer projects them into the document's hidden/hidden_until/visible_until
+// terms, and that projection is the ONLY thing filters read.
 type ListingEvent struct {
-	Type        string            `json:"type"`
-	ID          string            `json:"id"`
-	SellerID    string            `json:"seller_id"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	PriceCents  int64             `json:"price_cents"`
-	Condition   string            `json:"condition"`
-	CategoryID  string            `json:"category_id"`
-	LocationID  string            `json:"location_id"`
-	Lat         *float64          `json:"lat"`
-	Lon         *float64          `json:"lon"`
-	PinSource   string            `json:"pin_source"`
-	Attributes  map[string]string `json:"attributes"`
-	ImageURLs   []string          `json:"image_urls"`
-	Status      string            `json:"status"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	Type         string            `json:"type"`
+	ID           string            `json:"id"`
+	SellerID     string            `json:"seller_id"`
+	Title        string            `json:"title"`
+	Description  string            `json:"description"`
+	PriceCents   int64             `json:"price_cents"`
+	Condition    string            `json:"condition"`
+	CategoryID   string            `json:"category_id"`
+	LocationID   string            `json:"location_id"`
+	Lat          *float64          `json:"lat"`
+	Lon          *float64          `json:"lon"`
+	PinSource    string            `json:"pin_source"`
+	Attributes   map[string]string `json:"attributes"`
+	ImageURLs    []string          `json:"image_urls"`
+	Status       string            `json:"status"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
+	DurationDays int               `json:"duration_days"`
+	ExpiresAt    int64             `json:"expires_at"`
+	VisibleUntil int64             `json:"visible_until"`
+	SoldAt       int64             `json:"sold_at"`
+	PausedUntil  int64             `json:"paused_until"`
+	SuspendedAt  int64             `json:"suspended_at"`
 }
 
 // Category is a taxonomy entry; ParentID links into the same table (hierarchy).
@@ -234,4 +271,36 @@ type ListingReportEvent struct {
 	Reason      string
 	ReportCount int
 	CreatedAt   time.Time
+}
+
+// SaleConfirmedEvent is the sales.confirmed Kafka payload (listings →
+// auth-service): one buyer confirmed one transaction. Consumers must treat it as
+// idempotent — a seller's verified sales are the number of DISTINCT buyers they
+// have confirmed sales with, so the same pair confirming twice is still one.
+type SaleConfirmedEvent struct {
+	ListingID   string
+	SellerID    string
+	BuyerID     string
+	ConfirmedAt time.Time
+}
+
+// ConfirmedSale is one confirmed sale as its seller sees it: the ad, the buyer
+// and when it was confirmed — no buyer name or e-mail, because a sales list has
+// no business carrying profile data (the chat already knows who they are).
+type ConfirmedSale struct {
+	ListingID   string    `json:"listing_id"`
+	Title       string    `json:"title"`
+	BuyerID     string    `json:"buyer_id"`
+	ConfirmedAt time.Time `json:"confirmed_at"`
+}
+
+// RemovalQuota is how many listings a seller may still take down by hand this
+// month. The interface shows it beside the remove button, so the rule is a fact
+// the seller can see rather than a surprise conflict.
+type RemovalQuota struct {
+	Limit      int       `json:"limit"`
+	Used       int       `json:"used"`
+	Remaining  int       `json:"remaining"`
+	WindowDays int       `json:"window_days"`
+	ResetsAt   time.Time `json:"resets_at"`
 }

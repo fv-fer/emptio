@@ -25,7 +25,16 @@ type Repository interface {
 	GetUserByID(ctx context.Context, id string) (*model.User, error)
 	GetUserByGoogleID(ctx context.Context, googleID string) (*model.User, error)
 	GetUserByFacebookID(ctx context.Context, facebookID string) (*model.User, error)
-	LinkProvider(ctx context.Context, email, provider, providerID string) error
+	LinkProvider(ctx context.Context, email, provider, providerID string, linkedAt time.Time) error
+	UpdateProfile(ctx context.Context, id string, name, phone *string, showPhone *bool) (*model.User, error)
+	UpdatePassword(ctx context.Context, id, passwordHash string) error
+	SetProviderLink(ctx context.Context, id, provider, providerID, email string, linkedAt time.Time) (*model.User, error)
+	ClearProviderLink(ctx context.Context, id, provider string) (*model.User, error)
+	// VerifiedSaleCount is the read half of the verified-sales projection the
+	// sales.confirmed consumer fills (RecordVerifiedSale is its write half; the
+	// consumer holds the repository directly, because the DISTINCT-buyer rule
+	// is the table's primary key and not a decision this service makes).
+	VerifiedSaleCount(ctx context.Context, sellerID string) (int, error)
 }
 
 // OAuthVerifier validates provider access tokens and returns the verified
@@ -37,6 +46,10 @@ type OAuthVerifier interface {
 // Publisher emits auth-domain events to Kafka.
 type Publisher interface {
 	PublishCreated(ctx context.Context, evt model.UserEvent) error
+	// PublishUpdated carries a committed profile/phone/provider change to
+	// users.updated, so a consumer (the seller data in the search index is the
+	// next one) sees account changes without polling.
+	PublishUpdated(ctx context.Context, evt model.UserEvent) error
 }
 
 // Service orchestrates auth flows.
@@ -88,6 +101,73 @@ var errUnauthorized = &sharederrors.AppError{
 	Status:  http.StatusUnauthorized,
 }
 
+// errInvalidProviderToken is the 401 for a provider that refused the access
+// token handed to the link endpoint — "invalid email or password" would be a
+// lie about what failed.
+var errInvalidProviderToken = &sharederrors.AppError{
+	Code:    "unauthorized",
+	Message: "invalid oauth token",
+	Status:  http.StatusUnauthorized,
+}
+
+// errCurrentPassword is the 401 for a password change whose current password is
+// missing or wrong. Both cases answer the same thing: the request did not prove
+// it may replace the password.
+var errCurrentPassword = &sharederrors.AppError{
+	Code:    "unauthorized",
+	Message: "current password is incorrect",
+	Status:  http.StatusUnauthorized,
+}
+
+// Settings bounds. Name length is counted in runes, not bytes: Croatian names
+// carry diacritics and a 4-letter "Šimun" is 6 bytes.
+const (
+	minPasswordChars = 8
+	maxNameChars     = 120
+)
+
+// validProvider reports whether provider is one this service can link.
+func validProvider(provider string) bool {
+	return provider == "google" || provider == "facebook"
+}
+
+// providerName is the provider as the user reads it. The sentences below are
+// shown verbatim on the settings page, so they are Croatian while validation
+// messages stay English like the rest of the repo.
+func providerName(provider string) string {
+	if provider == "google" {
+		return "Google"
+	}
+	return "Facebook"
+}
+
+// providerTaken is the D10 refusal for a provider identity that already belongs
+// to somebody else: explicit linking never merges accounts.
+func providerTaken(provider string) *sharederrors.AppError {
+	return sharederrors.ErrConflictMsg("Ovaj " + providerName(provider) + " račun je već povezan s drugim korisnikom.")
+}
+
+// providerDifferent refuses a second identity for a provider the account
+// already uses: replacing it silently would change which account signs in.
+func providerDifferent(provider string) *sharederrors.AppError {
+	return sharederrors.ErrConflictMsg("Već imate povezan " + providerName(provider) +
+		" račun. Odvojite ga prije povezivanja drugog.")
+}
+
+// linkedProviderID returns the identity linked for provider, or "" when that
+// provider is not connected — the one place that knows the two links live in two
+// column pairs.
+func linkedProviderID(u *model.User, provider string) string {
+	switch provider {
+	case "google":
+		return u.GoogleID
+	case "facebook":
+		return u.FacebookID
+	default:
+		return ""
+	}
+}
+
 // Register validates input, creates the user (bcrypt-hashed password), emits a
 // users.created event (best-effort), and issues the token pair. accountType is
 // person|business; empty defaults to person.
@@ -95,7 +175,7 @@ func (s *Service) Register(ctx context.Context, email, password, name, accountTy
 	if email == "" || !strings.Contains(email, "@") {
 		return nil, model.Tokens{}, sharederrors.ErrInvalidInput("email is required and must be valid")
 	}
-	if len(password) < 8 {
+	if len(password) < minPasswordChars {
 		return nil, model.Tokens{}, sharederrors.ErrInvalidInput("password must be at least 8 characters")
 	}
 	if name == "" {
@@ -125,9 +205,7 @@ func (s *Service) Register(ctx context.Context, email, password, name, accountTy
 	}
 
 	// Publish-after-commit: a failed publish is logged, never fatal.
-	if err := s.pub.PublishCreated(ctx, model.UserEvent{
-		ID: u.ID, Email: u.Email, Name: u.Name, AccountType: u.AccountType, CreatedAt: u.CreatedAt,
-	}); err != nil {
+	if err := s.pub.PublishCreated(ctx, eventFor(u)); err != nil {
 		s.logger.Error("publish user created", "user_id", u.ID, "error", err)
 	}
 
@@ -175,13 +253,7 @@ func (s *Service) OAuthLogin(ctx context.Context, provider, accessToken string) 
 	}
 
 	// Find the account linked to this provider account.
-	var u *model.User
-	switch provider {
-	case "google":
-		u, err = s.repo.GetUserByGoogleID(ctx, ident.ProviderID)
-	case "facebook":
-		u, err = s.repo.GetUserByFacebookID(ctx, ident.ProviderID)
-	}
+	u, err := s.userByProviderID(ctx, provider, ident.ProviderID)
 	if err != nil {
 		return nil, model.Tokens{}, err
 	}
@@ -207,17 +279,26 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 	if ident.Email == "" {
 		return nil, sharederrors.ErrInvalidInput("provider account has no email")
 	}
+	now := time.Now().UTC()
 	u := &model.User{
 		ID:          idgen.NewID(),
 		Email:       ident.Email,
 		Name:        ident.Name,
 		AccountType: sharedauth.AccountTypePerson,
-		CreatedAt:   time.Now().UTC(),
+		CreatedAt:   now,
 	}
+	// The display e-mail and the link timestamp are written with the identity:
+	// they are what the settings page shows for a connected account, and a new
+	// OAuth signup would otherwise sit at NULL until the next restart ran the
+	// schema backfill.
 	if ident.Provider == "google" {
 		u.GoogleID = ident.ProviderID
+		u.GoogleEmail = ident.Email
+		u.GoogleLinkedAt = &now
 	} else {
 		u.FacebookID = ident.ProviderID
+		u.FacebookEmail = ident.Email
+		u.FacebookLinkedAt = &now
 	}
 	err := s.repo.CreateUser(ctx, u)
 	if errors.Is(err, sharederrors.ErrConflict) {
@@ -229,14 +310,18 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 		if existing == nil {
 			return nil, sharederrors.ErrConflict
 		}
-		if err := s.repo.LinkProvider(ctx, ident.Email, ident.Provider, ident.ProviderID); err != nil {
+		if err := s.repo.LinkProvider(ctx, ident.Email, ident.Provider, ident.ProviderID, now); err != nil {
 			return nil, err
 		}
 		u = existing
 		if ident.Provider == "google" {
 			u.GoogleID = ident.ProviderID
+			u.GoogleEmail = ident.Email
+			u.GoogleLinkedAt = &now
 		} else {
 			u.FacebookID = ident.ProviderID
+			u.FacebookEmail = ident.Email
+			u.FacebookLinkedAt = &now
 		}
 		return u, nil
 	}
@@ -245,9 +330,7 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 	}
 
 	// Publish-after-commit: a failed publish is logged, never fatal.
-	if err := s.pub.PublishCreated(ctx, model.UserEvent{
-		ID: u.ID, Email: u.Email, Name: u.Name, AccountType: u.AccountType, CreatedAt: u.CreatedAt,
-	}); err != nil {
+	if err := s.pub.PublishCreated(ctx, eventFor(u)); err != nil {
 		s.logger.Error("publish user created", "user_id", u.ID, "error", err)
 	}
 	return u, nil
@@ -285,4 +368,234 @@ func (s *Service) GetUserByID(ctx context.Context, id string) (*model.User, erro
 		return nil, sharederrors.ErrNotFound
 	}
 	return u, nil
+}
+
+// --- account settings ---
+
+// UpdateProfile applies a partial profile edit. Each field is a pointer because
+// absent and zero are different things on a settings screen: nil means "this
+// section did not touch it" and "" for phone means "clear it". It returns the
+// user as it now stands so the caller can answer with the fresh profile.
+func (s *Service) UpdateProfile(ctx context.Context, id string, name, phone *string, showPhone *bool) (*model.User, error) {
+	if name == nil && phone == nil && showPhone == nil {
+		// A body whose fields are all unknown is a client bug, and answering
+		// 200 would hide it behind a save that silently did nothing.
+		return nil, sharederrors.ErrInvalidInput("at least one of name, phone, show_phone is required")
+	}
+	if name != nil {
+		trimmed := strings.TrimSpace(*name)
+		if trimmed == "" || len([]rune(trimmed)) > maxNameChars {
+			return nil, sharederrors.ErrInvalidInput("name must be 1-120 characters")
+		}
+		name = &trimmed
+	}
+	if phone != nil {
+		// Normalization is the domain rule (model.NormalizePhone): the stored
+		// number is what becomes a tel: link and what keeps "+385 91 234-5678"
+		// and "+385912345678" from looking like two different sellers.
+		normalized, ok := model.NormalizePhone(*phone)
+		if !ok {
+			return nil, sharederrors.ErrInvalidInput("phone must be an international number such as +385 91 234 5678")
+		}
+		phone = &normalized
+	}
+	u, err := s.repo.UpdateProfile(ctx, id, name, phone, showPhone)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	s.publishUpdated(ctx, u)
+	return u, nil
+}
+
+// UpdatePassword sets or replaces the account password. The current password is
+// required only once there IS one: an OAuth-only account setting its first
+// password ("Postavi lozinku") has nothing to prove, and demanding one would
+// make the account unable to ever gain a password.
+func (s *Service) UpdatePassword(ctx context.Context, id, currentPassword, newPassword string) error {
+	if len(newPassword) < minPasswordChars {
+		return sharederrors.ErrInvalidInput("new_password must be at least 8 characters")
+	}
+	u, err := s.repo.GetUserByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return sharederrors.ErrNotFound
+	}
+	if u.PasswordHash != "" {
+		if currentPassword == "" || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(currentPassword)) != nil {
+			return errCurrentPassword
+		}
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.UpdatePassword(ctx, id, string(hash)); err != nil {
+		return err
+	}
+	// Deliberately no users.updated here: a password is not seller data, and an
+	// event would have every consumer rewrite a projection over a change none of
+	// them can see.
+	return nil
+}
+
+// LinkProvider attaches a verified provider identity to the signed-in account.
+// Unlike the login path (createOAuthUser, where joining an account you can
+// already sign into is the intent), this NEVER merges accounts: D10 requires the
+// identity to be free and forbids replacing a different identity for the same
+// provider.
+func (s *Service) LinkProvider(ctx context.Context, id, provider, accessToken string) (*model.User, error) {
+	if !validProvider(provider) {
+		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
+	}
+	if accessToken == "" {
+		return nil, sharederrors.ErrInvalidInput("access_token is required")
+	}
+	ident, err := s.verifier.Verify(ctx, provider, accessToken)
+	if err != nil {
+		// The provider rejected the token (or could not be reached): nothing is
+		// stored, so a forged token cannot attach an identity.
+		return nil, errInvalidProviderToken
+	}
+	if ident.ProviderID == "" {
+		// The verifier rejects an identity-less profile, but an empty id must
+		// never reach the UNIQUE column: '' is a value to Postgres, so the
+		// second such link would collide with the first instead of being an
+		// obvious failure.
+		return nil, errInvalidProviderToken
+	}
+	u, err := s.repo.GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	if linked := linkedProviderID(u, provider); linked != "" && linked != ident.ProviderID {
+		return nil, providerDifferent(provider)
+	}
+	owner, err := s.userByProviderID(ctx, provider, ident.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	if owner != nil && owner.ID != id {
+		return nil, providerTaken(provider)
+	}
+	updated, err := s.repo.SetProviderLink(ctx, id, provider, ident.ProviderID, ident.Email, time.Now().UTC())
+	if err != nil {
+		// The UNIQUE constraint on the identity column is the real authority: a
+		// link racing this one loses here, not in the check above.
+		if errors.Is(err, sharederrors.ErrConflict) {
+			return nil, providerTaken(provider)
+		}
+		return nil, err
+	}
+	if updated == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	s.publishUpdated(ctx, updated)
+	return updated, nil
+}
+
+// UnlinkProvider detaches a provider from the signed-in account and clears its
+// display e-mail and timestamp with it. Removing the LAST sign-in method is
+// refused (D10): a misclick there locks the user out of their own account, and
+// no support tool in this stack could undo it.
+func (s *Service) UnlinkProvider(ctx context.Context, id, provider string) (*model.User, error) {
+	if !validProvider(provider) {
+		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
+	}
+	u, err := s.repo.GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	if linkedProviderID(u, provider) == "" {
+		return nil, sharederrors.ErrConflictMsg(providerName(provider) + " račun nije povezan s vašim profilom.")
+	}
+	if u.PasswordHash == "" && linkedProviderID(u, otherProvider(provider)) == "" {
+		return nil, sharederrors.ErrConflictMsg("Ovo je vaš jedini način prijave. Postavite lozinku ili povežite drugi račun prije odvajanja.")
+	}
+	updated, err := s.repo.ClearProviderLink(ctx, id, provider)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		return nil, sharederrors.ErrNotFound
+	}
+	s.publishUpdated(ctx, updated)
+	return updated, nil
+}
+
+// GetSellerProfile is the public seller card behind GET /api/v1/sellers/{id} —
+// the only cross-user read in the product, reached by visitors without a
+// session. It hands back the buyer-facing view, which cannot carry an e-mail and
+// omits the phone unless the seller published it.
+//
+// verified_sales is read from the projection table and is the number of
+// DISTINCT buyers who confirmed a sale with this seller — not the number of
+// sales, and not the number of events that arrived. A failed count is an error,
+// not a zero: this number is a seller's reputation, and answering 0 because a
+// query broke would quietly call an established seller brand new.
+func (s *Service) GetSellerProfile(ctx context.Context, id string) (model.SellerProfile, error) {
+	u, err := s.repo.GetUserByID(ctx, id)
+	if err != nil {
+		return model.SellerProfile{}, err
+	}
+	if u == nil {
+		return model.SellerProfile{}, sharederrors.ErrNotFound
+	}
+	verifiedSales, err := s.repo.VerifiedSaleCount(ctx, id)
+	if err != nil {
+		return model.SellerProfile{}, err
+	}
+	profile := model.NewSellerProfile(u)
+	profile.VerifiedSales = verifiedSales
+	return profile, nil
+}
+
+// otherProvider is the provider a given one is not — used by the last-sign-in
+// check, which asks whether ANY other way in remains.
+func otherProvider(provider string) string {
+	if provider == "google" {
+		return "facebook"
+	}
+	return "google"
+}
+
+// userByProviderID returns the owner of a provider identity, or (nil, nil) when
+// nothing is linked to it. One place knows which repository lookup belongs to
+// which provider.
+func (s *Service) userByProviderID(ctx context.Context, provider, providerID string) (*model.User, error) {
+	switch provider {
+	case "google":
+		return s.repo.GetUserByGoogleID(ctx, providerID)
+	case "facebook":
+		return s.repo.GetUserByFacebookID(ctx, providerID)
+	default:
+		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
+	}
+}
+
+// eventFor builds the payload users.created and users.updated share, from the
+// row as committed.
+func eventFor(u *model.User) model.UserEvent {
+	return model.UserEvent{
+		ID: u.ID, Email: u.Email, Name: u.Name, AccountType: u.AccountType, CreatedAt: u.CreatedAt,
+	}
+}
+
+// publishUpdated emits users.updated after a committed profile/phone/provider
+// change. Publish-after-commit, logged not fatal — the same trade-off as
+// users.created: a lost event costs a stale projection, never correctness.
+func (s *Service) publishUpdated(ctx context.Context, u *model.User) {
+	if err := s.pub.PublishUpdated(ctx, eventFor(u)); err != nil {
+		s.logger.Error("publish user updated", "user_id", u.ID, "error", err)
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -16,11 +17,18 @@ import (
 
 // Service is the handler's view of the listings service.
 type Service interface {
-	Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error)
-	Get(ctx context.Context, id string) (*model.Listing, error)
-	List(ctx context.Context, locationID, categoryID string) ([]model.Listing, error)
-	Update(ctx context.Context, userID, id, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string) (*model.Listing, error)
-	SetStatus(ctx context.Context, userID, id, status string) (*model.Listing, error)
+	Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string, durationDays *int) (*model.Listing, error)
+	Get(ctx context.Context, viewerID, id string) (*model.Listing, error)
+	List(ctx context.Context, q model.BrowseQuery) ([]model.Listing, error)
+	Edit(ctx context.Context, userID, id string, e model.EditRequest) (*model.Listing, error)
+	SetStatus(ctx context.Context, userID, id, status string, days *int) (*model.Listing, error)
+	Renew(ctx context.Context, userID, id string, durationDays *int) (*model.Listing, error)
+	Sale(ctx context.Context, sellerID, listingID, buyerID string) (*model.Listing, error)
+	ConfirmSale(ctx context.Context, buyerID, listingID string) (*model.Listing, error)
+	MySales(ctx context.Context, sellerID string, since time.Time) ([]model.ConfirmedSale, error)
+	RemovalQuota(ctx context.Context, sellerID string) (*model.RemovalQuota, error)
+	Moderate(ctx context.Context, id, action, reason string) (*model.Listing, error)
+	Durations() []model.DurationOption
 	Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error)
 	View(ctx context.Context, userID, listingID string) error
 	ListMine(ctx context.Context, sellerID string) ([]model.Listing, error)
@@ -59,6 +67,39 @@ type listingBody struct {
 	PinLat    *float64 `json:"pin_lat"`
 	PinLon    *float64 `json:"pin_lon"`
 	PinSource string   `json:"pin_source"`
+	// DurationDays is the tier from GET /api/v1/listings/durations: 30, 60, 90
+	// or 0 for unlimited. Absent means the default (30 days), which is why it
+	// is a pointer: an explicit 0 is a real choice, not a missing key.
+	DurationDays *int `json:"duration_days"`
+}
+
+// patchBody is a TRUE partial update: every field is a pointer, so absent and
+// zero are different things. A published listing only accepts price_cents and
+// description (D5) — the rest are here so that re-sending one with its stored
+// value is a recognised no-op rather than an unknown key.
+type patchBody struct {
+	Title        *string            `json:"title"`
+	Description  *string            `json:"description"`
+	Condition    *string            `json:"condition"`
+	PriceCents   *int64             `json:"price_cents"`
+	CategoryID   *string            `json:"category_id"`
+	LocationID   *string            `json:"location_id"`
+	Street       *string            `json:"street"`
+	Attributes   *map[string]string `json:"attributes"`
+	ImageURLs    *[]string          `json:"image_urls"`
+	PinLat       *float64           `json:"pin_lat"`
+	PinLon       *float64           `json:"pin_lon"`
+	PinSource    *string            `json:"pin_source"`
+	DurationDays *int               `json:"duration_days"`
+}
+
+func (b patchBody) edit() model.EditRequest {
+	return model.EditRequest{
+		Title: b.Title, Description: b.Description, Condition: b.Condition, PriceCents: b.PriceCents,
+		CategoryID: b.CategoryID, LocationID: b.LocationID, Street: b.Street, Attributes: b.Attributes,
+		ImageURLs: b.ImageURLs, PinLat: b.PinLat, PinLon: b.PinLon, PinSource: b.PinSource,
+		DurationDays: b.DurationDays,
+	}
 }
 
 // pin builds the optional point from the request body. Both coordinates must
@@ -96,7 +137,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, err)
 		return
 	}
-	l, err := h.svc.Create(r.Context(), userID, b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Street, pin, b.Attributes, b.ImageURLs)
+	l, err := h.svc.Create(r.Context(), userID, b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Street, pin, b.Attributes, b.ImageURLs, b.DurationDays)
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -104,8 +145,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSONStatus(w, l, http.StatusCreated)
 }
 
+// Get is public, but registered behind optional auth so the service can tell
+// whether the reader is the listing's own seller — a removed listing shows its
+// content to nobody else.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	l, err := h.svc.Get(r.Context(), r.PathValue("id"))
+	l, err := h.svc.Get(r.Context(), sharedauth.UserIDFromContext(r.Context()), r.PathValue("id"))
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -113,9 +157,38 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, l)
 }
 
+// List is the public browse read: only the advertised listings (active, and
+// sold inside its grace window), newest first. ?limit= caps the page and
+// ?cursor_created_at=&cursor_id= walk to the next one (keyset paging, so the
+// cost of page 500 is the cost of page 1).
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	list, err := h.svc.List(r.Context(), q.Get("location_id"), q.Get("category_id"))
+	bq := model.BrowseQuery{
+		LocationID: q.Get("location_id"),
+		CategoryID: q.Get("category_id"),
+		// ?seller_id= is what a seller's public page reads: the same advertised
+		// listings anybody sees, narrowed to one person.
+		SellerID: q.Get("seller_id"),
+		Now:      time.Now(),
+	}
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			httphelper.ErrorJSON(w, "invalid_input", "limit must be a positive integer", http.StatusBadRequest)
+			return
+		}
+		bq.Limit = n
+	}
+	if raw := q.Get("cursor_created_at"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httphelper.ErrorJSON(w, "invalid_input", "cursor_created_at must be an RFC3339 timestamp", http.StatusBadRequest)
+			return
+		}
+		bq.BeforeCreatedAt = &t
+		bq.BeforeID = q.Get("cursor_id")
+	}
+	list, err := h.svc.List(r.Context(), bq)
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -126,23 +199,22 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, list)
 }
 
+// Update handles PATCH /api/v1/listings/{id}: a partial edit that a published
+// listing only accepts for price_cents and description (D5). Anything else it
+// tries to change is a 409 carrying the sentence the UI shows; an identical
+// value is a no-op, so a retry is safe.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
 		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	var b listingBody
+	var b patchBody
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
 		return
 	}
-	pin, err := b.pin()
-	if err != nil {
-		h.writeError(w, err)
-		return
-	}
-	l, err := h.svc.Update(r.Context(), userID, r.PathValue("id"), b.Title, b.Description, b.Condition, b.PriceCents, b.CategoryID, b.LocationID, b.Street, pin, b.Attributes, b.ImageURLs)
+	l, err := h.svc.Edit(r.Context(), userID, r.PathValue("id"), b.edit())
 	if err != nil {
 		h.writeError(w, err)
 		return
@@ -150,6 +222,9 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, l)
 }
 
+// SetStatus handles the seller's own state changes: sold, paused (with the
+// holiday length), active (an early return) and removed. `expired` and
+// `suspended` are rejected here for everyone — see the service.
 func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -158,17 +233,158 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	var b struct {
 		Status string `json:"status"`
+		Days   *int   `json:"days"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
 		return
 	}
-	l, err := h.svc.SetStatus(r.Context(), userID, r.PathValue("id"), b.Status)
+	l, err := h.svc.SetStatus(r.Context(), userID, r.PathValue("id"), b.Status, b.Days)
 	if err != nil {
 		h.writeError(w, err)
 		return
 	}
 	_ = httphelper.EncodeJSON(w, l)
+}
+
+// Renew handles POST /api/v1/listings/{id}/renew — "Objavi ponovno" for an
+// expired listing, with a fresh duration (the listing's own tier when the body
+// does not ask for another one).
+func (h *Handler) Renew(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b struct {
+		DurationDays *int `json:"duration_days"`
+	}
+	// An empty body is valid here: republishing with the same duration is the
+	// common case, so a body-less POST must not be a 400.
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&b)
+	}
+	l, err := h.svc.Renew(r.Context(), userID, r.PathValue("id"), b.DurationDays)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+// Moderate handles PATCH /api/v1/listings/{id}/moderation — the one route in
+// the product a seller cannot call. It is mounted behind adminMiddleware inside
+// this service as well as at the gateway, because the service port is reachable
+// on the host network and "the gateway checks it" is not a security boundary
+// (D7b).
+func (h *Handler) Moderate(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Action string `json:"action"`
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
+		return
+	}
+	l, err := h.svc.Moderate(r.Context(), r.PathValue("id"), b.Action, b.Reason)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+// Sale handles POST /api/v1/listings/{id}/sale — the seller marks the listing
+// sold and, optionally, names the buyer they picked from the people who
+// messaged them. An absent/empty buyer_id means "sold to somebody else", which
+// is a first-class answer: plenty of sales happen over the phone.
+func (h *Handler) Sale(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b struct {
+		BuyerID string `json:"buyer_id"`
+	}
+	// An empty body is the "somebody else" case, so decoding may fail without
+	// being an error.
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&b)
+	}
+	l, err := h.svc.Sale(r.Context(), userID, r.PathValue("id"), b.BuyerID)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+// ConfirmSale handles POST /api/v1/listings/{id}/confirm-sale: the buyer the
+// seller named confirms in the chat that the transaction happened. This is the
+// only thing that earns a verified sale; anybody who is not the named buyer gets
+// 403 (the listing is public, so a 404 would be theatre).
+func (h *Handler) ConfirmSale(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	l, err := h.svc.ConfirmSale(r.Context(), userID, r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, l)
+}
+
+// MySales handles GET /api/v1/me/sales?since=<RFC3339>: the caller's confirmed
+// sales newer than `since`, which is what the account page polls to pop the
+// confetti when a buyer confirms.
+func (h *Handler) MySales(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var since time.Time
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httphelper.ErrorJSON(w, "invalid_input", "since must be an RFC3339 timestamp", http.StatusBadRequest)
+			return
+		}
+		since = t
+	}
+	sales, err := h.svc.MySales(r.Context(), userID, since)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.ConfirmedSale{"sales": sales})
+}
+
+// RemovalQuota handles GET /api/v1/me/removal-quota: how many take-downs the
+// caller has left this month. The interface shows it beside the remove button,
+// so the five-per-month rule is visible instead of a surprise conflict.
+func (h *Handler) RemovalQuota(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	q, err := h.svc.RemovalQuota(r.Context(), userID)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, q)
+}
+
+// Durations is the public list of duration tiers the API accepts, so the sell
+// page renders the server's answer instead of hard-coding its own.
+func (h *Handler) Durations(w http.ResponseWriter, r *http.Request) {
+	_ = httphelper.EncodeJSON(w, map[string][]model.DurationOption{"durations": h.svc.Durations()})
 }
 
 // Report handles POST /api/v1/listings/{id}/reports (JWT, any logged-in

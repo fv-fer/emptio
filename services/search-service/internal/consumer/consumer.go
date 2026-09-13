@@ -33,6 +33,14 @@ const (
 // ListingTopics are the topics the consumer reads from.
 var ListingTopics = []string{"listings.created", "listings.updated", "listings.status_changed"}
 
+// soldSearchGraceSeconds mirrors the listings service's sold grace window (24
+// h). It is duplicated, not imported, because it crosses a service boundary:
+// `services/listings/internal/...` is not importable from here. The projection
+// only uses it as a fallback for events that carry sold_at but no
+// visible_until — the upstream value always wins when it is there, and the
+// drift test in the listings repository keeps the two in step.
+const soldSearchGraceSeconds = 24 * 60 * 60
+
 // AllTopics includes the taxonomy snapshot topic.
 var AllTopics = append(append([]string{}, ListingTopics...), TaxonomyTopic)
 
@@ -49,7 +57,10 @@ type SearchClient interface {
 }
 
 // baseFilterable are the filterable attributes every listing index shares.
-var baseFilterable = []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo"}
+// hidden / hidden_until / visible_until are the visibility terms: every search
+// filters on them (search.BuildFilterFor emits them unconditionally), so an
+// index that does not declare them cannot answer a query at all.
+var baseFilterable = []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until"}
 
 var sortable = []string{"price_cents", "created_at", "views"}
 
@@ -307,13 +318,21 @@ func (c *Consumer) Close() error {
 	return nil
 }
 
-// process applies one decoded listing event to the category's index:
-// created/updated upsert the document, status_changed to archived deletes it.
+// process applies one decoded listing event to the category's index.
+//
+// Every event type now writes the SAME full document: the index is a projection
+// of the listing, and a status change alters the projection (a sold listing's
+// advertising deadline, a paused listing's hidden window) rather than only its
+// status field. Deleting a document is reserved for the one state that leaves
+// the index — `removed` (and its legacy spelling `archived`, which is why that
+// symbol is still in the Avro enum: replaying topic history must not DLQ).
+//
 // Events for categories not yet known from a taxonomy snapshot fall back to
 // the legacy index without attribute typing.
 func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[string]interface{}) error {
 	evtType := sharedavro.GetString(data, "type")
 	id := sharedavro.GetString(data, "id")
+	status := sharedavro.GetString(data, "status")
 	root := c.Taxonomy.RootOf(sharedavro.GetString(data, "category_id"))
 	index := LegacyIndex
 	var schema []taxonomy.AttrDef
@@ -323,65 +342,122 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 	}
 
 	switch evtType {
-	case "created", "updated":
-		doc := map[string]any{
-			"id":          id,
-			"title":       sharedavro.GetString(data, "title"),
-			"description": sharedavro.GetString(data, "description"),
-			"price_cents": sharedavro.GetInt64(data, "price_cents"),
-			"condition":   sharedavro.GetString(data, "condition"),
-			"category_id": sharedavro.GetString(data, "category_id"),
-			"location_id": sharedavro.GetString(data, "location_id"),
-			"status":      sharedavro.GetString(data, "status"),
-			"created_at":  sharedavro.GetInt64(data, "created_at"),
-			"image_urls":  sharedavro.GetStringSlice(data, "image_urls"),
-		}
-		// Meilisearch geo filters (_geoRadius) match on the reserved _geo
-		// object, not on arbitrary lat/lon fields — only attach it when the
-		// event actually carries coordinates (Avro null → Go nil, not 0).
-		if lat, ok := data["lat"].(float64); ok {
-			if lon, ok := data["lon"].(float64); ok {
-				doc["_geo"] = map[string]any{"lat": lat, "lng": lon}
-			}
-		}
-		// How the lat/lon above were resolved: "location" is the deterministic
-		// spread around the location row's centroid, "street"/"seller" once the
-		// sell page can place a pin (docs/plans/listing-pins.md). Display-only —
-		// the maps label exactness with it — so it is never added to the
-		// filterable/sortable sets. Docs written before the field existed carry
-		// no value, and "location" is the safe reading (never "exact").
-		pinSource := sharedavro.GetString(data, "pin_source")
-		if pinSource == "" {
-			pinSource = "location"
-		}
-		doc["pin_source"] = pinSource
-		// Display-only location enrichment: stamp the location row's name and
-		// type (neighbourhood vs city) so map popups and cards can show
-		// "Osijek". Docs written before the enrichment carried no
-		// location_name — consumers render gracefully without it until the
-		// listing is re-published.
-		if loc, ok := c.Taxonomy.Location(sharedavro.GetString(data, "location_id")); ok {
-			doc["location_name"] = loc.Name
-			doc["location_type"] = loc.Type
-		}
-		if attrs := typedAttrs(data, schema); len(attrs) > 0 {
-			doc["attrs"] = attrs
-			// Card attrs: the category's curated keys (or derived fallback)
-			// rendered as label/value pairs for listing cards. Display-only:
-			// never added to filterable/sortable sets.
-			if cards := cardAttrsFor(attrs, schema, c.Taxonomy.CardAttrs(sharedavro.GetString(data, "category_id"))); len(cards) > 0 {
-				doc["card_attrs"] = cards
-			}
-		}
-		return c.Search.Upsert(ctx, index, []map[string]any{doc})
-	case "status_changed":
-		if sharedavro.GetString(data, "status") == "archived" {
+	case "created", "updated", "status_changed":
+		if status == "removed" || status == "archived" {
 			return c.Search.Delete(ctx, index, []string{id})
 		}
-		// Other status changes leave the document in the index as-is.
-		return nil
+		return c.Search.Upsert(ctx, index, []map[string]any{c.buildDoc(data, schema)})
 	default:
 		return fmt.Errorf("unknown listing event type %q", evtType)
+	}
+}
+
+// buildDoc projects one listing event into its search document. The visibility
+// terms are the whole point of the projection (plan D6):
+//
+//	hidden         expired, paused and suspended are present but not advertised
+//	hidden_until   when a PAUSE ends and the listing returns by itself;
+//	               0 for a suspension (no auto-return — a moderator decides) and
+//	               0 for an expiry (only a renewal brings it back)
+//	visible_until  when advertising stops for a listing that IS listed: the
+//	               duration deadline while active, sold_at + the 24 h grace
+//	               once sold, 0 for an unlimited listing
+//
+// Every field is written on every event, with 0 as the "none" value, so no
+// document can be excluded by a filter on a field it does not carry.
+func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrDef) map[string]any {
+	id := sharedavro.GetString(data, "id")
+	status := sharedavro.GetString(data, "status")
+	expiresAt := sharedavro.GetInt64(data, "expires_at")
+	visibleUntil := sharedavro.GetInt64(data, "visible_until")
+	soldAt := sharedavro.GetInt64(data, "sold_at")
+	pausedUntil := sharedavro.GetInt64(data, "paused_until")
+
+	// The row is the authority: when the event carries a deadline, that IS the
+	// deadline. The derivations below only fill in for events that predate the
+	// fields (0 = "not sent"), because a sold listing must not stay advertised
+	// forever over one missing value — and an active one must not become
+	// permanent over another.
+	if visibleUntil == 0 {
+		switch {
+		case status == "sold" && soldAt > 0:
+			visibleUntil = soldAt + soldSearchGraceSeconds
+		case status == "active":
+			visibleUntil = expiresAt
+		}
+	}
+	// hidden_until is the pause end and nothing else: a suspension has no
+	// auto-return (a moderator decides) and an expiry is not undone by time.
+	hiddenUntil := int64(0)
+	if status == "paused" {
+		hiddenUntil = pausedUntil
+	}
+
+	doc := map[string]any{
+		"id":            id,
+		"title":         sharedavro.GetString(data, "title"),
+		"description":   sharedavro.GetString(data, "description"),
+		"price_cents":   sharedavro.GetInt64(data, "price_cents"),
+		"condition":     sharedavro.GetString(data, "condition"),
+		"category_id":   sharedavro.GetString(data, "category_id"),
+		"location_id":   sharedavro.GetString(data, "location_id"),
+		"status":        status,
+		"created_at":    sharedavro.GetInt64(data, "created_at"),
+		"image_urls":    sharedavro.GetStringSlice(data, "image_urls"),
+		"hidden":        hiddenStatus(status),
+		"hidden_until":  hiddenUntil,
+		"visible_until": visibleUntil,
+	}
+	// Meilisearch geo filters (_geoRadius) match on the reserved _geo
+	// object, not on arbitrary lat/lon fields — only attach it when the
+	// event actually carries coordinates (Avro null → Go nil, not 0).
+	if lat, ok := data["lat"].(float64); ok {
+		if lon, ok := data["lon"].(float64); ok {
+			doc["_geo"] = map[string]any{"lat": lat, "lng": lon}
+		}
+	}
+	// How the lat/lon above were resolved: "location" is the deterministic
+	// spread around the location row's centroid, "street"/"seller" once the
+	// sell page can place a pin (docs/plans/listing-pins.md). Display-only —
+	// the maps label exactness with it — so it is never added to the
+	// filterable/sortable sets. Docs written before the field existed carry
+	// no value, and "location" is the safe reading (never "exact").
+	pinSource := sharedavro.GetString(data, "pin_source")
+	if pinSource == "" {
+		pinSource = "location"
+	}
+	doc["pin_source"] = pinSource
+	// Display-only location enrichment: stamp the location row's name and
+	// type (neighbourhood vs city) so map popups and cards can show
+	// "Osijek". Docs written before the enrichment carried no
+	// location_name — consumers render gracefully without it until the
+	// listing is re-published.
+	if loc, ok := c.Taxonomy.Location(sharedavro.GetString(data, "location_id")); ok {
+		doc["location_name"] = loc.Name
+		doc["location_type"] = loc.Type
+	}
+	if attrs := typedAttrs(data, schema); len(attrs) > 0 {
+		doc["attrs"] = attrs
+		// Card attrs: the category's curated keys (or derived fallback)
+		// rendered as label/value pairs for listing cards. Display-only:
+		// never added to filterable/sortable sets.
+		if cards := cardAttrsFor(attrs, schema, c.Taxonomy.CardAttrs(sharedavro.GetString(data, "category_id"))); len(cards) > 0 {
+			doc["card_attrs"] = cards
+		}
+	}
+	return doc
+}
+
+// hiddenStatus is the status half of the visibility rule: these three states
+// are mirrored in the index but never advertised. `sold` is NOT hidden here —
+// it leaves the results when its grace deadline passes, which the filter's
+// visible_until term decides.
+func hiddenStatus(status string) bool {
+	switch status {
+	case "expired", "paused", "suspended":
+		return true
+	default:
+		return false
 	}
 }
 

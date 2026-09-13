@@ -46,6 +46,12 @@ func TestPublishCreatedWritesMessage(t *testing.T) {
 	}
 	msg := w.messages[0]
 
+	// The topic is the event name, so a created event can only land on
+	// users.created.
+	if msg.Topic != "users.created" {
+		t.Fatalf("topic = %q, want users.created", msg.Topic)
+	}
+
 	// Key: Confluent-wrapped string key with key schema ID 2.
 	wantKey := sharedavro.EncodeStringKey(evt.ID, 2)
 	if string(msg.Key) != string(wantKey) {
@@ -79,5 +85,70 @@ func TestClosePropagates(t *testing.T) {
 	p := publisher.NewWithWriter(w)
 	if err := p.Close(); err != nil {
 		t.Fatalf("close: %v", err)
+	}
+}
+
+// TestPublishUpdatedWritesMessage covers the topic nothing had ever published:
+// same schema as users.created, type symbol "updated", and the update must not
+// be written to the created topic (a consumer counting signups would read it as
+// one).
+func TestPublishUpdatedWritesMessage(t *testing.T) {
+	w := &fakeWriter{}
+	p := publisher.NewWithWriter(w)
+
+	evt := model.UserEvent{
+		ID:          "usr-1",
+		Email:       "alice@example.com",
+		Name:        "Alice",
+		AccountType: "business",
+		CreatedAt:   time.Now().UTC().Truncate(time.Second),
+	}
+	if err := p.PublishUpdated(context.Background(), evt); err != nil {
+		t.Fatalf("publish updated: %v", err)
+	}
+	if len(w.messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(w.messages))
+	}
+	msg := w.messages[0]
+	if msg.Topic != "users.updated" {
+		t.Fatalf("topic = %q, want users.updated", msg.Topic)
+	}
+	if string(msg.Key) != string(sharedavro.EncodeStringKey(evt.ID, 2)) {
+		t.Fatalf("key = %x, want the user id keyed with schema ID 2", msg.Key)
+	}
+
+	raw, err := sharedavro.DecodeKafka(sharedavro.UserEventSchema(), msg.Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if got := sharedavro.GetString(raw, "type"); got != "updated" {
+		t.Errorf("type = %q, want updated", got)
+	}
+	if got := sharedavro.GetString(raw, "id"); got != evt.ID {
+		t.Errorf("id = %q, want %q", got, evt.ID)
+	}
+	if got := sharedavro.GetString(raw, "account_type"); got != "business" {
+		t.Errorf("account_type = %q, want business", got)
+	}
+	if got := sharedavro.GetInt64(raw, "created_at"); got != evt.CreatedAt.Unix() {
+		t.Errorf("created_at = %d, want %d", got, evt.CreatedAt.Unix())
+	}
+}
+
+// TestPublishUpdatedDefaultsAccountType: the schema's account_type default only
+// applies when the field is absent, and an empty string would be written as "".
+func TestPublishUpdatedDefaultsAccountType(t *testing.T) {
+	w := &fakeWriter{}
+	p := publisher.NewWithWriter(w)
+
+	if err := p.PublishUpdated(context.Background(), model.UserEvent{ID: "usr-1", CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatalf("publish updated: %v", err)
+	}
+	raw, err := sharedavro.DecodeKafka(sharedavro.UserEventSchema(), w.messages[0].Value)
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if got := sharedavro.GetString(raw, "account_type"); got != "person" {
+		t.Errorf("account_type = %q, want person", got)
 	}
 }

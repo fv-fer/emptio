@@ -42,6 +42,12 @@ services:
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # How often the in-process expiry sweeper runs. 60 s is well below the
+      # granularity anyone notices (a listing is invisible at its deadline
+      # whether or not the sweeper has run — this only keeps the stored status
+      # honest). Set to 0 to disable it and drive the sweep from outside with
+      # `make sweep`.
+      LISTINGS_SWEEP_INTERVAL: ${LISTINGS_SWEEP_INTERVAL:-60s}
     ports:
       - "8092:8080"
     depends_on:
@@ -131,6 +137,44 @@ services:
       postgres:
         condition: service_healthy
       redpanda:
+        condition: service_healthy
+
+  # One-shot expiry sweep (make sweep): the same pass the listings daemon runs
+  # on its ticker (LISTINGS_SWEEP_INTERVAL), run once on demand. The "tools"
+  # profile keeps it (and verify-search) out of `make up`, which must never
+  # start a job that is supposed to run and exit.
+  sweep:
+    build:
+      context: ..
+      dockerfile: services/listings/Dockerfile
+      target: sweep
+    profiles: ["tools"]
+    environment:
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+
+  # One-shot index reconciliation (make verify-search): listings per root
+  # category vs Meilisearch documents per index. Exits 1 when they disagree.
+  verify-search:
+    build:
+      context: ..
+      dockerfile: services/listings/Dockerfile
+      target: verify-search
+    profiles: ["tools"]
+    environment:
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/listings?sslmode=disable
+      MEILI_URL: http://meilisearch:7700
+      MEILI_API_KEY: emptio
+    depends_on:
+      postgres:
+        condition: service_healthy
+      meilisearch:
         condition: service_healthy
 
   # One-shot street-name loader (make load-streets): converges the streets table
@@ -266,6 +310,10 @@ services:
         # the vector tiles it references — from the self-hosted Martin
         # container (docker/maps.yml, its own host port, never the gateway).
         NEXT_PUBLIC_MAP_STYLE_URL: ${NEXT_PUBLIC_MAP_STYLE_URL:-http://localhost:3005/style/bright}
+        # Public client ids for "Continue with Google/Facebook" (baked into the
+        # browser bundle). Empty = the buttons render disabled with the reason.
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+        NEXT_PUBLIC_FACEBOOK_APP_ID: ${NEXT_PUBLIC_FACEBOOK_APP_ID:-}
     environment:
       # Server components resolve the gateway inside the compose network.
       GATEWAY_URL: http://api-gateway:8080

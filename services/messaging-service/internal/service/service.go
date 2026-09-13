@@ -147,9 +147,17 @@ func (s *Service) ConversationIDs(ctx context.Context, userID string) ([]string,
 // SendMessage persists a message (optionally joined to an uploaded
 // attachment), publishes messages.created (logged, not fatal), and fans it
 // out to the conversation's Redis chat channel.
-func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text, attachmentID string) (*model.Message, error) {
+//
+// `kind` + `listingID` are the sale-confirmation marker: an ordinary message is
+// text with no listing, a MessageKindSaleConfirmation message names the listing
+// the recipient is asked to confirm. See messageKindFor.
+func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error) {
 	if text == "" || strings.TrimSpace(text) == "" {
 		return nil, sharederrors.ErrInvalidInput("text is required")
+	}
+	kind, err := messageKindFor(kind, listingID)
+	if err != nil {
+		return nil, err
 	}
 	ok, err := s.repo.IsParticipant(ctx, conversationID, userID)
 	if err != nil {
@@ -163,6 +171,8 @@ func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text,
 		ConversationID: conversationID,
 		SenderID:       userID,
 		Text:           text,
+		Kind:           kind,
+		ListingID:      listingID,
 		CreatedAt:      time.Now().UTC(),
 	}
 	if attachmentID != "" {
@@ -187,13 +197,20 @@ func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text,
 		s.logger.Error("publish messages.created", "error", err, "id", m.ID)
 	}
 	// Live fanout: Redis pub/sub carries the message to both participants.
+	// kind/listing_id ride along because the chat draws the "confirm this
+	// sale" button from them — a frame without them would be the same message
+	// minus its button for whoever is reading it live.
 	payload := map[string]any{
 		"type":            "message",
 		"id":              m.ID,
 		"conversation_id": conversationID,
 		"sender_id":       userID,
 		"text":            text,
+		"kind":            kind,
 		"created_at":      m.CreatedAt.Unix(),
+	}
+	if listingID != nil {
+		payload["listing_id"] = *listingID
 	}
 	if m.Attachment != nil {
 		payload["attachment"] = m.Attachment
@@ -205,6 +222,30 @@ func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text,
 		s.logger.Error("redis publish message", "error", err, "id", m.ID)
 	}
 	return m, nil
+}
+
+// messageKindFor validates and normalizes a message kind: an empty kind is an
+// ordinary text message, matching the column default. A sale_confirmation
+// without its listing would render a button that cannot record anything, and a
+// listing_id on ordinary text is refused rather than ignored so the field keeps
+// exactly one meaning.
+func messageKindFor(kind string, listingID *string) (string, error) {
+	if kind == "" {
+		kind = model.MessageKindText
+	}
+	switch kind {
+	case model.MessageKindText:
+		if listingID != nil {
+			return "", sharederrors.ErrInvalidInput("listing_id is only allowed on a sale_confirmation message")
+		}
+	case model.MessageKindSaleConfirmation:
+		if listingID == nil || strings.TrimSpace(*listingID) == "" {
+			return "", sharederrors.ErrInvalidInput("listing_id is required for a sale_confirmation message")
+		}
+	default:
+		return "", sharederrors.ErrInvalidInput("kind must be text or sale_confirmation")
+	}
+	return kind, nil
 }
 
 // loadAttachmentFor verifies the attachment belongs to the conversation and

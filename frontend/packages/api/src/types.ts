@@ -6,11 +6,73 @@ export interface AuthUser {
   name?: string;
   account_type: "person" | "business";
   created_at?: string;
+  /** E.164-ish phone the seller published (null/absent when never set). */
+  phone?: string | null;
+  /** Always false today: there is no SMS provider in this stack, so the
+   *  settings page says "nije potvrđen" instead of faking a checkmark. */
+  phone_verified?: boolean;
+  /** Whether buyers may see the phone on the seller's listings (default true).
+   *  Honoured server-side: with false, GET /sellers/{id} returns no phone key
+   *  at all, so no client bug can leak a hidden number. */
+  show_phone?: boolean;
+  /** False for a Google/Facebook-only account (which sets its first password
+   *  in settings rather than confirming the old one). */
+  has_password?: boolean;
+  provider_links?: ProviderLink[];
+}
+
+/** One connected sign-in provider, as shown in "Povezani računi". The e-mail
+ *  is the provider's own address, stored so the row can say WHICH account is
+ *  connected — it is display/audit data, never a login key. */
+export interface ProviderLink {
+  provider: "google" | "facebook";
+  email?: string;
+  linked_at?: string;
 }
 
 export interface Tokens {
   access_token: string;
   refresh_token: string;
+}
+
+/** One confirmed sale as its seller sees it (GET /api/v1/me/sales). */
+export interface ConfirmedSale {
+  listing_id: string;
+  title: string;
+  buyer_id: string;
+  confirmed_at: string;
+}
+
+/** How many listings the seller may still take down by hand this month. The
+ *  rule exists so that "ukloni" is not the reflex and "prodano" is. */
+export interface RemovalQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+  window_days: number;
+  resets_at: string;
+}
+
+/** The public seller profile behind the seller card
+ *  (GET /api/v1/sellers/{id}). `phone` is absent unless the seller publishes
+ *  it, and e-mail is never part of this payload. */
+export interface SellerProfile {
+  id: string;
+  name?: string;
+  /** The number of DISTINCT people who have confirmed buying from this seller
+   *  — five sales to two people is two, not five. */
+  verified_sales?: number;
+  member_since?: string;
+  phone?: string;
+}
+
+/** One duration tier from GET /api/v1/listings/durations — the server is the
+ *  authority on what it accepts, so the sell page cannot drift from it. */
+export interface DurationOption {
+  /** 30 | 60 | 90, or 0 for unlimited. */
+  days: number;
+  /** 0 while every tier is free (payments are a later phase). */
+  price_cents: number;
 }
 
 export interface Category {
@@ -68,7 +130,39 @@ export interface Listing {
    *  Never geocoded: the map point comes from pin_source below, not this text. */
   street?: string;
   seller_id?: string;
-  status?: "active" | "sold" | "archived";
+  /** The buyer the seller named when marking it sold (absent = "somebody
+   *  else"). Naming is a claim, not proof: only `sale_confirmed_at` — set by
+   *  that buyer's own confirmation — counts towards the seller's record. */
+  sold_to_user_id?: string | null;
+  sale_confirmed_at?: string | null;
+  /** The STORED state. Six values: pause (seller's holiday) and suspended
+   *  (moderator's review) are different things, and `archived` is retired —
+   *  it is kept in the union only so an old cached payload cannot break the
+   *  type (the server never sends it any more). */
+  status?: ListingStatus;
+  /** What the SERVER says the listing is right now, derived per read: an
+   *  `active` row whose deadline has passed reads as `expired` before any
+   *  sweeper has run. Clients format this and never decide visibility — a
+   *  device with a wrong clock cannot make an expired ad look live. */
+  state?: ListingState;
+  /** The tier the seller chose: 30 | 60 | 90, or 0 for unlimited. */
+  duration_days?: number;
+  /** When the seller's duration runs out (null = unlimited). */
+  expires_at?: string | null;
+  /** When advertising stops: equal to expires_at while active, and
+   *  sold_at + 24 h once the listing sells. */
+  visible_until?: string | null;
+  /** End of a seller's holiday pause — the listing returns by itself. */
+  paused_until?: string | null;
+  sold_at?: string | null;
+  /** Start of a moderator's review. A suspension has NO end date: only an
+   *  approve or a reject changes it, which is why the UI shows "na pregledu
+   *  od {date}" and offers the seller no action. */
+  suspended_at?: string | null;
+  suspension_reason?: string | null;
+  /** Whole days left on the listing's own duration, rounded up; null for an
+   *  unlimited listing. The server computes it — see `state`. */
+  days_left?: number | null;
   attributes?: Record<string, string>;
   // Display-only key/label/value triples for listing cards, enriched by the
   // search consumer from the category's curated card_attrs schema. unit is
@@ -90,6 +184,16 @@ export interface Listing {
   created_at?: string;
   updated_at?: string;
 }
+
+/** A listing's stored state. Six values, and the pair a reader must not
+ *  confuse: `paused` is the seller's holiday (it comes back by itself when
+ *  paused_until passes), `suspended` is a moderator's review (it comes back
+ *  only when somebody decides). */
+export type ListingState = "active" | "sold" | "expired" | "paused" | "suspended" | "removed";
+
+/** The stored status, plus the retired `archived` symbol that only an old
+ *  cached payload can still carry. */
+export type ListingStatus = ListingState | "archived";
 
 /** Provenance of a listing's map point — see Listing.pin_source. */
 export type PinSource = "seller" | "street" | "location";
@@ -131,6 +235,18 @@ export interface ListingWrite {
   pin_lat?: number;
   pin_lon?: number;
   pin_source?: PinSource;
+  /** Duration tier (30 | 60 | 90, 0 = unlimited). Absent means the server's
+   *  default of 30 days; an explicit 0 is a real choice, not a missing key. */
+  duration_days?: number;
+}
+
+/** The only fields a published listing still accepts (PATCH
+ *  /api/v1/listings/{id}). Changing anything else — the title, the category,
+ *  the photos — is bait-and-switch on somebody who already viewed the ad, so
+ *  the server answers 409; re-sending an identical value is a no-op. */
+export interface ListingEdit {
+  price_cents?: number;
+  description?: string;
 }
 
 export interface RecommendationPage {
@@ -144,6 +260,11 @@ export interface Conversation {
   listing_id?: string;
   buyer_id?: string;
   seller_id?: string;
+  /** The buyer the seller named when marking it sold (absent = "somebody
+   *  else"). Naming is a claim, not proof: only `sale_confirmed_at` — set by
+   *  that buyer's own confirmation — counts towards the seller's record. */
+  sold_to_user_id?: string | null;
+  sale_confirmed_at?: string | null;
   participants?: string[];
   last_message_at?: string;
 }
@@ -162,6 +283,12 @@ export interface Message {
   /** The service names the payload field `text` (HTTP + WS frames). */
   text: string;
   body?: string; // legacy alias, kept for older cached shapes
+  /** `sale_confirmation` marks the message a seller sends when they mark a
+   *  listing sold and name the buyer: the chat renders a "confirm this sale"
+   *  button on it, and only that buyer may press it. */
+  kind?: "text" | "sale_confirmation";
+  /** The listing a `sale_confirmation` message is about. */
+  listing_id?: string;
   attachment?: ChatAttachment;
   created_at: string;
 }

@@ -52,6 +52,11 @@ func SchemaJSON(name string) (string, error) {
 
 func ListingEventSchema() *avro.RecordSchema       { return mustSchema("listing_event") }
 func ListingReportEventSchema() *avro.RecordSchema { return mustSchema("listing_report_event") }
+
+// SaleConfirmedEventSchema is the buyer's confirmation of a transaction
+// (listings -> auth-service): one (seller, buyer) pair is at most one verified
+// sale, so consumers must treat it as idempotent rather than as a counter bump.
+func SaleConfirmedEventSchema() *avro.RecordSchema { return mustSchema("sale_confirmed_event") }
 func UserViewedEventSchema() *avro.RecordSchema    { return mustSchema("user_viewed_event") }
 func UserEventSchema() *avro.RecordSchema          { return mustSchema("user_event") }
 func MediaEventSchema() *avro.RecordSchema         { return mustSchema("media_event") }

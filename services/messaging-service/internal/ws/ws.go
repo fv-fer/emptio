@@ -41,7 +41,7 @@ func NewSubscriber(ps *redis.PubSub) *Subscriber { return &Subscriber{ps: ps} }
 // ChatService is the messaging service surface the WS handler needs.
 type ChatService interface {
 	ConversationIDs(ctx context.Context, userID string) ([]string, error)
-	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID string) (*model.Message, error)
+	SendMessage(ctx context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error)
 	RelayTyping(ctx context.Context, conversationID, senderID string)
 }
 
@@ -137,7 +137,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			// Persist + Kafka + Redis fanout all happen in the service; the
 			// other participant receives it via their channel subscription.
-			h.svc.SendMessage(ctx, userID, f.ConversationID, f.Text, f.AttachmentID)
+			// Sockets carry plain chat text: a sale-confirmation request is
+			// posted over REST by the seller's client, and reaches the buyer
+			// here as a fanout frame carrying kind/listing_id.
+			h.svc.SendMessage(ctx, userID, f.ConversationID, f.Text, f.AttachmentID, model.MessageKindText, nil)
 		case "typing":
 			if f.ConversationID == "" {
 				continue

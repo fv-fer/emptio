@@ -2,15 +2,19 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { gw } from "@/lib/gateway";
 import { price } from "@emptio/api";
+import type { ListingState } from "@emptio/api";
 import { Gallery } from "@/components/gallery";
 import { MessageSeller } from "@/components/message-seller";
 import { RecordView } from "@/components/record-view";
 import { AttrIcon } from "@/components/attr-icon";
 import { ListingLocationMap } from "@/components/listing-location-map";
+import { ListingStateBanner } from "@/components/listing-state-banner";
+import { OwnerListingBar } from "@/components/owner-listing-bar";
+import { SellerContact } from "@/components/seller-contact";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
   FILTERS_NO, FILTERS_YES, LISTING_POSTED_META, MAP_LOCATION_UNAVAILABLE,
-  PICKUP_LOCATION_HEADING, SAFETY_NOTE, SELLER_LABEL, CONDITION_LABELS,
+  PICKUP_LOCATION_HEADING, SAFETY_NOTE, CONDITION_LABELS, SOLD_BADGE,
 } from "@emptio/i18n";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +32,13 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const fmtVal = (v: string) => (v === "true" ? FILTERS_YES : v === "false" ? FILTERS_NO : v);
   const condLabel = CONDITION_LABELS[l.condition ?? ""] ?? l.condition ?? "";
   const posted = l.created_at ? new Date(l.created_at).toLocaleDateString("hr-HR") : "";
+  // The SERVER's state, not a client-side guess: it is derived per read, so an
+  // ad whose deadline just passed is already "expired" here even if no sweeper
+  // has run. Everything below keys off it.
+  // `l.status` can still carry the retired "archived" symbol from an old
+  // cached payload; it means exactly what "removed" means now.
+  const state: ListingState = l.state ?? (l.status === "archived" ? "removed" : l.status) ?? "active";
+  const offOffer = state === "expired" || state === "paused" || state === "suspended" || state === "removed";
 
   return (
     <div className="section">
@@ -38,9 +49,21 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         <span>{l.title}</span>
       </nav>
 
+      <OwnerListingBar sellerId={l.seller_id} state={state} />
+      <ListingStateBanner
+        state={state}
+        since={state === "suspended" ? l.suspended_at : l.expires_at}
+        reason={l.suspension_reason}
+      />
+
       <div className="grid-2-1">
         <div style={{ minWidth: 0 }}>
-          <Gallery images={l.image_urls ?? []} title={l.title} />
+          {/* A sold listing keeps its photos readable during the grace window,
+              but desaturated: the ad is no longer an offer, and nobody should
+              have to read a badge to see that. */}
+          <div className={state === "sold" ? "sold-dim" : undefined}>
+            <Gallery images={l.image_urls ?? []} title={l.title} />
+          </div>
 
           <h1 style={{ marginTop: 26 }}>{l.title}</h1>
           <p className="meta" style={{ marginTop: 8 }}>
@@ -101,17 +124,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
 
         <aside className="buy-card">
           <div className="price-xl">{price(l.price_cents, CURRENCY_SYMBOL)}</div>
-          {condLabel && <span className="pill-cond">{condLabel}</span>}
-          <MessageSeller listingId={l.id} sellerId={l.seller_id} />
-          {l.seller_id ? (
-            <div className="seller-row">
-              <span className="avatar">{l.seller_id.slice(0, 2).toUpperCase()}</span>
-              <div>
-                <strong style={{ fontSize: 14 }}>{SELLER_LABEL}</strong>
-                <p className="meta">{l.seller_id.slice(0, 12)}</p>
-              </div>
-            </div>
-          ) : null}
+          {state === "sold" ? <span className="pill-cond">{SOLD_BADGE}</span> : condLabel ? <span className="pill-cond">{condLabel}</span> : null}
+          <MessageSeller listingId={l.id} sellerId={l.seller_id} disabledReason={offOffer ? state : undefined} />
+          {l.seller_id ? <SellerContact sellerId={l.seller_id} fallbackName={undefined} /> : null}
           <p className="meta" style={{ fontSize: 11.5 }}>{SAFETY_NOTE}</p>
         </aside>
       </div>

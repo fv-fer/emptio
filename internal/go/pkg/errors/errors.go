@@ -11,6 +11,7 @@ const (
 	ErrCodeInvalidInput Code = "invalid_input"
 	ErrCodeNotFound     Code = "not_found"
 	ErrCodeConflict     Code = "conflict"
+	ErrCodeForbidden    Code = "forbidden"
 	ErrCodeInternal     Code = "internal"
 )
 
@@ -42,6 +43,22 @@ func (e *AppError) HTTPStatus() int {
 // ErrInvalidInput is a constructor, not a sentinel — match with errors.As.
 func ErrInvalidInput(msg string) *AppError {
 	return &AppError{Code: ErrCodeInvalidInput, Message: msg}
+}
+
+// ErrConflictMsg is the conflict counterpart: a sentinel cannot carry a
+// sentence, and some conflicts (a suspended listing, an edit that touches a
+// field a published listing no longer accepts) have to explain themselves to
+// the person reading the screen, in their language.
+func ErrConflictMsg(msg string) *AppError {
+	return &AppError{Code: ErrCodeConflict, Message: msg}
+}
+
+// ErrForbidden is the one 403 this product uses on purpose: the caller is
+// identifiable and the action is theirs alone to take (only the named buyer of a
+// listing may confirm that sale). Ownership failures on somebody else's listing
+// stay 404s, because those must not confirm that an id exists.
+func ErrForbidden(msg string) *AppError {
+	return &AppError{Code: ErrCodeForbidden, Message: msg, Status: http.StatusForbidden}
 }
 
 var ErrNotFound = &AppError{Code: ErrCodeNotFound, Message: "not found"}

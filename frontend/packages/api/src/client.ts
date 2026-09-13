@@ -1,8 +1,9 @@
 import type {
-  AttributeField, AuthUser, Category, ChatAttachment, Conversation, Listing,
+  AttributeField, AuthUser, Category, ChatAttachment, ConfirmedSale,
+  Conversation, DurationOption, Listing, ListingEdit, ListingState,
   ListingWrite, LocationNode, MediaAsset, Message, RecommendationPage,
-  RecommendationQuery, SearchQuery, Street, Tokens, VehicleEngine,
-  VehicleManufacturer, VehicleModel,
+  RecommendationQuery, RemovalQuota, SearchQuery, SellerProfile, Street,
+  Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
 } from "./types";
 
 export interface GatewayOptions {
@@ -15,11 +16,27 @@ export interface GatewayOptions {
 
 type Query = Record<string, string | number | boolean | undefined>;
 
-/** Non-OK gateway response; carries the HTTP status for status-based handling. */
+/** Non-OK gateway response; carries the HTTP status for status-based handling,
+ *  plus the server's own sentence when it sent one. Some conflicts have to
+ *  explain themselves to the person reading the screen (an edit that touches a
+ *  field a published listing no longer accepts), and that sentence is written
+ *  by the service, in Croatian, precisely so the UI can show it verbatim. */
 export class ApiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(message: string, readonly status?: number, readonly serverMessage?: string) {
     super(message);
     this.name = "ApiError";
+  }
+}
+
+/** Pull `{"code","message"}` out of an error body; undefined when the body is
+ *  not the service error contract (a proxy error page, an empty 502, …). */
+function serverMessageOf(raw: string): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { message?: unknown };
+    return typeof parsed.message === "string" && parsed.message ? parsed.message : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -49,7 +66,11 @@ export class GatewayClient {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new ApiError("gateway " + res.status + " on " + path + (body ? ": " + body.slice(0, 200) : ""), res.status);
+      throw new ApiError(
+        "gateway " + res.status + " on " + path + (body ? ": " + body.slice(0, 200) : ""),
+        res.status,
+        serverMessageOf(body),
+      );
     }
     if (res.status === 204) return undefined as T;
     const ct = res.headers.get("content-type") ?? "";
@@ -80,6 +101,46 @@ export class GatewayClient {
   }
   me() {
     return this.request<AuthUser>("/api/v1/auth/me");
+  }
+
+  /** Settings: display name, phone and the "show my number" switch. Omitted
+   *  keys are left alone (the service decodes pointers), and an empty phone
+   *  string clears the number. */
+  updateMe(body: { name?: string; phone?: string; show_phone?: boolean }) {
+    return this.request<AuthUser>("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(body) });
+  }
+
+  /** Sets a password. `current_password` is required only when one already
+   *  exists — a Google/Facebook-only account sets its FIRST password here. */
+  changePassword(body: { current_password?: string; new_password: string }) {
+    return this.request<void>("/api/v1/auth/password", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** Connects a provider to THIS account. The provider access token comes from
+   *  the provider's own SDK (see lib/providers.ts); the service verifies it and
+   *  refuses with 409 when that identity already belongs to somebody else —
+   *  explicit linking never merges two accounts. */
+  linkProvider(provider: "google" | "facebook", accessToken: string) {
+    return this.request<AuthUser>("/api/v1/auth/providers/" + provider + "/link", {
+      method: "POST",
+      body: JSON.stringify({ access_token: accessToken }),
+    });
+  }
+
+  /** Disconnects a provider. The service refuses with 409 when it is the last
+   *  way in (no password, no other provider) — otherwise one misclick locks
+   *  the owner out of their own account. */
+  unlinkProvider(provider: "google" | "facebook") {
+    return this.request<AuthUser>("/api/v1/auth/providers/" + provider, { method: "DELETE" });
+  }
+
+  /** Signs in with a provider access token ("Continue with Google"). The
+   *  provider travels in the body — the route is POST /api/v1/auth/oauth. */
+  oauthLogin(provider: "google" | "facebook", accessToken: string) {
+    return this.request<{ user: AuthUser; tokens: Tokens }>("/api/v1/auth/oauth", {
+      method: "POST",
+      body: JSON.stringify({ provider, access_token: accessToken }),
+    });
   }
 
   // ── catalog / taxonomy ── (gateway wraps collections in named envelopes)
@@ -148,8 +209,99 @@ export class GatewayClient {
   }
   // The caller's own listings (every status, newest first) with their
   // unique-view counters — the account-page "Moji oglasi" read (owner-only).
+  // Each row carries its derived `state`, its deadlines and `days_left`.
   myListings() {
     return this.request<Listing[]>("/api/v1/me/listings");
+  }
+
+  /** The duration tiers the server accepts. The sell page renders these
+   *  instead of hard-coding its own list, so the two cannot drift. */
+  durations() {
+    return this.request<{ durations: DurationOption[] }>("/api/v1/listings/durations")
+      .then((r) => r.durations ?? []);
+  }
+
+  /** The only edit a published listing accepts: price and description. The
+   *  server answers 409 with a Croatian sentence for anything else, which the
+   *  dialog shows verbatim — see `editListing`'s caller. */
+  editListing(id: string, edit: ListingEdit) {
+    return this.request<Listing>("/api/v1/listings/" + id, {
+      method: "PATCH",
+      body: JSON.stringify(edit),
+    });
+  }
+
+  /** A seller's own state change. `sold`, `removed` and a resume
+   *  (`status: "active"`) take no extra argument; `paused` requires `days`
+   *  (1, 3 or 7). `expired` and `suspended` are rejected by the server for
+   *  everyone: a deadline expires a listing, and suspension is a moderator's
+   *  decision on an admin-only route. */
+  setListingStatus(id: string, status: ListingState, days?: number) {
+    return this.request<Listing>("/api/v1/listings/" + id + "/status", {
+      method: "PATCH",
+      body: JSON.stringify(days == null ? { status } : { status, days }),
+    });
+  }
+
+  /** Marks a listing sold. `buyerId` names the person who bought it (picked
+   *  from the people who messaged the seller); omitting it means "sold to
+   *  somebody else", which is a first-class answer, not a lesser one.
+   *
+   *  Naming somebody is a claim: only that buyer can CONFIRM the sale, and only
+   *  confirmations count towards the seller's verified-sale total. */
+  saleListing(id: string, buyerId?: string) {
+    return this.request<Listing>("/api/v1/listings/" + id + "/sale", {
+      method: "POST",
+      body: JSON.stringify(buyerId ? { buyer_id: buyerId } : {}),
+    });
+  }
+
+  /** The named buyer confirms the transaction (from the chat). Only ever
+   *  accepted from them — anybody else gets 403 — and only once. */
+  confirmSale(id: string) {
+    return this.request<Listing>("/api/v1/listings/" + id + "/confirm-sale", { method: "POST" });
+  }
+
+  /** The caller's confirmed sales newer than `since` — the read behind the
+   *  confetti: the seller waits on their account page, the buyer confirms, and
+   *  the next poll brings the news. */
+  mySales(since?: string) {
+    return this.request<{ sales: ConfirmedSale[] }>(
+      "/api/v1/me/sales" + GatewayClient.qs({ since }),
+    ).then((r) => r.sales ?? []);
+  }
+
+  /** Take-downs left this month (5 per 30 days). Shown beside the remove
+   *  button so the limit is visible instead of a surprise 409. */
+  removalQuota() {
+    return this.request<RemovalQuota>("/api/v1/me/removal-quota");
+  }
+
+  /** "Objavi ponovno": republish an EXPIRED listing with a fresh duration
+   *  (its own tier when omitted). `removed` is final — the server answers 409,
+   *  and the UI does not offer the button. */
+  renewListing(id: string, durationDays?: number) {
+    return this.request<Listing>("/api/v1/listings/" + id + "/renew", {
+      method: "POST",
+      body: JSON.stringify(durationDays == null ? {} : { duration_days: durationDays }),
+    });
+  }
+
+  /** A seller's ADVERTISED listings — the read behind /seller/{id}. It is the
+   *  ordinary public browse narrowed to one person, so the same visibility rule
+   *  applies: an expired, paused or removed ad of theirs is not here either. */
+  sellerListings(sellerId: string, limit = 48) {
+    return this.request<Listing[]>(
+      "/api/v1/listings" + GatewayClient.qs({ seller_id: sellerId, limit }),
+    );
+  }
+
+  /** The public seller card: what the listing page shows about the person, and
+   *  what /seller/{id} renders as its header. Deliberately needs no session —
+   *  a stranger must be able to call about the ad — and the phone is absent
+   *  unless the seller publishes it. The e-mail is never part of this payload. */
+  sellerProfile(id: string) {
+    return this.request<SellerProfile>("/api/v1/sellers/" + encodeURIComponent(id));
   }
 
   // ── media ── media-service (multipart; returns asset with webp variants)
@@ -192,6 +344,16 @@ export class GatewayClient {
     return this.request<Message>("/api/v1/conversations/" + conversationId + "/messages", {
       method: "POST",
       body: JSON.stringify(attachmentId ? { text, attachment_id: attachmentId } : { text }),
+    });
+  }
+
+  /** The message a seller sends when they name the buyer: it carries the
+   *  listing id and the `sale_confirmation` kind, which is what makes the chat
+   *  draw the confirm button for that buyer instead of plain text. */
+  sendSaleConfirmation(conversationId: string, listingId: string, text: string) {
+    return this.request<Message>("/api/v1/conversations/" + conversationId + "/messages", {
+      method: "POST",
+      body: JSON.stringify({ text, kind: "sale_confirmation", listing_id: listingId }),
     });
   }
 

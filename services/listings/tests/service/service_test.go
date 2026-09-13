@@ -64,6 +64,29 @@ type mockRepo struct {
 	streetQuery        string
 	streetCity         string
 	streetLimit        int
+	// lifecycle recording
+	transitions       []string
+	sweeps            []string
+	expireIDs         []string
+	resumeIDs         []string
+	docCounts         map[string]int
+	gotDays           int
+	gotReason         string
+	gotBrowse         model.BrowseQuery
+	transitionErr     error
+	transitionRefused bool
+	sweepErr          error
+	lockBusy          bool
+	lockErr           error
+	lockReleased      bool
+	sweepNow          *time.Time
+	gotBuyer          string
+	sales             []model.ConfirmedSale
+	salesErr          error
+	retireIDs         []string
+	removals          []string
+	removalCount      *int
+	removalErr        error
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -83,27 +106,259 @@ func (m *mockRepo) GetByID(_ context.Context, id string) (*model.Listing, error)
 	return &cp, nil
 }
 
-func (m *mockRepo) List(_ context.Context, locationID, categoryID string) ([]model.Listing, error) {
+func (m *mockRepo) List(_ context.Context, q model.BrowseQuery) ([]model.Listing, error) {
+	m.gotBrowse = q
 	return m.listings, m.listErr
 }
 
-func (m *mockRepo) Update(_ context.Context, l *model.Listing) error {
-	m.updateCount++
-	cp := *l
-	m.updated = &cp
+// mutate applies a transition to the stored listing the way the real
+// single-statement update does, so the service's read-back observes the new
+// state. returning false mirrors "the row was not in the expected state".
+func (m *mockRepo) mutate(f func(l *model.Listing)) bool {
+	if m.listing == nil {
+		return false
+	}
+	cp := *m.listing
+	f(&cp)
 	m.listing = &cp
-	return m.updateErr
+	return true
 }
 
-func (m *mockRepo) SetStatus(_ context.Context, id, status string) error {
-	m.setCount++
-	m.statusSet = append(m.statusSet, status)
-	if m.listing != nil && m.listing.ID == id {
-		cp := *m.listing
-		cp.Status = status
-		m.listing = &cp
+func (m *mockRepo) UpdateEditable(_ context.Context, _ string, priceCents int64, description string, now time.Time) (bool, error) {
+	m.transitions = append(m.transitions, "edit")
+	if m.transitionErr != nil {
+		return false, m.transitionErr
 	}
-	return m.setStatusErr
+	if m.transitionRefused {
+		return false, nil
+	}
+	return m.mutate(func(l *model.Listing) {
+		l.PriceCents, l.Description, l.UpdatedAt = priceCents, description, now
+	}), nil
+}
+
+func (m *mockRepo) SetSold(_ context.Context, _, buyerID string) (bool, error) {
+	m.transitions = append(m.transitions, "sold")
+	m.gotBuyer = buyerID
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	now := time.Now()
+	grace := now.Add(model.SoldSearchGrace)
+	return m.mutate(func(l *model.Listing) {
+		l.Status, l.SoldAt, l.VisibleUntil, l.PausedUntil = model.StatusSold, &now, &grace, nil
+		if buyerID == "" {
+			l.SoldToUserID = nil
+		} else {
+			buyer := buyerID
+			l.SoldToUserID = &buyer
+		}
+	}), nil
+}
+
+func (m *mockRepo) ConfirmSale(_ context.Context, listingID, buyerID string) (bool, error) {
+	m.transitions = append(m.transitions, "confirm")
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	// Mirror the statement's guards: only the named buyer, and only once
+	// (the SQL has `AND sale_confirmed_at IS NULL`).
+	if m.listing == nil || m.listing.SoldToUserID == nil || *m.listing.SoldToUserID != buyerID {
+		return false, nil
+	}
+	if m.listing.SaleConfirmedAt != nil {
+		return false, nil
+	}
+	now := time.Now()
+	applied := m.mutate(func(l *model.Listing) { l.SaleConfirmedAt = &now })
+	return applied, nil
+}
+
+func (m *mockRepo) ConfirmedSalesSince(_ context.Context, _ string, since time.Time) ([]model.ConfirmedSale, error) {
+	var out []model.ConfirmedSale
+	for _, s := range m.sales {
+		if s.ConfirmedAt.After(since) {
+			out = append(out, s)
+		}
+	}
+	return out, m.salesErr
+}
+
+func (m *mockRepo) RecordRemoval(_ context.Context, sellerID, listingID string) error {
+	m.removals = append(m.removals, listingID)
+	return m.removalErr
+}
+
+func (m *mockRepo) CountRemovalsSince(_ context.Context, _ string, _ time.Time) (int, error) {
+	if m.removalCount != nil {
+		return *m.removalCount, m.removalErr
+	}
+	return len(m.removals), m.removalErr
+}
+
+func (m *mockRepo) RemoveStaleSold(_ context.Context, _ *time.Time, _ time.Duration, _ int) ([]string, error) {
+	m.sweeps = append(m.sweeps, "retire")
+	return m.retireIDs, m.sweepErr
+}
+
+func (m *mockRepo) SetPaused(_ context.Context, _ string, days int) (bool, error) {
+	m.transitions = append(m.transitions, "paused")
+	m.gotDays = days
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	now := time.Now()
+	until := now.AddDate(0, 0, days)
+	return m.mutate(func(l *model.Listing) {
+		l.Status, l.PausedUntil = model.StatusPaused, &until
+		if l.ExpiresAt != nil {
+			extended := l.ExpiresAt.AddDate(0, 0, days)
+			l.ExpiresAt, l.VisibleUntil = &extended, &extended
+		}
+	}), nil
+}
+
+func (m *mockRepo) Resume(_ context.Context, _ string) (bool, error) {
+	m.transitions = append(m.transitions, "resume")
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	return m.mutate(func(l *model.Listing) {
+		l.Status, l.PausedUntil = model.StatusActive, nil
+	}), nil
+}
+
+func (m *mockRepo) SetRemoved(_ context.Context, _ string) (bool, error) {
+	m.transitions = append(m.transitions, "removed")
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	return m.mutate(func(l *model.Listing) { l.Status, l.PausedUntil = model.StatusRemoved, nil }), nil
+}
+
+func (m *mockRepo) Renew(_ context.Context, _ string, durationDays int) (bool, error) {
+	m.transitions = append(m.transitions, "renew")
+	m.gotDays = durationDays
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	now := time.Now()
+	return m.mutate(func(l *model.Listing) {
+		l.Status, l.DurationDays, l.PausedUntil, l.SoldAt = model.StatusActive, durationDays, nil, nil
+		if durationDays == model.DurationUnlimited {
+			l.ExpiresAt, l.VisibleUntil = nil, nil
+			return
+		}
+		until := now.AddDate(0, 0, durationDays)
+		l.ExpiresAt, l.VisibleUntil = &until, &until
+	}), nil
+}
+
+func (m *mockRepo) Suspend(_ context.Context, _, reason string) (bool, error) {
+	m.transitions = append(m.transitions, "suspend")
+	m.gotReason = reason
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	now := time.Now()
+	return m.mutate(func(l *model.Listing) {
+		l.Status, l.SuspendedAt, l.SuspensionReason, l.PausedUntil = model.StatusSuspended, &now, reason, nil
+	}), nil
+}
+
+func (m *mockRepo) Approve(_ context.Context, _ string) (bool, error) {
+	m.transitions = append(m.transitions, "approve")
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	now := time.Now()
+	return m.mutate(func(l *model.Listing) {
+		// The real statement restores the remaining duration as
+		// NOW() + (expires_at - suspended_at).
+		if l.ExpiresAt != nil && l.SuspendedAt != nil {
+			restored := now.Add(l.ExpiresAt.Sub(*l.SuspendedAt))
+			l.ExpiresAt, l.VisibleUntil = &restored, &restored
+		}
+		l.Status, l.SuspendedAt, l.SuspensionReason = model.StatusActive, nil, ""
+	}), nil
+}
+
+func (m *mockRepo) Reject(_ context.Context, _, reason string) (bool, error) {
+	m.transitions = append(m.transitions, "reject")
+	m.gotReason = reason
+	if m.transitionErr != nil {
+		return false, m.transitionErr
+	}
+	if m.transitionRefused {
+		return false, nil
+	}
+	return m.mutate(func(l *model.Listing) {
+		l.Status, l.SuspendedAt = model.StatusRemoved, nil
+		if reason != "" {
+			l.SuspensionReason = reason
+		}
+	}), nil
+}
+
+func (m *mockRepo) ExpireDue(_ context.Context, now *time.Time, _ int) ([]string, error) {
+	m.sweeps = append(m.sweeps, "expire")
+	m.sweepNow = now
+	return m.expireIDs, m.sweepErr
+}
+
+func (m *mockRepo) ResumeDue(_ context.Context, now *time.Time, _ int) ([]string, error) {
+	m.sweeps = append(m.sweeps, "resume")
+	m.sweepNow = now
+	return m.resumeIDs, m.sweepErr
+}
+
+func (m *mockRepo) TrySweepLock(_ context.Context) (func(context.Context), bool, error) {
+	if m.lockErr != nil {
+		return nil, false, m.lockErr
+	}
+	if m.lockBusy {
+		return nil, false, nil
+	}
+	return func(context.Context) { m.lockReleased = true }, true, nil
+}
+
+func (m *mockRepo) DocCounts(_ context.Context) (map[string]int, error) {
+	return m.docCounts, nil
+}
+
+func (m *mockRepo) ListByIDs(_ context.Context, ids []string) ([]model.Listing, error) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var out []model.Listing
+	for _, l := range m.listings {
+		if want[l.ID] {
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }
 
 func (m *mockRepo) ListCategories(_ context.Context) ([]model.Category, error) {
@@ -231,6 +486,7 @@ type mockPub struct {
 	statusEvents  []model.ListingEvent
 	reportEvents  []model.ListingReportEvent
 	viewedEvents  []model.UserViewedEvent
+	saleEvents    []model.SaleConfirmedEvent
 }
 
 func (m *mockPub) PublishCreated(_ context.Context, evt model.ListingEvent) error {
@@ -245,6 +501,11 @@ func (m *mockPub) PublishUpdated(_ context.Context, evt model.ListingEvent) erro
 
 func (m *mockPub) PublishStatusChanged(_ context.Context, evt model.ListingEvent) error {
 	m.statusEvents = append(m.statusEvents, evt)
+	return m.err
+}
+
+func (m *mockPub) PublishSaleConfirmed(_ context.Context, evt model.SaleConfirmedEvent) error {
+	m.saleEvents = append(m.saleEvents, evt)
 	return m.err
 }
 
@@ -274,7 +535,7 @@ func TestCreateSuccess(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Road bike", "Lightweight", "used", 150000, "vehicles", "gornji-grad", "", nil, map[string]string{"brand": "cannondale"}, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Road bike", "Lightweight", "used", 150000, "vehicles", "gornji-grad", "", nil, map[string]string{"brand": "cannondale"}, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -313,7 +574,7 @@ func TestCreateUnknownLocation(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -335,7 +596,7 @@ func TestCreateStreetTrimmedAndStored(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "  Ulica grada 12  ", nil, nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "  Ulica grada 12  ", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -351,7 +612,7 @@ func TestCreateStreetWhitespaceBecomesEmpty(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	svc := newSvc(repo, &mockPub{})
 
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "   ", nil, nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "   ", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -366,7 +627,7 @@ func TestCreateStreetTooLongRejected(t *testing.T) {
 	svc := newSvc(repo, pub)
 
 	long := strings.Repeat("a", 121)
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", long, nil, nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", long, nil, nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -376,21 +637,6 @@ func TestCreateStreetTooLongRejected(t *testing.T) {
 	}
 	if len(pub.createdEvents) != 0 {
 		t.Fatal("published with overlong street")
-	}
-}
-
-func TestCreateUnknownLocationOnUpdate(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}, locExists: false}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "no-such-location", "", nil, nil, nil)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
-		t.Fatalf("expected invalid input, got %v", err)
-	}
-	if repo.updateCount != 0 {
-		t.Fatalf("repo.Update called with unknown location: %d", repo.updateCount)
 	}
 }
 
@@ -413,7 +659,7 @@ func TestCreateValidationFailures(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
-			_, err := svc.Create(context.Background(), "user-1", tc.title, "desc", "used", tc.priceCents, tc.categoryID, tc.locationID, "", nil, nil, nil)
+			_, err := svc.Create(context.Background(), "user-1", tc.title, "desc", "used", tc.priceCents, tc.categoryID, tc.locationID, "", nil, nil, nil, nil)
 			var appErr *sharederrors.AppError
 			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 				t.Fatalf("expected invalid input, got %v", err)
@@ -432,7 +678,7 @@ func TestCreateNilAttributesPersistedAsEmptyMap(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if repo.listing == nil {
@@ -450,221 +696,11 @@ func TestCreatePublishFailureLoggedNotFatal(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{err: errors.New("kafka down")}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil, nil); err != nil {
 		t.Fatalf("create must succeed despite publish failure, got %v", err)
 	}
 	if repo.createCount != 1 {
 		t.Fatalf("createCount = %d, want 1", repo.createCount)
-	}
-}
-
-func TestGetNotFound(t *testing.T) {
-	svc := newSvc(&mockRepo{}, &mockPub{})
-	_, err := svc.Get(context.Background(), "nope")
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
-		t.Fatalf("expected not found, got %v", err)
-	}
-}
-
-func TestGetSuccess(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
-	svc := newSvc(repo, &mockPub{})
-	got, err := svc.Get(context.Background(), "lst-1")
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	if got.ID != "lst-1" {
-		t.Fatalf("got %+v", got)
-	}
-}
-
-func TestList(t *testing.T) {
-	repo := &mockRepo{listings: []model.Listing{{ID: "a"}, {ID: "b"}}}
-	svc := newSvc(repo, &mockPub{})
-	got, err := svc.List(context.Background(), "osijek", "vehicles")
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("got %d listings, want 2", len(got))
-	}
-}
-
-func TestUpdateNotFound(t *testing.T) {
-	repo := &mockRepo{}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "nope", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
-		t.Fatalf("expected not found, got %v", err)
-	}
-	if repo.updateCount != 0 {
-		t.Fatal("repo.Update called for missing listing")
-	}
-}
-
-func TestUpdateNotOwner(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "other-user", Status: model.StatusActive}}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "New title", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
-		t.Fatalf("expected not found, got %v", err)
-	}
-	if repo.updateCount != 0 {
-		t.Fatal("repo.Update called for non-owner")
-	}
-	if len(pub.updatedEvents) != 0 {
-		t.Fatal("published for non-owner")
-	}
-}
-
-func TestUpdateValidationFailures(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
-	svc := newSvc(repo, &mockPub{})
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
-		t.Fatalf("expected invalid input, got %v", err)
-	}
-	if repo.updateCount != 0 {
-		t.Fatal("repo.Update called with invalid input")
-	}
-}
-
-func TestUpdateSuccess(t *testing.T) {
-	now := time.Now().UTC()
-	repo := &mockRepo{
-		listing:   withLocation(&model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, CreatedAt: now, UpdatedAt: now}),
-		locExists: true,
-	}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Mountain bike", "hardtail", "used", 99900, "bikes", "centar", "", nil, map[string]string{"size": "L"}, nil)
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if l.Title != "Mountain bike" || l.Description != "hardtail" || l.PriceCents != 99900 {
-		t.Fatalf("update not applied: %+v", l)
-	}
-	if l.CategoryID != "bikes" || l.LocationID != "centar" {
-		t.Fatalf("update not applied: %+v", l)
-	}
-	if l.Attributes["size"] != "L" {
-		t.Fatalf("attributes not applied: %+v", l.Attributes)
-	}
-	if !l.UpdatedAt.After(now) {
-		t.Fatal("updated_at should be refreshed")
-	}
-	if l.Status != model.StatusActive {
-		t.Fatalf("status changed on update: %+v", l)
-	}
-	if repo.updateCount != 1 {
-		t.Fatalf("updateCount = %d, want 1", repo.updateCount)
-	}
-	if repo.updated == nil || repo.updated.Title != "Mountain bike" {
-		t.Fatalf("repo did not receive updated listing: %+v", repo.updated)
-	}
-	if len(pub.updatedEvents) != 1 {
-		t.Fatalf("expected 1 updated event, got %d", len(pub.updatedEvents))
-	}
-	evt := pub.updatedEvents[0]
-	if evt.Type != "updated" || evt.ID != "lst-1" || evt.Title != "Mountain bike" || evt.PriceCents != 99900 {
-		t.Fatalf("unexpected event: %+v", evt)
-	}
-	if evt.CategoryID != "bikes" || evt.LocationID != "centar" {
-		t.Fatalf("unexpected event: %+v", evt)
-	}
-	if evt.Lat == nil || *evt.Lat != 45.5 || evt.Lon == nil || *evt.Lon != 18.6 {
-		t.Fatalf("event lat/lon not resolved from read-back: %+v", evt)
-	}
-}
-
-func TestSetStatusTransitions(t *testing.T) {
-	cases := []struct {
-		name    string
-		current string
-		target  string
-		wantErr sharederrors.Code
-	}{
-		{"active to sold", model.StatusActive, model.StatusSold, ""},
-		{"active to archived", model.StatusActive, model.StatusArchived, ""},
-		{"sold to archived", model.StatusSold, model.StatusArchived, ""},
-		{"sold to sold conflict", model.StatusSold, model.StatusSold, sharederrors.ErrCodeConflict},
-		{"archived to sold conflict", model.StatusArchived, model.StatusSold, sharederrors.ErrCodeConflict},
-		{"archived to archived conflict", model.StatusArchived, model.StatusArchived, sharederrors.ErrCodeConflict},
-		{"unknown status invalid", model.StatusActive, "pending", sharederrors.ErrCodeInvalidInput},
-		{"active to active invalid", model.StatusActive, model.StatusActive, sharederrors.ErrCodeInvalidInput},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			repo := &mockRepo{
-				listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: tc.current},
-			}
-			pub := &mockPub{}
-			svc := newSvc(repo, pub)
-
-			got, err := svc.SetStatus(context.Background(), "user-1", "lst-1", tc.target)
-			if tc.wantErr != "" {
-				var appErr *sharederrors.AppError
-				if !errors.As(err, &appErr) || appErr.Code != tc.wantErr {
-					t.Fatalf("expected %s, got %v", tc.wantErr, err)
-				}
-				if repo.setCount != 0 {
-					t.Fatalf("repo.SetStatus called on invalid transition: %d", repo.setCount)
-				}
-				if len(pub.statusEvents) != 0 {
-					t.Fatal("published on invalid transition")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("set status: %v", err)
-			}
-			if got.Status != tc.target {
-				t.Fatalf("status = %q, want %q", got.Status, tc.target)
-			}
-			if repo.setCount != 1 {
-				t.Fatalf("setCount = %d, want 1", repo.setCount)
-			}
-			if len(pub.statusEvents) != 1 {
-				t.Fatalf("expected 1 status event, got %d", len(pub.statusEvents))
-			}
-			evt := pub.statusEvents[0]
-			if evt.Type != "status_changed" || evt.ID != "lst-1" || evt.Status != tc.target {
-				t.Fatalf("unexpected event: %+v", evt)
-			}
-		})
-	}
-}
-
-func TestSetStatusNotOwner(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "other-user", Status: model.StatusActive}}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-	_, err := svc.SetStatus(context.Background(), "user-1", "lst-1", model.StatusSold)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
-		t.Fatalf("expected not found, got %v", err)
-	}
-	if repo.setCount != 0 {
-		t.Fatal("repo.SetStatus called for non-owner")
-	}
-	if len(pub.statusEvents) != 0 {
-		t.Fatal("published for non-owner")
-	}
-}
-
-func TestSetStatusNotFound(t *testing.T) {
-	svc := newSvc(&mockRepo{}, &mockPub{})
-	_, err := svc.SetStatus(context.Background(), "user-1", "nope", model.StatusSold)
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
-		t.Fatalf("expected not found, got %v", err)
 	}
 }
 
@@ -733,7 +769,7 @@ func TestCreateNilImageURLsPersistedAsEmptySlice(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil); err != nil {
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if repo.listing == nil {
@@ -759,7 +795,7 @@ func TestCreateInvalidImageURLs(t *testing.T) {
 		repo := &mockRepo{locExists: true}
 		pub := &mockPub{}
 		svc := newSvc(repo, pub)
-		_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, urls)
+		_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, urls, nil)
 		var appErr *sharederrors.AppError
 		if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 			t.Fatalf("urls %v: expected invalid input, got %v", urls, err)
@@ -781,7 +817,7 @@ func TestCreateValidImageURLsPassThrough(t *testing.T) {
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
 	urls := []string{"https://example.com/a.jpg", "http://localhost:8080/b.png"}
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, urls)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, urls, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -790,23 +826,6 @@ func TestCreateValidImageURLsPassThrough(t *testing.T) {
 	}
 	if repo.listing == nil || len(repo.listing.ImageURLs) != 2 || repo.listing.ImageURLs[0] != urls[0] {
 		t.Fatalf("repo did not receive image_urls: %+v", repo.listing)
-	}
-}
-
-func TestUpdateInvalidImageURLs(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, []string{"not-a-url"})
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
-		t.Fatalf("expected invalid input, got %v", err)
-	}
-	if repo.updateCount != 0 {
-		t.Fatal("repo.Update called with invalid image_urls")
-	}
-	if len(pub.updatedEvents) != 0 {
-		t.Fatal("published with invalid image_urls")
 	}
 }
 
@@ -827,7 +846,7 @@ func TestCreateValidAttributesPassSchema(t *testing.T) {
 	svc := newSvc(repo, pub)
 
 	l, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "true"}, nil)
+		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "true"}, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -847,7 +866,7 @@ func TestCreateMissingRequiredAttribute(t *testing.T) {
 	svc := newSvc(repo, &mockPub{})
 
 	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"fuel": "diesel"}, nil)
+		map[string]string{"fuel": "diesel"}, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -858,9 +877,6 @@ func TestCreateMissingRequiredAttribute(t *testing.T) {
 	if repo.createCount != 0 {
 		t.Fatal("repo.Create called with missing required attribute")
 	}
-	if len(repo.statusSet) != 0 {
-		t.Fatal("no status transitions on validation failure")
-	}
 }
 
 func TestCreateUnknownAttributeRejected(t *testing.T) {
@@ -868,7 +884,7 @@ func TestCreateUnknownAttributeRejected(t *testing.T) {
 	svc := newSvc(repo, &mockPub{})
 
 	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"mileage_km": "45000", "fuel": "diesel", "horsepower": "300"}, nil)
+		map[string]string{"mileage_km": "45000", "fuel": "diesel", "horsepower": "300"}, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -887,7 +903,7 @@ func TestCreateInvalidAttributeType(t *testing.T) {
 
 	// mileage_km is a number; a non-numeric value must be rejected.
 	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"mileage_km": "lots", "fuel": "diesel"}, nil)
+		map[string]string{"mileage_km": "lots", "fuel": "diesel"}, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -898,7 +914,7 @@ func TestCreateInvalidAttributeType(t *testing.T) {
 
 	// Boolean attribute with a non-boolean value must be rejected.
 	_, err = svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "yes"}, nil)
+		map[string]string{"mileage_km": "45000", "fuel": "diesel", "furnished": "yes"}, nil, nil)
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input for boolean attr, got %v", err)
 	}
@@ -911,7 +927,7 @@ func TestCreateUnknownCategoryRejected(t *testing.T) {
 	repo := &mockRepo{locExists: true, catExists: ptr(false)}
 	svc := newSvc(repo, &mockPub{})
 
-	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "nope", "osijek", "", nil, nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Car", "", "used", 100000, "nope", "osijek", "", nil, nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
@@ -921,68 +937,6 @@ func TestCreateUnknownCategoryRejected(t *testing.T) {
 	}
 	if repo.createCount != 0 {
 		t.Fatal("repo.Create called with unknown category")
-	}
-}
-
-func TestUpdateValidAttributesPassSchema(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
-		locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"mileage_km": "45000", "fuel": "diesel"}, nil)
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if l == nil {
-		t.Fatal("expected listing")
-	}
-	if repo.updateCount != 1 {
-		t.Fatalf("updateCount = %d, want 1", repo.updateCount)
-	}
-	if len(pub.updatedEvents) != 1 {
-		t.Fatalf("expected 1 updated event, got %d", len(pub.updatedEvents))
-	}
-}
-
-func TestUpdateInvalidAttributesRejected(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
-		locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"fuel": "diesel"}, nil) // missing required mileage_km
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
-		t.Fatalf("expected invalid input, got %v", err)
-	}
-	if repo.updateCount != 0 {
-		t.Fatal("repo.Update called with invalid attributes")
-	}
-	if len(pub.updatedEvents) != 0 {
-		t.Fatal("published with invalid attributes")
-	}
-}
-
-func TestUpdateInvalidEnumValueRejected(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
-		locExists: true, catExists: ptr(true), attrDefs: carsSchema()}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-
-	_, err := svc.Update(context.Background(), "user-1", "lst-1", "Car", "", "used", 100000, "cars", "osijek", "", nil,
-		map[string]string{"mileage_km": "45000", "fuel": "kerosene"}, nil) // not in allowed set
-	var appErr *sharederrors.AppError
-	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
-		t.Fatalf("expected invalid input, got %v", err)
-	}
-	if !strings.Contains(appErr.Message, "must be one of: diesel, petrol, electric, hybrid") {
-		t.Fatalf("message = %q, want allowed-set hint", appErr.Message)
-	}
-	if repo.updateCount != 0 {
-		t.Fatal("repo.Update called with invalid enum value")
 	}
 }
 
@@ -1081,7 +1035,7 @@ func TestCreateConditionRoundTrip(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			pub := &mockPub{}
 			svc := newSvc(repo, pub)
-			l, err := svc.Create(context.Background(), "user-1", "Bike", "", cond, 100, "vehicles", "osijek", "", nil, nil, nil)
+			l, err := svc.Create(context.Background(), "user-1", "Bike", "", cond, 100, "vehicles", "osijek", "", nil, nil, nil, nil)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}
@@ -1096,7 +1050,7 @@ func TestCreateConditionDefaultsToUsed(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "", 100, "vehicles", "osijek", "", nil, nil, nil)
+	l, err := svc.Create(context.Background(), "user-1", "Bike", "", "", 100, "vehicles", "osijek", "", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -1109,23 +1063,10 @@ func TestCreateInvalidCondition(t *testing.T) {
 	repo := &mockRepo{locExists: true}
 	pub := &mockPub{}
 	svc := newSvc(repo, pub)
-	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "refurbished", 100, "vehicles", "osijek", "", nil, nil, nil)
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "refurbished", 100, "vehicles", "osijek", "", nil, nil, nil, nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("expected invalid input, got %v", err)
-	}
-}
-
-func TestUpdateCondition(t *testing.T) {
-	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, Condition: model.ConditionUsed}, locExists: true}
-	pub := &mockPub{}
-	svc := newSvc(repo, pub)
-	l, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", model.ConditionNew, 100, "vehicles", "osijek", "", nil, nil, nil)
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if l.Condition != model.ConditionNew {
-		t.Fatalf("condition = %q, want new", l.Condition)
 	}
 }
 
@@ -1295,7 +1236,7 @@ func TestCreateStoresTheSubmittedPin(t *testing.T) {
 	pin := pinNearOsijek(0.001, -0.002, model.PinSourceSeller)
 
 	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100,
-		"vehicles", "osijek", "", pin, nil, nil); err != nil {
+		"vehicles", "osijek", "", pin, nil, nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	got := repo.listing
@@ -1315,7 +1256,7 @@ func TestCreateWithoutPinLeavesTheColumnsUnset(t *testing.T) {
 	svc := newSvc(repo, &mockPub{})
 
 	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100,
-		"vehicles", "osijek", "", nil, nil, nil); err != nil {
+		"vehicles", "osijek", "", nil, nil, nil, nil); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	got := repo.listing
@@ -1347,7 +1288,7 @@ func TestPinValidation(t *testing.T) {
 			repo := &mockRepo{locExists: true}
 			svc := newSvc(repo, &mockPub{})
 			_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100,
-				"vehicles", "osijek", "", tc.pin, nil, nil)
+				"vehicles", "osijek", "", tc.pin, nil, nil, nil)
 			if !tc.wantErr {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -1359,49 +1300,6 @@ func TestPinValidation(t *testing.T) {
 				t.Fatalf("want invalid input, got %v", err)
 			}
 		})
-	}
-}
-
-func TestUpdateReplacesTheStoredPin(t *testing.T) {
-	lat, lon := 45.5600, 18.7000
-	repo := &mockRepo{
-		locExists: true,
-		listing: &model.Listing{
-			ID: "lst-1", SellerID: "user-1", Status: model.StatusActive,
-			PinLat: &lat, PinLon: &lon, PinSourceStored: model.PinSourceSeller,
-		},
-	}
-	svc := newSvc(repo, &mockPub{})
-	newPin := pinNearOsijek(-0.003, 0.004, model.PinSourceStreet)
-
-	if _, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100,
-		"vehicles", "osijek", "", newPin, nil, nil); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if repo.updated.PinLat == nil || *repo.updated.PinLat != newPin.Lat || repo.updated.PinSourceStored != model.PinSourceStreet {
-		t.Fatalf("pin not replaced: %+v", repo.updated)
-	}
-}
-
-// Update replaces the whole listing, so a request without a pin clears it —
-// this is how the sell page's "back to the suggested location" round-trips.
-func TestUpdateWithoutPinClearsIt(t *testing.T) {
-	lat, lon := 45.5600, 18.7000
-	repo := &mockRepo{
-		locExists: true,
-		listing: &model.Listing{
-			ID: "lst-1", SellerID: "user-1", Status: model.StatusActive,
-			PinLat: &lat, PinLon: &lon, PinSourceStored: model.PinSourceSeller,
-		},
-	}
-	svc := newSvc(repo, &mockPub{})
-
-	if _, err := svc.Update(context.Background(), "user-1", "lst-1", "Bike", "", "used", 100,
-		"vehicles", "osijek", "", nil, nil, nil); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if repo.updated.PinLat != nil || repo.updated.PinLon != nil || repo.updated.PinSourceStored != "" {
-		t.Fatalf("pin not cleared: %+v", repo.updated)
 	}
 }
 
@@ -1481,5 +1379,756 @@ func TestStreetsPropagatesRepositoryErrors(t *testing.T) {
 
 	if _, err := svc.Streets(context.Background(), "hr-21-zagreb", "ilic", 8); err == nil {
 		t.Fatal("expected the repository error to surface")
+	}
+}
+
+// ── the lifecycle contract ────────────────────────────────────────────────
+//
+// These tests pin the SERVICE side of the state machine: which transition a
+// request dispatches to, which states it refuses and with what status, and
+// what the payload it returns says. The deadline arithmetic itself lives in
+// SQL (repository/crud.go) and is asserted against a real Postgres in
+// tests/repository.
+
+func TestGetNotFound(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+	_, err := svc.Get(context.Background(), "", "nope")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+func TestGetDerivesStateAndDaysLeft(t *testing.T) {
+	deadline := time.Now().Add(12 * time.Hour)
+	repo := &mockRepo{listing: &model.Listing{
+		ID: "lst-1", SellerID: "user-1", Status: model.StatusActive,
+		DurationDays: 30, ExpiresAt: &deadline, VisibleUntil: &deadline,
+	}}
+	svc := newSvc(repo, &mockPub{})
+	got, err := svc.Get(context.Background(), "", "lst-1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.State != model.StatusActive {
+		t.Fatalf("state = %q, want active", got.State)
+	}
+	if got.DaysLeft == nil || *got.DaysLeft != 1 {
+		t.Fatalf("days_left = %v, want 1 (12 h rounds up to a day)", got.DaysLeft)
+	}
+}
+
+// TestGetRemovedHidesContentFromStrangers: a removed listing stays reachable so
+// a dead link explains itself, but its content is the owner's. Nobody else gets
+// the description, the photos, the attributes or the exact street.
+func TestGetRemovedHidesContentFromStrangers(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{
+		ID: "lst-1", SellerID: "user-1", Status: model.StatusRemoved,
+		Title: "Road bike", Description: "secret text", Street: "Ulica 12",
+		ImageURLs: []string{"http://img/1"}, Attributes: map[string]string{"brand": "x"},
+		Lat: ptr(45.5), Lon: ptr(18.6),
+	}}
+	svc := newSvc(repo, &mockPub{})
+
+	stranger, err := svc.Get(context.Background(), "user-2", "lst-1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if stranger.State != model.StatusRemoved {
+		t.Fatalf("state = %q, want removed (a dead link must explain itself)", stranger.State)
+	}
+	if stranger.Description != "" || stranger.Street != "" || len(stranger.ImageURLs) != 0 || len(stranger.Attributes) != 0 {
+		t.Fatalf("content leaked to a stranger: %+v", stranger)
+	}
+	if stranger.Lat != nil || stranger.Lon != nil {
+		t.Fatalf("exact pin leaked to a stranger: %v,%v", stranger.Lat, stranger.Lon)
+	}
+	if stranger.Title != "Road bike" {
+		t.Fatalf("title should survive (it is the ad's identity): %q", stranger.Title)
+	}
+
+	owner, err := svc.Get(context.Background(), "user-1", "lst-1")
+	if err != nil {
+		t.Fatalf("get as owner: %v", err)
+	}
+	if owner.Description != "secret text" || owner.Street != "Ulica 12" {
+		t.Fatalf("owner must still see their own listing: %+v", owner)
+	}
+}
+
+func TestListPassesTheSellerFilterThrough(t *testing.T) {
+	repo := &mockRepo{}
+	svc := newSvc(repo, &mockPub{})
+	if _, err := svc.List(context.Background(), model.BrowseQuery{SellerID: "seller-7"}); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if repo.gotBrowse.SellerID != "seller-7" {
+		t.Fatalf("seller filter lost on the way to the repository: %q", repo.gotBrowse.SellerID)
+	}
+}
+
+func TestListFillsPagingAndDerives(t *testing.T) {
+	deadline := time.Now().Add(-time.Hour)
+	repo := &mockRepo{listings: []model.Listing{{ID: "a", Status: model.StatusActive, ExpiresAt: &deadline}}}
+	svc := newSvc(repo, &mockPub{})
+	got, err := svc.List(context.Background(), model.BrowseQuery{LocationID: "osijek"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if repo.gotBrowse.Limit <= 0 || repo.gotBrowse.Limit > 100 {
+		t.Fatalf("limit = %d, want a bounded default", repo.gotBrowse.Limit)
+	}
+	if repo.gotBrowse.Now.IsZero() {
+		t.Fatal("the visibility instant must be filled in")
+	}
+	if got[0].State != model.StatusExpired {
+		t.Fatalf("state = %q, want expired (the deadline has passed)", got[0].State)
+	}
+}
+
+func TestListMineDerivesEveryRow(t *testing.T) {
+	deadline := time.Now().Add(48 * time.Hour)
+	pauseEnd := time.Now().Add(time.Hour)
+	repo := &mockRepo{listings: []model.Listing{
+		{ID: "a", Status: model.StatusActive, ExpiresAt: &deadline, VisibleUntil: &deadline},
+		{ID: "b", Status: model.StatusPaused, PausedUntil: &pauseEnd},
+		{ID: "c", Status: model.StatusRemoved},
+	}}
+	svc := newSvc(repo, &mockPub{})
+	got, err := svc.ListMine(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("list mine: %v", err)
+	}
+	if got[0].State != model.StatusActive || got[1].State != model.StatusPaused || got[2].State != model.StatusRemoved {
+		t.Fatalf("states = %q/%q/%q", got[0].State, got[1].State, got[2].State)
+	}
+	if got[0].DaysLeft == nil || *got[0].DaysLeft != 2 {
+		t.Fatalf("days_left = %v, want 2", got[0].DaysLeft)
+	}
+}
+
+func TestDurationsAreTheServersTiers(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+	got := svc.Durations()
+	want := []int{30, 60, 90, 0}
+	if len(got) != len(want) {
+		t.Fatalf("durations = %+v", got)
+	}
+	for i := range want {
+		if got[i].Days != want[i] || got[i].PriceCents != 0 {
+			t.Fatalf("durations[%d] = %+v, want days %d free", i, got[i], want[i])
+		}
+	}
+}
+
+func TestCreateRejectsUnknownDuration(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	svc := newSvc(repo, &mockPub{})
+	_, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil, ptr(45))
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if repo.createCount != 0 {
+		t.Fatal("created a listing with an unknown duration tier")
+	}
+}
+
+func TestCreateDefaultsToThirtyDays(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	svc := newSvc(repo, &mockPub{})
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil, nil); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if repo.listing.DurationDays != 30 {
+		t.Fatalf("duration_days = %d, want the 30-day default", repo.listing.DurationDays)
+	}
+}
+
+func TestCreateUnlimitedDurationIsZero(t *testing.T) {
+	repo := &mockRepo{locExists: true}
+	svc := newSvc(repo, &mockPub{})
+	if _, err := svc.Create(context.Background(), "user-1", "Bike", "", "used", 100, "vehicles", "osijek", "", nil, nil, nil, ptr(0)); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if repo.listing.DurationDays != 0 {
+		t.Fatalf("duration_days = %d, want 0 (unlimited)", repo.listing.DurationDays)
+	}
+}
+
+// ── the partial edit (D5) ─────────────────────────────────────────────────
+
+func editFixture() *mockRepo {
+	return &mockRepo{listing: &model.Listing{
+		ID: "lst-1", SellerID: "user-1", Status: model.StatusActive,
+		Title: "Road bike", Description: "old text", PriceCents: 10000,
+		Condition: "used", CategoryID: "vehicles", LocationID: "osijek",
+		Attributes: map[string]string{"brand": "cannondale"},
+		ImageURLs:  []string{"http://img/1"},
+	}}
+}
+
+func TestEditPriceAndDescription(t *testing.T) {
+	repo := editFixture()
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	l, err := svc.Edit(context.Background(), "user-1", "lst-1", model.EditRequest{
+		PriceCents: ptr(int64(99900)), Description: ptr("new text"),
+	})
+	if err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	if l.PriceCents != 99900 || l.Description != "new text" {
+		t.Fatalf("edit not applied: %+v", l)
+	}
+	if l.Title != "Road bike" || l.CategoryID != "vehicles" {
+		t.Fatalf("untouched fields changed: %+v", l)
+	}
+	if len(repo.transitions) != 1 || repo.transitions[0] != "edit" {
+		t.Fatalf("transitions = %v, want one edit", repo.transitions)
+	}
+	if len(pub.updatedEvents) != 1 || pub.updatedEvents[0].PriceCents != 99900 {
+		t.Fatalf("expected one updated event carrying the new price, got %+v", pub.updatedEvents)
+	}
+}
+
+// TestEditLockedFieldsConflict is the ask's second half: after publishing, only
+// price and description may change. A title that differs is bait-and-switch on
+// someone who already viewed the ad, so it is a 409 with a sentence the dialog
+// shows verbatim.
+func TestEditLockedFieldsConflict(t *testing.T) {
+	cases := []struct {
+		name string
+		req  model.EditRequest
+	}{
+		{"title", model.EditRequest{PriceCents: ptr(int64(500)), Title: ptr("Something else")}},
+		{"condition", model.EditRequest{PriceCents: ptr(int64(500)), Condition: ptr("new")}},
+		{"category", model.EditRequest{PriceCents: ptr(int64(500)), CategoryID: ptr("bikes")}},
+		{"location", model.EditRequest{PriceCents: ptr(int64(500)), LocationID: ptr("split")}},
+		{"street", model.EditRequest{PriceCents: ptr(int64(500)), Street: ptr("Ulica 9")}},
+		{"photos", model.EditRequest{PriceCents: ptr(int64(500)), ImageURLs: ptr([]string{"http://img/2"})}},
+		{"attributes", model.EditRequest{PriceCents: ptr(int64(500)), Attributes: ptr(map[string]string{"brand": "trek"})}},
+		{"pin", model.EditRequest{PriceCents: ptr(int64(500)), PinLat: ptr(45.1), PinLon: ptr(18.1)}},
+		{"duration", model.EditRequest{PriceCents: ptr(int64(500)), DurationDays: ptr(90)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := editFixture()
+			pub := &mockPub{}
+			svc := newSvc(repo, pub)
+			_, err := svc.Edit(context.Background(), "user-1", "lst-1", tc.req)
+			var appErr *sharederrors.AppError
+			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeConflict {
+				t.Fatalf("expected a conflict, got %v", err)
+			}
+			if !strings.Contains(appErr.Message, "cijena i opis") {
+				t.Fatalf("the conflict must explain itself to the seller, got %q", appErr.Message)
+			}
+			if len(repo.transitions) != 0 {
+				t.Fatalf("a locked change must not reach the database: %v", repo.transitions)
+			}
+			if len(pub.updatedEvents) != 0 {
+				t.Fatal("published a rejected edit")
+			}
+		})
+	}
+}
+
+// TestEditIdenticalValueIsANoOp: re-sending what is already stored is accepted,
+// so a client retry after a timeout cannot turn into a spurious conflict.
+func TestEditIdenticalValueIsANoOp(t *testing.T) {
+	repo := editFixture()
+	svc := newSvc(repo, &mockPub{})
+	l, err := svc.Edit(context.Background(), "user-1", "lst-1", model.EditRequest{
+		Title: ptr("Road bike"), Condition: ptr("used"), CategoryID: ptr("vehicles"),
+		LocationID: ptr("osijek"), Attributes: ptr(map[string]string{"brand": "cannondale"}),
+		ImageURLs: ptr([]string{"http://img/1"}),
+	})
+	if err != nil {
+		t.Fatalf("re-sending the stored values must be accepted, got %v", err)
+	}
+	if l.ID != "lst-1" {
+		t.Fatalf("unexpected listing: %+v", l)
+	}
+	if len(repo.transitions) != 0 {
+		t.Fatalf("a no-op must not write: %v", repo.transitions)
+	}
+}
+
+func TestEditEmptyBodyIsInvalid(t *testing.T) {
+	repo := editFixture()
+	svc := newSvc(repo, &mockPub{})
+	_, err := svc.Edit(context.Background(), "user-1", "lst-1", model.EditRequest{})
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+}
+
+func TestEditNonPositivePriceRejected(t *testing.T) {
+	repo := editFixture()
+	svc := newSvc(repo, &mockPub{})
+	_, err := svc.Edit(context.Background(), "user-1", "lst-1", model.EditRequest{PriceCents: ptr(int64(0))})
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if len(repo.transitions) != 0 {
+		t.Fatal("wrote a non-positive price")
+	}
+}
+
+func TestEditNotFoundAndNotOwner(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+	if _, err := svc.Edit(context.Background(), "user-1", "nope", model.EditRequest{PriceCents: ptr(int64(1))}); err == nil {
+		t.Fatal("missing listing: want not found")
+	}
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "other-user", Status: model.StatusActive}}
+	svc = newSvc(repo, &mockPub{})
+	_, err := svc.Edit(context.Background(), "user-1", "lst-1", model.EditRequest{PriceCents: ptr(int64(1))})
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("another seller's listing must be 404 (never 403), got %v", err)
+	}
+}
+
+// TestEditWhileSuspendedIsRefused: while a moderator is deciding, the seller
+// has no move — not even a price edit.
+func TestEditWhileSuspendedIsRefused(t *testing.T) {
+	repo := editFixture()
+	repo.listing.Status = model.StatusSuspended
+	svc := newSvc(repo, &mockPub{})
+	_, err := svc.Edit(context.Background(), "user-1", "lst-1", model.EditRequest{PriceCents: ptr(int64(500))})
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeConflict {
+		t.Fatalf("expected a conflict, got %v", err)
+	}
+	if len(repo.transitions) != 0 {
+		t.Fatal("a suspended listing accepted a write")
+	}
+}
+
+// ── the seller's state changes ────────────────────────────────────────────
+
+func TestSetStatusTransitions(t *testing.T) {
+	deadline := time.Now().Add(24 * time.Hour)
+	past := time.Now().Add(-time.Hour)
+	cases := []struct {
+		name    string
+		current string
+		expires *time.Time
+		target  string
+		days    *int
+		want    string // "sold", "paused", "resume", "removed" or an error code
+	}{
+		{name: "active to sold", current: model.StatusActive, expires: &deadline, target: model.StatusSold, want: "sold"},
+		{name: "paused to sold", current: model.StatusPaused, expires: &deadline, target: model.StatusSold, want: "sold"},
+		{name: "expired to sold conflict", current: model.StatusExpired, expires: &past, target: model.StatusSold, want: string(sharederrors.ErrCodeConflict)},
+		{name: "sold to sold conflict", current: model.StatusSold, expires: &deadline, target: model.StatusSold, want: string(sharederrors.ErrCodeConflict)},
+		{name: "active to paused", current: model.StatusActive, expires: &deadline, target: model.StatusPaused, days: ptr(3), want: "paused"},
+		{name: "paused to paused conflict", current: model.StatusPaused, expires: &deadline, target: model.StatusPaused, days: ptr(3), want: string(sharederrors.ErrCodeConflict)},
+		{name: "pause without days", current: model.StatusActive, expires: &deadline, target: model.StatusPaused, want: string(sharederrors.ErrCodeInvalidInput)},
+		{name: "pause with an odd length", current: model.StatusActive, expires: &deadline, target: model.StatusPaused, days: ptr(2), want: string(sharederrors.ErrCodeInvalidInput)},
+		{name: "paused to active resumes", current: model.StatusPaused, expires: &deadline, target: model.StatusActive, want: "resume"},
+		{name: "active to active conflict", current: model.StatusActive, expires: &deadline, target: model.StatusActive, want: string(sharederrors.ErrCodeConflict)},
+		{name: "active to removed", current: model.StatusActive, expires: &deadline, target: model.StatusRemoved, want: "removed"},
+		// A sold listing is NOT the seller's to erase: it leaves the board by
+		// itself (the retention pass), and the record of the sale stays.
+		{name: "sold cannot be removed", current: model.StatusSold, expires: &deadline, target: model.StatusRemoved, want: string(sharederrors.ErrCodeConflict)},
+		{name: "expired to removed", current: model.StatusExpired, expires: &past, target: model.StatusRemoved, want: "removed"},
+		{name: "paused to removed", current: model.StatusPaused, expires: &deadline, target: model.StatusRemoved, want: "removed"},
+		{name: "removed is terminal", current: model.StatusRemoved, target: model.StatusRemoved, want: string(sharederrors.ErrCodeConflict)},
+		{name: "clients cannot expire", current: model.StatusActive, expires: &deadline, target: model.StatusExpired, want: string(sharederrors.ErrCodeInvalidInput)},
+		{name: "clients cannot suspend", current: model.StatusActive, expires: &deadline, target: model.StatusSuspended, want: string(sharederrors.ErrCodeInvalidInput)},
+		{name: "unknown status", current: model.StatusActive, expires: &deadline, target: "pending", want: string(sharederrors.ErrCodeInvalidInput)},
+		{name: "suspended refuses everything", current: model.StatusSuspended, expires: &deadline, target: model.StatusSold, want: string(sharederrors.ErrCodeConflict)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockRepo{listing: &model.Listing{
+				ID: "lst-1", SellerID: "user-1", Status: tc.current, ExpiresAt: tc.expires,
+			}}
+			pub := &mockPub{}
+			svc := newSvc(repo, pub)
+
+			got, err := svc.SetStatus(context.Background(), "user-1", "lst-1", tc.target, tc.days)
+			if tc.want == "sold" || tc.want == "paused" || tc.want == "resume" || tc.want == "removed" {
+				if err != nil {
+					t.Fatalf("set status: %v", err)
+				}
+				if len(repo.transitions) != 1 || repo.transitions[0] != tc.want {
+					t.Fatalf("transitions = %v, want [%s]", repo.transitions, tc.want)
+				}
+				if len(pub.statusEvents) != 1 {
+					t.Fatalf("expected one status event, got %d", len(pub.statusEvents))
+				}
+				if pub.statusEvents[0].Type != "status_changed" || pub.statusEvents[0].ID != "lst-1" {
+					t.Fatalf("unexpected event: %+v", pub.statusEvents[0])
+				}
+				if got == nil {
+					t.Fatal("expected the updated listing")
+				}
+				return
+			}
+			var appErr *sharederrors.AppError
+			if !errors.As(err, &appErr) || string(appErr.Code) != tc.want {
+				t.Fatalf("expected %s, got %v", tc.want, err)
+			}
+			if len(repo.transitions) != 0 {
+				t.Fatalf("a refused transition reached the database: %v", repo.transitions)
+			}
+			if len(pub.statusEvents) != 0 {
+				t.Fatal("published a refused transition")
+			}
+		})
+	}
+}
+
+func TestSetStatusPausePassesTheChosenLength(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive}}
+	svc := newSvc(repo, &mockPub{})
+	if _, err := svc.SetStatus(context.Background(), "user-1", "lst-1", model.StatusPaused, ptr(7)); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	if repo.gotDays != 7 {
+		t.Fatalf("days passed to the repository = %d, want 7", repo.gotDays)
+	}
+}
+
+// TestSetStatusLosingTheRaceIsAConflict: the guarded statement reports
+// "applied=false" when the row moved between the read and the write; that must
+// surface as a conflict rather than as a silent success.
+func TestSetStatusLosingTheRaceIsAConflict(t *testing.T) {
+	repo := &mockRepo{
+		listing:           &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive},
+		transitionRefused: true,
+	}
+	svc := newSvc(repo, &mockPub{})
+	_, err := svc.SetStatus(context.Background(), "user-1", "lst-1", model.StatusSold, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeConflict {
+		t.Fatalf("expected a conflict, got %v", err)
+	}
+}
+
+func TestSetStatusNotOwner(t *testing.T) {
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "other-user", Status: model.StatusActive}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+	_, err := svc.SetStatus(context.Background(), "user-1", "lst-1", model.StatusSold, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("expected not found, got %v", err)
+	}
+	if len(repo.transitions) != 0 || len(pub.statusEvents) != 0 {
+		t.Fatal("another seller's listing was modified")
+	}
+}
+
+func TestSetStatusNotFound(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+	_, err := svc.SetStatus(context.Background(), "user-1", "nope", model.StatusSold, nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+// ── publish again ─────────────────────────────────────────────────────────
+
+func TestRenewUsesTheStoredDurationByDefault(t *testing.T) {
+	past := time.Now().Add(-time.Hour)
+	repo := &mockRepo{listing: &model.Listing{
+		ID: "lst-1", SellerID: "user-1", Status: model.StatusExpired,
+		DurationDays: 60, ExpiresAt: &past, VisibleUntil: &past,
+	}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	l, err := svc.Renew(context.Background(), "user-1", "lst-1", nil)
+	if err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	if repo.gotDays != 60 {
+		t.Fatalf("duration = %d, want the listing's own 60 days", repo.gotDays)
+	}
+	if l.State != model.StatusActive || l.Status != model.StatusActive {
+		t.Fatalf("renewed listing = %+v, want active", l)
+	}
+	if l.SoldAt != nil || l.PausedUntil != nil {
+		t.Fatalf("renewal must clear the sale and the pause: %+v", l)
+	}
+	if len(pub.updatedEvents) != 1 {
+		t.Fatalf("expected one updated event (the document is rewritten), got %d", len(pub.updatedEvents))
+	}
+}
+
+func TestRenewAcceptsANewDuration(t *testing.T) {
+	past := time.Now().Add(-time.Hour)
+	repo := &mockRepo{listing: &model.Listing{
+		ID: "lst-1", SellerID: "user-1", Status: model.StatusExpired, DurationDays: 30,
+		ExpiresAt: &past, VisibleUntil: &past,
+	}}
+	svc := newSvc(repo, &mockPub{})
+	l, err := svc.Renew(context.Background(), "user-1", "lst-1", ptr(0))
+	if err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	if repo.gotDays != model.DurationUnlimited {
+		t.Fatalf("duration = %d, want unlimited", repo.gotDays)
+	}
+	if l.ExpiresAt != nil || l.VisibleUntil != nil {
+		t.Fatalf("an unlimited listing has no deadline: %+v", l)
+	}
+	if l.DaysLeft != nil {
+		t.Fatalf("days_left = %v, want null for an unlimited listing", *l.DaysLeft)
+	}
+}
+
+func TestRenewRejectsUnknownDuration(t *testing.T) {
+	past := time.Now().Add(-time.Hour)
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusExpired, ExpiresAt: &past}}
+	svc := newSvc(repo, &mockPub{})
+	_, err := svc.Renew(context.Background(), "user-1", "lst-1", ptr(45))
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+	if len(repo.transitions) != 0 {
+		t.Fatal("renewed with an unknown tier")
+	}
+}
+
+// TestRenewOnlyFromExpired: `removed` is final, and everything else is already
+// live — republishing is not a status flip (D7).
+func TestRenewOnlyFromExpired(t *testing.T) {
+	for _, current := range []string{model.StatusActive, model.StatusSold, model.StatusPaused, model.StatusSuspended, model.StatusRemoved} {
+		t.Run(current, func(t *testing.T) {
+			deadline := time.Now().Add(24 * time.Hour)
+			repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: current, ExpiresAt: &deadline}}
+			svc := newSvc(repo, &mockPub{})
+			_, err := svc.Renew(context.Background(), "user-1", "lst-1", nil)
+			var appErr *sharederrors.AppError
+			if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeConflict {
+				t.Fatalf("renew from %s: got %v, want a conflict", current, err)
+			}
+			if len(repo.transitions) != 0 {
+				t.Fatalf("renew from %s reached the database", current)
+			}
+		})
+	}
+}
+
+// TestRenewActiveButPastItsDeadline: between the deadline and the next sweeper
+// tick the row is still stored as `active` while its seller already sees
+// "istekao". The button they are looking at must work.
+func TestRenewActiveButPastItsDeadline(t *testing.T) {
+	past := time.Now().Add(-time.Minute)
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, ExpiresAt: &past}}
+	svc := newSvc(repo, &mockPub{})
+	if _, err := svc.Renew(context.Background(), "user-1", "lst-1", nil); err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	if len(repo.transitions) != 1 || repo.transitions[0] != "renew" {
+		t.Fatalf("transitions = %v", repo.transitions)
+	}
+}
+
+// ── moderation (admin) ────────────────────────────────────────────────────
+
+func TestModerateSuspendApproveReject(t *testing.T) {
+	deadline := time.Now().Add(5 * 24 * time.Hour)
+
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, ExpiresAt: &deadline}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+	got, err := svc.Moderate(context.Background(), "lst-1", "suspend", "sumnja na prevaru")
+	if err != nil {
+		t.Fatalf("suspend: %v", err)
+	}
+	if got.Status != model.StatusSuspended || got.State != model.StatusSuspended {
+		t.Fatalf("suspended listing = %+v", got)
+	}
+	if got.SuspensionReason != "sumnja na prevaru" {
+		t.Fatalf("reason = %q, want it stored and shown to the seller", got.SuspensionReason)
+	}
+	if got.SuspendedAt == nil {
+		t.Fatal("suspended_at must record when the review started")
+	}
+	if !got.ExpiresAt.Equal(deadline) {
+		t.Fatalf("suspension must not move the deadline: %v, want %v", got.ExpiresAt, deadline)
+	}
+	if repo.gotReason != "sumnja na prevaru" {
+		t.Fatalf("reason not passed through: %q", repo.gotReason)
+	}
+
+	// Approve restores exactly the days the listing had.
+	got, err = svc.Moderate(context.Background(), "lst-1", "approve", "")
+	if err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if got.Status != model.StatusActive || got.SuspendedAt != nil || got.SuspensionReason != "" {
+		t.Fatalf("approved listing = %+v", got)
+	}
+	remaining := time.Until(*got.ExpiresAt)
+	if remaining < 4*24*time.Hour || remaining > 6*24*time.Hour {
+		t.Fatalf("remaining duration = %v, want about 5 days back", remaining)
+	}
+
+	// Reject removes it for good, keeping the reason for the seller.
+	repo2 := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusSuspended, ExpiresAt: &deadline}}
+	svc2 := newSvc(repo2, &mockPub{})
+	got, err = svc2.Moderate(context.Background(), "lst-1", "reject", "zabranjeni predmet")
+	if err != nil {
+		t.Fatalf("reject: %v", err)
+	}
+	if got.Status != model.StatusRemoved || got.SuspendedAt != nil {
+		t.Fatalf("rejected listing = %+v", got)
+	}
+	if got.SuspensionReason != "zabranjeni predmet" {
+		t.Fatalf("rejection reason = %q, want it kept", got.SuspensionReason)
+	}
+}
+
+func TestModerateRejectsWrongStatesAndActions(t *testing.T) {
+	deadline := time.Now().Add(time.Hour)
+	cases := []struct {
+		name    string
+		current string
+		action  string
+		want    sharederrors.Code
+	}{
+		{"suspend a sold listing", model.StatusSold, "suspend", sharederrors.ErrCodeConflict},
+		{"suspend an expired listing", model.StatusExpired, "suspend", sharederrors.ErrCodeConflict},
+		{"approve an active listing", model.StatusActive, "approve", sharederrors.ErrCodeConflict},
+		{"approve a removed listing", model.StatusRemoved, "approve", sharederrors.ErrCodeConflict},
+		{"reject an active listing", model.StatusActive, "reject", sharederrors.ErrCodeConflict},
+		{"unknown action", model.StatusActive, "delete", sharederrors.ErrCodeInvalidInput},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: tc.current, ExpiresAt: &deadline}}
+			svc := newSvc(repo, &mockPub{})
+			_, err := svc.Moderate(context.Background(), "lst-1", tc.action, "")
+			var appErr *sharederrors.AppError
+			if !errors.As(err, &appErr) || appErr.Code != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+			if len(repo.transitions) != 0 {
+				t.Fatalf("a refused moderation reached the database: %v", repo.transitions)
+			}
+		})
+	}
+}
+
+func TestModerateNotFound(t *testing.T) {
+	svc := newSvc(&mockRepo{}, &mockPub{})
+	_, err := svc.Moderate(context.Background(), "nope", "suspend", "")
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
+		t.Fatalf("expected not found, got %v", err)
+	}
+}
+
+// TestModerateSuspensionIsRecordedInTheEvent: the index learns about a review
+// from the event's STATUS (that is what makes it hidden with no auto-return);
+// the suspension's start time stays a column on the listing, which is where the
+// API reads it for "na pregledu od …".
+func TestModerateSuspensionIsRecordedInTheEvent(t *testing.T) {
+	deadline := time.Now().Add(time.Hour)
+	repo := &mockRepo{listing: &model.Listing{ID: "lst-1", SellerID: "user-1", Status: model.StatusActive, ExpiresAt: &deadline}}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+	if _, err := svc.Moderate(context.Background(), "lst-1", "suspend", "review"); err != nil {
+		t.Fatalf("suspend: %v", err)
+	}
+	if len(pub.statusEvents) != 1 {
+		t.Fatalf("expected one status_changed event, got %d", len(pub.statusEvents))
+	}
+	evt := pub.statusEvents[0]
+	if evt.Status != model.StatusSuspended {
+		t.Fatalf("event status = %q", evt.Status)
+	}
+	if evt.ExpiresAt != deadline.Unix() {
+		t.Fatalf("event expires_at = %d, want the frozen %d", evt.ExpiresAt, deadline.Unix())
+	}
+	// The suspension's own start time is a listing column, not an event field:
+	// the index derives "hidden, no auto-return" from the status alone.
+	if repo.listing.SuspendedAt == nil {
+		t.Fatal("suspended_at must be recorded on the listing")
+	}
+}
+
+// ── the sweeper ───────────────────────────────────────────────────────────
+
+func TestSweepDueFlipsBothWaysAndPublishes(t *testing.T) {
+	repo := &mockRepo{
+		expireIDs: []string{"a"},
+		resumeIDs: []string{"b"},
+		listings: []model.Listing{
+			{ID: "a", Status: model.StatusExpired},
+			{ID: "b", Status: model.StatusActive},
+		},
+	}
+	pub := &mockPub{}
+	svc := newSvc(repo, pub)
+
+	expired, resumed, err := svc.SweepDue(context.Background(), time.Now())
+	if err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if expired != 1 || resumed != 1 {
+		t.Fatalf("sweep counts = %d/%d, want 1/1", expired, resumed)
+	}
+	// Three flips, in this order: expire, resume, and the retention pass that
+	// retires sold listings whose window has passed.
+	if len(repo.sweeps) != 3 || repo.sweeps[0] != "expire" || repo.sweeps[1] != "resume" || repo.sweeps[2] != "retire" {
+		t.Fatalf("sweeps = %v, want expire, resume, retire", repo.sweeps)
+	}
+	if repo.sweepNow == nil {
+		t.Fatal("a pinned clock must be passed through to the statements")
+	}
+	if !repo.lockReleased {
+		t.Fatal("the advisory lock must be released after the pass")
+	}
+	if len(pub.statusEvents) != 2 {
+		t.Fatalf("expected one event per flipped row, got %d", len(pub.statusEvents))
+	}
+}
+
+// TestSweepDueUsesTheDatabaseClockInProduction: the zero instant means "let
+// Postgres decide", so production never introduces a second clock (D3).
+func TestSweepDueUsesTheDatabaseClockInProduction(t *testing.T) {
+	repo := &mockRepo{}
+	svc := newSvc(repo, &mockPub{})
+	if _, _, err := svc.SweepDue(context.Background(), time.Time{}); err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if repo.sweepNow != nil {
+		t.Fatalf("expected no pinned clock, got %v", *repo.sweepNow)
+	}
+}
+
+func TestSweepDueSkipsWhenAnotherReplicaHoldsTheLock(t *testing.T) {
+	repo := &mockRepo{lockBusy: true}
+	svc := newSvc(repo, &mockPub{})
+	expired, resumed, err := svc.SweepDue(context.Background(), time.Now())
+	if err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if expired != 0 || resumed != 0 {
+		t.Fatalf("a skipped tick must do nothing, got %d/%d", expired, resumed)
+	}
+	if len(repo.sweeps) != 0 {
+		t.Fatalf("another replica's pass was raced: %v", repo.sweeps)
+	}
+}
+
+func TestSweepDuePropagatesRepositoryErrors(t *testing.T) {
+	repo := &mockRepo{sweepErr: errors.New("db down")}
+	svc := newSvc(repo, &mockPub{})
+	if _, _, err := svc.SweepDue(context.Background(), time.Now()); err == nil {
+		t.Fatal("expected the failure to surface")
 	}
 }

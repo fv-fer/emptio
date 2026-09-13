@@ -5,6 +5,7 @@ import { useState } from "react";
 import { gwClient } from "@/lib/gateway";
 import { ApiError } from "@emptio/api";
 import { announceAuth, storeTokens } from "@/lib/auth";
+import { providerAccessToken, providerConfigured } from "@/lib/providers";
 import {
   ACCOUNT_TYPE_LABELS, AUTH_BAD_CREDENTIALS, AUTH_DEBUG_ENDPOINT_PREFIX,
   AUTH_DEBUG_REGISTER_RESULT, AUTH_DISPLAY_NAME_LABEL, AUTH_EMAIL_ERROR,
@@ -29,6 +30,28 @@ export default function AuthPage() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState({ email: false, password: false, name: false });
+
+  // Read once: the id is baked into the bundle at build time.
+  const googleReady = providerConfigured("google");
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  async function googleSignIn() {
+    setError(null);
+    setGoogleBusy(true);
+    try {
+      const token = await providerAccessToken("google");
+      const { user, tokens } = await gwClient().oauthLogin("google", token);
+      storeTokens(tokens, user.name ?? "");
+      announceAuth();
+      router.push("/account");
+    } catch (e) {
+      // The provider's own error (a cancelled dialog) or the backend's
+      // sentence; either way the person needs to see something.
+      setError(e instanceof ApiError ? (e.serverMessage ?? SOMETHING_WENT_WRONG) : SOMETHING_WENT_WRONG);
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
 
   const emailOk = EMAIL_RE.test(email);
   const pwOk = mode === "register" ? password.length >= 8 : password.length > 0;
@@ -132,10 +155,19 @@ export default function AuthPage() {
           <p className="meta fineprint">{AUTH_DEBUG_ENDPOINT_PREFIX}{mode}{mode === "register" ? AUTH_DEBUG_REGISTER_RESULT : ""}</p>
 
           <div className="divider">{AUTH_OR}</div>
-          <button type="button" className="btn btn-secondary btn-block" onClick={() => setError(AUTH_GOOGLE_UNAVAILABLE)}>
+          {/* A REAL provider button, wired through lib/providers.ts (Google
+              Identity Services with an access token — the ID-token/One Tap
+              flow returns a credential the backend will not accept). When the
+              deployment has no client id the button is disabled and says so:
+              a button that looks live and does nothing is worse than none. */}
+          <button type="button" className="btn btn-secondary btn-block"
+                  disabled={!googleReady || googleBusy}
+                  title={googleReady ? undefined : AUTH_GOOGLE_UNAVAILABLE}
+                  onClick={() => void googleSignIn()}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="8.5" /><path d="M21 12h-8.5M15.5 8.2A7 7 0 1 0 15.5 15.8" /></svg>
             {AUTH_GOOGLE}
           </button>
+          {!googleReady ? <p className="meta fineprint">{AUTH_GOOGLE_UNAVAILABLE}</p> : null}
         </form>
       </div>
     </div>

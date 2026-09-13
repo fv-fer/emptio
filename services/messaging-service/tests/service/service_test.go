@@ -2,9 +2,12 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,7 +148,8 @@ func (m *mockPub) PublishCreated(_ context.Context, evt model.MessageCreatedEven
 
 // mockRedis implements service.RedisPubSub (Publish returns *redis.IntCmd).
 type mockRedis struct {
-	published []string // channel:payload pairs
+	published []string // channels
+	payloads  []string // the raw frames published on them, in order
 	err       error
 }
 
@@ -156,6 +160,7 @@ func (m *mockRedis) Publish(_ context.Context, channel string, msg any) *redis.I
 		return cmd
 	}
 	m.published = append(m.published, channel)
+	m.payloads = append(m.payloads, fmt.Sprintf("%v", msg))
 	return cmd
 }
 
@@ -229,11 +234,15 @@ func newTestSvc() (*mockRepo, *mockPub, *mockRedis, *mockStorage, *service.Servi
 	return repo, pub, rds, st, svc
 }
 
-// patchSendMessage keeps existing SendMessage tests working with the new
-// attachmentID parameter.
+// send is the shorthand the SendMessage tests use: plain chat text, no
+// attachment and no sale-confirmation marker (empty kind/listing_id mean the
+// ordinary text message).
 func send(ctx context.Context, svc *service.Service, userID, convID, text string) (*model.Message, error) {
-	return svc.SendMessage(ctx, userID, convID, text, "")
+	return svc.SendMessage(ctx, userID, convID, text, "", "", nil)
 }
+
+// strPtr builds the nullable listing_id the sale-confirmation path expects.
+func strPtr(s string) *string { return &s }
 
 func TestCreateConversationSuccess(t *testing.T) {
 	repo := &mockRepo{}
@@ -336,6 +345,113 @@ func TestSendMessageEmptyText(t *testing.T) {
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeInvalidInput {
 		t.Fatalf("want invalid_input, got %v", err)
+	}
+}
+
+// wantsBadRequest asserts the error a caller sees as HTTP 400 invalid_input.
+func wantsBadRequest(t *testing.T, err error) {
+	t.Helper()
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) {
+		t.Fatalf("want an app error, got %v", err)
+	}
+	if appErr.Code != sharederrors.ErrCodeInvalidInput || appErr.HTTPStatus() != http.StatusBadRequest {
+		t.Fatalf("want 400 invalid_input, got %s/%d", appErr.Code, appErr.HTTPStatus())
+	}
+}
+
+// A message with no kind is ordinary chat text, and the marker never leaks
+// onto it — neither into the row nor into the live frame.
+func TestSendMessageDefaultsToText(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	rds := &mockRedis{}
+	svc := newSvc(repo, &mockPub{}, rds, &mockStorage{}, &mockProcessor{})
+
+	m, err := send(context.Background(), svc, "user-1", "conv-1", "hi")
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if m.Kind != model.MessageKindText {
+		t.Fatalf("kind = %q, want %q", m.Kind, model.MessageKindText)
+	}
+	if m.ListingID != nil {
+		t.Fatalf("listing_id = %q, want nil", *m.ListingID)
+	}
+	if len(repo.msgs) != 1 || repo.msgs[0].Kind != model.MessageKindText {
+		t.Fatalf("persisted = %+v, want kind text", repo.msgs)
+	}
+
+	var frame map[string]any
+	if err := json.Unmarshal([]byte(rds.payloads[0]), &frame); err != nil {
+		t.Fatalf("fanout frame: %v", err)
+	}
+	if frame["kind"] != model.MessageKindText {
+		t.Fatalf("frame kind = %v, want text", frame["kind"])
+	}
+	if _, ok := frame["listing_id"]; ok {
+		t.Fatalf("frame carries listing_id for a text message: %v", frame)
+	}
+}
+
+// A sale-confirmation request carries the listing it asks about, over REST and
+// over the socket alike — the chat renders its "confirm" button from these two
+// fields, so a frame missing them would be a buttonless message for whoever
+// reads it live.
+func TestSendMessageSaleConfirmation(t *testing.T) {
+	repo := &mockRepo{isParticipant: true}
+	pub := &mockPub{}
+	rds := &mockRedis{}
+	svc := newSvc(repo, pub, rds, &mockStorage{}, &mockProcessor{})
+
+	m, err := svc.SendMessage(context.Background(), "seller-1", "conv-1", "confirm please", "",
+		model.MessageKindSaleConfirmation, strPtr("lst-1"))
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if m.Kind != model.MessageKindSaleConfirmation {
+		t.Fatalf("kind = %q", m.Kind)
+	}
+	if m.ListingID == nil || *m.ListingID != "lst-1" {
+		t.Fatalf("listing_id = %v, want lst-1", m.ListingID)
+	}
+	if len(repo.msgs) != 1 || repo.msgs[0].ListingID == nil || *repo.msgs[0].ListingID != "lst-1" {
+		t.Fatalf("persisted = %+v, want the listing id", repo.msgs)
+	}
+
+	var frame map[string]any
+	if err := json.Unmarshal([]byte(rds.payloads[0]), &frame); err != nil {
+		t.Fatalf("fanout frame: %v", err)
+	}
+	if frame["kind"] != model.MessageKindSaleConfirmation || frame["listing_id"] != "lst-1" {
+		t.Fatalf("fanout frame = %v, want kind + listing_id", frame)
+	}
+}
+
+// The kind/listing_id pair is validated as a pair: an unknown kind, a
+// confirmation without a listing, and a listing on ordinary text are all
+// rejected before anything is persisted.
+func TestSendMessageKindValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		kind      string
+		listingID *string
+	}{
+		{"unknown kind", "invoice", nil},
+		{"sale confirmation without listing", model.MessageKindSaleConfirmation, nil},
+		{"sale confirmation with empty listing", model.MessageKindSaleConfirmation, strPtr("  ")},
+		{"text with a listing", model.MessageKindText, strPtr("lst-1")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &mockRepo{isParticipant: true}
+			svc := newSvc(repo, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+			_, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "hi", "", tt.kind, tt.listingID)
+			wantsBadRequest(t, err)
+			if len(repo.msgs) != 0 {
+				t.Fatalf("persisted despite invalid kind: %+v", repo.msgs)
+			}
+		})
 	}
 }
 
@@ -475,7 +591,7 @@ func TestSendMessageWithAttachment(t *testing.T) {
 	att := &model.Attachment{ID: "att-1", Type: "image", Keys: map[string]string{"thumb": "chat/conv-1/att-1/thumb.webp"}, ContentType: "image/jpeg"}
 	_ = repo.CreateAttachment(context.Background(), att, "conv-1")
 
-	m, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "here's the photo", "att-1")
+	m, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "here's the photo", "att-1", "", nil)
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -495,7 +611,7 @@ func TestSendMessageForeignAttachment(t *testing.T) {
 	att := &model.Attachment{ID: "att-9", Type: "image", Keys: map[string]string{"thumb": "k"}, ContentType: "image/jpeg"}
 	_ = repo.CreateAttachment(context.Background(), att, "conv-OTHER")
 
-	_, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "hi", "att-9")
+	_, err := svc.SendMessage(context.Background(), "user-1", "conv-1", "hi", "att-9", "", nil)
 	var appErr *sharederrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != sharederrors.ErrCodeNotFound {
 		t.Fatalf("want not_found, got %v", err)

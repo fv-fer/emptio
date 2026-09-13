@@ -11,6 +11,8 @@ RUN CGO_ENABLED=0 go build -o /out/server ./cmd \
  && CGO_ENABLED=0 go build -o /out/seed-taxonomy ./scripts/seed-taxonomy \
  && CGO_ENABLED=0 go build -o /out/seed-vehicles ./scripts/seed-vehicles \
  && CGO_ENABLED=0 go build -o /out/republish ./scripts/republish \
+ && CGO_ENABLED=0 go build -o /out/sweep ./scripts/sweep \
+ && CGO_ENABLED=0 go build -o /out/verify-search ./scripts/verify-search \
  && CGO_ENABLED=0 go build -o /out/load-streets ./scripts/load-streets
 
 FROM alpine:3.20 AS server
@@ -41,6 +43,20 @@ ENTRYPOINT ["/usr/local/bin/seed-vehicles"]
 FROM alpine:3.20 AS republish
 COPY --from=builder /out/republish /usr/local/bin/republish
 ENTRYPOINT ["/usr/local/bin/republish"]
+
+# One-shot expiry pass (make sweep): the same pass the listings daemon runs on
+# its ticker, run once on demand — verifying that expiry works must never mean
+# waiting for a deadline or for the next tick.
+FROM alpine:3.20 AS sweep
+COPY --from=builder /out/sweep /usr/local/bin/sweep
+ENTRYPOINT ["/usr/local/bin/sweep"]
+
+# One-shot index reconciliation (make verify-search): counts the listings that
+# own a document per root category and compares them with the Meilisearch
+# document counts. Exits 1 on drift, so it can gate a release.
+FROM alpine:3.20 AS verify-search
+COPY --from=builder /out/verify-search /usr/local/bin/verify-search
+ENTRYPOINT ["/usr/local/bin/verify-search"]
 
 # One-shot street-name loader (make load-streets): converges the streets table
 # to the artifact `make maps-streets` builds from the OSM extract. The artifact

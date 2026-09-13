@@ -1,0 +1,336 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { ApiError } from "@emptio/api";
+import type { AuthUser, ProviderLink } from "@emptio/api";
+import { gwClient } from "@/lib/gateway";
+import {
+  ACCOUNT_MEMBER_SINCE, ACCOUNT_TYPE_ROW, AUTH_DISPLAY_NAME_LABEL, AUTH_EMAIL_LABEL, BUSINESS_ACCOUNT_LABEL,
+  CONNECTED_AS, EMAIL_CHANGE_SOON, LINK_FACEBOOK, LINK_GOOGLE, LOADING_PROFILE,
+  NOT_CONNECTED, NOT_SIGNED_IN_ON_DEVICE, PASSWORD_CHANGED, PASSWORD_CURRENT,
+  PASSWORD_CHANGE, PASSWORD_NEW, PASSWORD_SET, PASSWORD_TOO_SHORT, PERSON_ACCOUNT_LABEL,
+  PHONE_INVALID, PHONE_LABEL, PHONE_PLACEHOLDER, PHONE_UNVERIFIED,
+  PROVIDER_NOT_CONFIGURED, SETTINGS_CONNECTED, SETTINGS_CONTACT, SETTINGS_HEADING,
+  SETTINGS_PROFILE, SETTINGS_SAVED, SETTINGS_SIGNIN, SHOW_PHONE_LABEL,
+  EDIT_SAVE, SHOW_PHONE_HIDDEN_PREVIEW, SHOW_PHONE_PREVIEW, SIGN_IN,
+  SOMETHING_WENT_WRONG, UNLINK, UNLINK_LAST_METHOD,
+} from "@emptio/i18n";
+import { providerAccessToken, providerConfigured, type Provider } from "@/lib/providers";
+
+/** The server's sentence for a conflict, or a generic line. The D10 refusals
+ *  (identity taken, last sign-in method) are written in Croatian precisely so
+ *  they can be shown here verbatim. */
+function message(err: unknown, fallback: string): string {
+  return (err instanceof ApiError && err.serverMessage) || fallback;
+}
+
+export default function SettingsPage() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [showPhone, setShowPhone] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    gwClient()
+      .me()
+      .then((u) => {
+        if (!alive) return;
+        setUser(u);
+        setName(u.name ?? "");
+        setPhone(u.phone ?? "");
+        setShowPhone(u.show_phone ?? true);
+      })
+      .catch(() => { if (alive) setSignedOut(true); });
+    return () => { alive = false; };
+  }, []);
+
+  if (signedOut) {
+    return (
+      <div className="mx-auto max-w-md rounded-xl border border-dashed border-bdr p-10 text-center" style={{ marginTop: 40 }}>
+        <p className="lead" style={{ margin: "0 auto 22px" }}>{NOT_SIGNED_IN_ON_DEVICE}</p>
+        <Link href="/auth" className="btn btn-primary">{SIGN_IN}</Link>
+      </div>
+    );
+  }
+  if (!user) return <p className="text-center text-muted" style={{ marginTop: 40 }}>{LOADING_PROFILE}</p>;
+
+  const apply = (u: AuthUser) => {
+    setUser(u);
+    setName(u.name ?? "");
+    setPhone(u.phone ?? "");
+    setShowPhone(u.show_phone ?? true);
+  };
+
+  return (
+    <div className="section">
+      <h1 style={{ marginBottom: 6 }}>{SETTINGS_HEADING}</h1>
+      <p className="meta" style={{ marginBottom: 24 }}>{user.email}</p>
+
+      <div className="settings-grid">
+        <ProfileSection user={user} name={name} onName={setName} onSaved={apply} />
+        <ContactSection
+          phone={phone} showPhone={showPhone}
+          onPhone={setPhone} onShowPhone={setShowPhone} onSaved={apply}
+        />
+        <PasswordSection hasPassword={user.has_password ?? true} />
+        <ProvidersSection user={user} onChanged={apply} />
+      </div>
+    </div>
+  );
+}
+
+/** Shared shell: one card, its own pending/error state, and a save button that
+ *  disables itself while in flight (the gateway allows 100 requests a minute,
+ *  and a double save would write twice). */
+function Card({
+  title, hint, children, onSave, label, disabled,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+  onSave?: () => Promise<void>;
+  label?: string;
+  disabled?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (!onSave) return;
+    setBusy(true);
+    setOk(false);
+    setError(null);
+    try {
+      await onSave();
+      setOk(true);
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings-card">
+      <h2>{title}</h2>
+      {hint ? <p className="meta" style={{ marginBottom: 14 }}>{hint}</p> : null}
+      {children}
+      {onSave ? (
+        <div className="settings-actions">
+          <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={busy || disabled}>
+            {busy ? "…" : (label ?? EDIT_SAVE)}
+          </button>
+          {ok ? <span className="meta">{SETTINGS_SAVED}</span> : null}
+        </div>
+      ) : null}
+      {error ? <p className="form-error show" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
+    </section>
+  );
+}
+
+function ProfileSection({
+  user, name, onName, onSaved,
+}: {
+  user: AuthUser;
+  name: string;
+  onName: (v: string) => void;
+  onSaved: (u: AuthUser) => void;
+}) {
+  return (
+    <Card
+      title={SETTINGS_PROFILE}
+      onSave={async () => { onSaved(await gwClient().updateMe({ name })); }}
+      disabled={name.trim() === "" || name.trim() === (user.name ?? "")}
+    >
+      <div className="field">
+        <label htmlFor="st-name">{AUTH_DISPLAY_NAME_LABEL}</label>
+        <input id="st-name" className="input" type="text" value={name} maxLength={120}
+          onChange={(e) => onName(e.target.value)} />
+      </div>
+      <div className="p-meta-line"><span>{AUTH_EMAIL_LABEL}</span><span>{user.email}</span></div>
+      <p className="meta">{EMAIL_CHANGE_SOON}</p>
+      <div className="p-meta-line"><span>{ACCOUNT_TYPE_ROW}</span>
+        <span>{user.account_type === "business" ? BUSINESS_ACCOUNT_LABEL : PERSON_ACCOUNT_LABEL}</span></div>
+      {user.created_at ? (
+        <div className="p-meta-line"><span>{ACCOUNT_MEMBER_SINCE}</span>
+          <span className="num">{new Date(user.created_at).getFullYear()}.</span></div>
+      ) : null}
+    </Card>
+  );
+}
+
+function ContactSection({
+  phone, showPhone, onPhone, onShowPhone, onSaved,
+}: {
+  phone: string;
+  showPhone: boolean;
+  onPhone: (v: string) => void;
+  onShowPhone: (v: boolean) => void;
+  onSaved: (u: AuthUser) => void;
+}) {
+  return (
+    <Card
+      title={SETTINGS_CONTACT}
+      onSave={async () => { onSaved(await gwClient().updateMe({ phone, show_phone: showPhone })); }}
+    >
+      <div className="field">
+        <label htmlFor="st-phone">{PHONE_LABEL}</label>
+        <input id="st-phone" className="input" type="tel" value={phone}
+          placeholder={PHONE_PLACEHOLDER} onChange={(e) => onPhone(e.target.value)} />
+        {/* There is no SMS provider in this stack, so the number is stored
+            unverified. An honest badge beats a fake checkmark. */}
+        {phone ? <span className="meta">{PHONE_UNVERIFIED}</span> : null}
+        <span className="meta">{PHONE_INVALID}</span>
+      </div>
+
+      <label className="check-line">
+        <input type="checkbox" checked={showPhone} onChange={(e) => onShowPhone(e.target.checked)} />
+        {SHOW_PHONE_LABEL}
+      </label>
+      <p className="meta">
+        {showPhone && phone ? `${SHOW_PHONE_PREVIEW} ${phone}` : SHOW_PHONE_HIDDEN_PREVIEW}
+      </p>
+    </Card>
+  );
+}
+
+function PasswordSection({ hasPassword }: { hasPassword: boolean }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setOk(false);
+    setError(null);
+    try {
+      await gwClient().changePassword({
+        ...(hasPassword ? { current_password: current } : {}),
+        new_password: next,
+      });
+      setOk(true);
+      setCurrent("");
+      setNext("");
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tooShort = next.length > 0 && next.length < 8;
+
+  return (
+    <Card title={SETTINGS_SIGNIN}>
+      {hasPassword ? (
+        <div className="field">
+          <label htmlFor="st-cur">{PASSWORD_CURRENT}</label>
+          <input id="st-cur" className="input" type="password" value={current} autoComplete="current-password"
+            onChange={(e) => setCurrent(e.target.value)} />
+        </div>
+      ) : null}
+      <div className="field">
+        <label htmlFor="st-new">{PASSWORD_NEW}</label>
+        <input id="st-new" className="input" type="password" value={next} autoComplete="new-password"
+          onChange={(e) => setNext(e.target.value)} />
+        {tooShort ? <span className="meta">{PASSWORD_TOO_SHORT}</span> : null}
+      </div>
+      <div className="settings-actions">
+        <button type="button" className="btn btn-primary" disabled={busy || tooShort || next === "" ||
+          (hasPassword && current === "")} onClick={() => void submit()}>
+          {busy ? "…" : (hasPassword ? PASSWORD_CHANGE : PASSWORD_SET)}
+        </button>
+        {ok ? <span className="meta">{PASSWORD_CHANGED}</span> : null}
+      </div>
+      {error ? <p className="form-error show" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
+    </Card>
+  );
+}
+
+function ProvidersSection({
+  user, onChanged,
+}: {
+  user: AuthUser;
+  onChanged: (u: AuthUser) => void;
+}) {
+  const [busy, setBusy] = useState<Provider | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const links = user.provider_links ?? [];
+  const linked = (p: Provider): ProviderLink | undefined => links.find((l) => l.provider === p);
+  // Unlinking the last way in would lock the owner out; the server refuses it,
+  // and the button says so before it is clicked.
+  const isLastMethod = (p: Provider) =>
+    !user.has_password && links.filter((l) => l.provider !== p).length === 0;
+
+  async function link(p: Provider) {
+    setBusy(p);
+    setError(null);
+    try {
+      const token = await providerAccessToken(p);
+      onChanged(await gwClient().linkProvider(p, token));
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function unlink(p: Provider) {
+    setBusy(p);
+    setError(null);
+    try {
+      onChanged(await gwClient().unlinkProvider(p));
+    } catch (e) {
+      setError(message(e, UNLINK_LAST_METHOD));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const row = (p: Provider, label: string) => {
+    const l = linked(p);
+    const configured = providerConfigured(p);
+    return (
+      <div className="provider-row" key={p}>
+        <div>
+          <strong style={{ fontSize: 14 }}>{label}</strong>
+          <p className="meta">
+            {l ? `${CONNECTED_AS} ${l.email ?? p}` : configured ? NOT_CONNECTED : PROVIDER_NOT_CONFIGURED}
+          </p>
+        </div>
+        {l ? (
+          <button type="button" className="btn btn-xs btn-secondary" disabled={busy === p || isLastMethod(p)}
+            title={isLastMethod(p) ? UNLINK_LAST_METHOD : undefined}
+            onClick={() => void unlink(p)}>
+            {UNLINK}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-xs btn-primary" disabled={busy === p || !configured}
+            onClick={() => void link(p)}>
+            {label}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Card title={SETTINGS_CONNECTED} hint={isLastMethodHint(links.length, user.has_password ?? true)}>
+      {row("google", LINK_GOOGLE)}
+      {row("facebook", LINK_FACEBOOK)}
+      {error ? <p className="form-error show" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
+    </Card>
+  );
+}
+
+/** One line explaining WHEN the unlink button is disabled — it is the only
+ *  reason a connected account cannot be detached. */
+function isLastMethodHint(links: number, hasPassword: boolean): string | undefined {
+  return !hasPassword && links === 1 ? UNLINK_LAST_METHOD : undefined;
+}

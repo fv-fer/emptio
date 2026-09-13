@@ -19,6 +19,7 @@ type Publisher struct {
 	status   *sharedkafka.Publisher
 	reported *sharedkafka.Publisher
 	viewed   *sharedkafka.Publisher
+	sales    *sharedkafka.Publisher
 }
 
 // New creates one shared publisher per topic and registers the
@@ -56,7 +57,15 @@ func New(brokers []string, schemaRegistryURL string) (*Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Publisher{created: created, updated: updated, status: status, reported: reported, viewed: viewed}, nil
+	saleSchema, err := sharedavro.SchemaJSON("sale_confirmed_event")
+	if err != nil {
+		return nil, err
+	}
+	sales, err := sharedkafka.NewPublisher(brokers, "sales.confirmed", schemaRegistryURL, saleSchema)
+	if err != nil {
+		return nil, err
+	}
+	return &Publisher{created: created, updated: updated, status: status, reported: reported, viewed: viewed, sales: sales}, nil
 }
 
 // NewWithWriter is the test-friendly constructor (schema IDs 1/2 are fine for
@@ -68,12 +77,13 @@ func NewWithWriter(w sharedkafka.MessageWriter) *Publisher {
 		status:   sharedkafka.NewPublisherWithWriter(w, "listings.status_changed", 1, 2),
 		reported: sharedkafka.NewPublisherWithWriter(w, "listings.reported", 1, 2),
 		viewed:   sharedkafka.NewPublisherWithWriter(w, "user.viewed", 1, 2),
+		sales:    sharedkafka.NewPublisherWithWriter(w, "sales.confirmed", 1, 2),
 	}
 }
 
 func (p *Publisher) Close() error {
 	var errs []error
-	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported, p.viewed} {
+	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported, p.viewed, p.sales} {
 		if pub != nil {
 			if err := pub.Close(); err != nil {
 				errs = append(errs, err)
@@ -96,6 +106,28 @@ func (p *Publisher) PublishUpdated(ctx context.Context, evt model.ListingEvent) 
 
 func (p *Publisher) PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error {
 	return p.write(ctx, p.status, evt)
+}
+
+// PublishSaleConfirmed emits a sales.confirmed event keyed by the listing id.
+// One buyer + one seller = one verified sale on the consuming side, so a
+// duplicated event is harmless by construction (the consumer upserts a
+// (seller_id, buyer_id) row); this is deliberately NOT a counter increment.
+func (p *Publisher) PublishSaleConfirmed(ctx context.Context, evt model.SaleConfirmedEvent) error {
+	value, err := sharedavro.EncodeKafka(sharedavro.SaleConfirmedEventSchema(), map[string]interface{}{
+		"listing_id":   evt.ListingID,
+		"seller_id":    evt.SellerID,
+		"buyer_id":     evt.BuyerID,
+		"confirmed_at": evt.ConfirmedAt.Unix(),
+	}, p.sales.ValueSchemaID)
+	if err != nil {
+		return fmt.Errorf("avro encode: %w", err)
+	}
+	msg := kafka.Message{
+		Topic: p.sales.Topic,
+		Key:   sharedavro.EncodeStringKey(evt.ListingID, p.sales.KeySchemaID),
+		Value: value,
+	}
+	return p.sales.Writer.WriteMessages(ctx, msg)
 }
 
 // PublishReported emits a listings.reported event keyed by the listing id.
@@ -198,5 +230,16 @@ func toMap(evt model.ListingEvent) map[string]interface{} {
 		"location_id": evt.LocationID, "lat": lat, "lon": lon, "pin_source": pinSource,
 		"attributes": attrs, "image_urls": imageURLs, "status": evt.Status,
 		"created_at": evt.CreatedAt.Unix(), "updated_at": evt.UpdatedAt.Unix(),
+		// The deadlines the search projection reads. They are not decoration: a
+		// document's hidden/hidden_until/visible_until are built from THESE, and
+		// those terms are the only thing that hides an expired, paused or
+		// suspended listing from a query. Omitting one does not fail loudly —
+		// Avro fills the schema default (0 = "no deadline"), the document then
+		// looks permanently visible, and the marketplace advertises expired ads.
+		// TestPublishDeadlinesRoundTrip asserts each of them survives the wire.
+		"expires_at":    evt.ExpiresAt,
+		"visible_until": evt.VisibleUntil,
+		"sold_at":       evt.SoldAt,
+		"paused_until":  evt.PausedUntil,
 	}
 }

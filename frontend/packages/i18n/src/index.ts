@@ -336,9 +336,8 @@ export const MY_ADS_BLOCKED_TODO = "praćeno kao TODO(open-gap1) u emptio-market
 export const RECENTLY_VIEWED_HEADING = "Nedavno pregledano";
 export const VIEWED_EMPTY = "Još niste pregledali nijedan oglas.";
 
-// Account page "Moji oglasi" (owner-only view counters) + status chips.
+// Account page "Moji oglasi" (owner-only view counters) + state chips.
 export const STATUS_ACTIVE = "Aktivan";
-export const STATUS_ARCHIVED = "Arhivirano";
 export const MY_ADS_EMPTY = "Još nemate objavljenih oglasa.";
 export const MY_ADS_EMPTY_CTA = "Objavi prvi oglas";
 
@@ -354,7 +353,7 @@ export const AUTH_PASSWORD_ERROR = "Unesite lozinku.";
 export const AUTH_NAME_ERROR = "Ime za prikaz je obavezno.";
 export const AUTH_OR = "ili";
 export const AUTH_GOOGLE = "Nastavi s Googleom";
-export const AUTH_GOOGLE_UNAVAILABLE = "Google prijava nije spojena na backend, registrirajte se e-poštom.";
+export const AUTH_GOOGLE_UNAVAILABLE = "Google prijava nije konfigurirana u ovoj instalaciji. Registrirajte se e-poštom.";
 export const AUTH_SHOW_PASSWORD = "Prikaži lozinku";
 export const AUTH_BAD_CREDENTIALS = "Podaci se ne podudaraju s računom.";
 
@@ -412,3 +411,166 @@ export const MAP_LOCATION_UNAVAILABLE = "Lokacija nije dostupna na karti.";
 /** Optional seller-entered street line on the sell location step. */
 export const STREET_LABEL = "Ulica (neobavezno)";
 export const STREET_PLACEHOLDER = "npr. Ulica grada 12";
+
+// ── listing lifecycle (states, countdowns, the seller's actions) ────────────
+// Six states, and the two hidden ones are NOT the same thing: `paused` is the
+// seller's holiday and comes back by itself, `suspended` is a moderator's
+// review and comes back only when somebody decides. `archived` is gone — the
+// server renamed it to `removed` because it used to mean both of those at once.
+export const STATE_ACTIVE = "Aktivan";
+export const STATE_SOLD = "Prodano";
+export const STATE_EXPIRED = "Istekao";
+export const STATE_PAUSED = "Pauzirano";
+export const STATE_SUSPENDED = "Na pregledu";
+export const STATE_REMOVED = "Uklonjeno";
+
+/** Croatian day plural: 1/21/31 → "dan", everything else → "dana"
+ *  (11–14 included: "11 dana"). */
+export function dayWord(days: number): string {
+  const mod100 = days % 100;
+  if (mod100 >= 11 && mod100 <= 14) return "dana";
+  return days % 10 === 1 ? "dan" : "dana";
+}
+/** "30 dana" — for a duration option. */
+export function daysLabel(days: number): string {
+  return `${days} ${dayWord(days)}`;
+}
+/** "još 12 dana" — the countdown under a listing title. */
+export function daysLeftLabel(days: number): string {
+  return `još ${days} ${dayWord(days)}`;
+}
+
+export const DAYS_LEFT_PREFIX = "još";
+export const NEVER_EXPIRES = "Neograničeno";
+export const EXPIRES_TODAY = "istječe danas";
+export const EXPIRED_ON = "istekao";
+export const SOLD_ON = "Prodano";
+export const SOLD_GRACE_HINT = "u oglasniku još 24 h";
+export const PAUSED_UNTIL = "pauza do";
+export const SUSPENDED_SINCE = "na pregledu od";
+export const SUSPENDED_REASON = "Razlog";
+export const REMOVED_ON = "Uklonjeno";
+export const RENEW_LISTING = "Objavi ponovno";
+export const RESUME_LISTING = "Vrati oglas";
+export const REMOVE_LISTING = "Ukloni";
+export const MARK_SOLD = "Označi prodano";
+export const PAUSE_LISTING = "Pauza";
+export const PAUSE_1D = "1 dan";
+export const PAUSE_3D = "3 dana";
+export const PAUSE_7D = "7 dana";
+export const PAUSE_HINT = "oglas se skriva i sam se vraća; trajanje se produljuje za vrijeme pauze";
+export const STATE_FILTER_ALL = "Svi";
+export const CONFIRM_REMOVE = "Ukloniti oglas? Ova se radnja ne može poništiti.";
+export const ACTION_FAILED = "Radnja nije uspjela. Pokušajte ponovno.";
+export const OWN_LISTING_BAR = "Ovo je vaš oglas";
+export const OWN_LISTING_EDIT = "Uredi";
+
+// ── duration tiers (sell page + "Objavi ponovno") ───────────────────────────
+export const DURATION_HEADING = "Trajanje oglasa";
+export const DURATION_LABEL_30 = "30 dana";
+export const DURATION_LABEL_60 = "60 dana";
+export const DURATION_LABEL_90 = "90 dana";
+export const DURATION_LABEL_UNLIMITED = "Neograničeno";
+export const DURATION_FREE = "Besplatno";
+export const DURATION_COMING_SOON = "Naplata trajanja dolazi kasnije; do tada su sva trajanja besplatna.";
+export const DURATION_PICK = "Odaberite trajanje";
+/** The duration row in the sell page's review summary. */
+export const REVIEW_DURATION_LABEL = "Trajanje";
+
+// ── quick edit (price + description only) ───────────────────────────────────
+export const EDIT_LISTING = "Uredi oglas";
+export const EDIT_PRICE_LABEL = "Cijena (EUR)";
+export const EDIT_DESCRIPTION_LABEL = "Opis";
+export const EDIT_SAVE = "Spremi";
+export const EDIT_CANCEL = "Odustani";
+export const EDIT_LOCKED_HINT =
+  "Nakon objave mogu se mijenjati samo cijena i opis. Naslov, kategoriju i fotografije ne mijenjamo jer su ih kupci već vidjeli.";
+export const EDIT_CONFLICT = "Promjena nije prihvaćena.";
+
+// ── listing detail: state banner + the seller's phone ───────────────────────
+export const SELLER_MEMBER_SINCE = "Član od";
+export const SELLER_NO_PHONE = "Prodavatelj nije objavio broj telefona.";
+export const LISTING_EXPIRED_TITLE = "Oglas je istekao";
+export const LISTING_PAUSED_TITLE = "Oglas je trenutno pauziran";
+export const LISTING_SUSPENDED_TITLE = "Oglas je na pregledu";
+export const LISTING_REMOVED_TITLE = "Oglas je uklonjen";
+export const LISTING_MESSAGE_DISABLED = "Ovaj oglas nije dostupan pa mu se ne može pisati. Postojeći razgovori i dalje rade.";
+
+// ── account settings (/account/settings) ────────────────────────────────────
+export const SETTINGS_HEADING = "Postavke računa";
+export const SETTINGS_PROFILE = "Profil";
+export const SETTINGS_CONTACT = "Kontakt";
+export const SETTINGS_SIGNIN = "Prijava i sigurnost";
+export const SETTINGS_CONNECTED = "Povezani računi";
+export const SETTINGS_LINK = "Postavke";
+export const SETTINGS_SAVED = "Spremljeno.";
+export const SETTINGS_SAVED_LABEL = "Spremi";
+export const PHONE_LABEL = "Broj telefona";
+export const PHONE_PLACEHOLDER = "+385 91 234 5678";
+export const PHONE_UNVERIFIED = "nije potvrđen";
+export const PHONE_INVALID = "Unesite broj u međunarodnom obliku, npr. +385 91 234 5678.";
+export const SHOW_PHONE_LABEL = "Prikaži broj telefona u mojim oglasima";
+export const SHOW_PHONE_PREVIEW = "Kupci će vidjeti:";
+export const SHOW_PHONE_HIDDEN_PREVIEW = "Kupci neće vidjeti vaš broj telefona.";
+export const EMAIL_CHANGE_SOON = "Promjena e-pošte uskoro";
+export const PASSWORD_CURRENT = "Trenutna lozinka";
+export const PASSWORD_NEW = "Nova lozinka";
+export const PASSWORD_SET = "Postavi lozinku";
+export const PASSWORD_CHANGE = "Promijeni lozinku";
+export const PASSWORD_CHANGED = "Lozinka je promijenjena.";
+export const PASSWORD_TOO_SHORT = "Lozinka mora imati barem 8 znakova.";
+export const LINK_GOOGLE = "Poveži s Googleom";
+export const LINK_FACEBOOK = "Poveži s Facebookom";
+export const UNLINK = "Odvoji";
+export const UNLINK_LAST_METHOD = "Ovo je jedini način prijave pa ga ne možemo odvojiti.";
+export const PROVIDER_NOT_CONFIGURED = "Nije konfigurirano u ovoj instalaciji.";
+export const CONNECTED_AS = "Povezano kao";
+export const NOT_CONNECTED = "Nije povezano";
+
+// ── selling: who bought it, and the buyer's confirmation ────────────────────
+export const SALE_DIALOG_TITLE = "Kome ste prodali?";
+export const SALE_DIALOG_HINT =
+  "Odaberite osobu koja vam se javila o oglasu. Poslat ćemo joj poruku u chat da potvrdi kupnju; kad potvrdi, dobivate potvrđenu prodaju na svom profilu.";
+export const SALE_OTHER = "Nekome drugome";
+export const SALE_OTHER_HINT = "prodano izvan chata (telefonom ili uživo)";
+export const SALE_CONFIRM = "Označi prodano";
+export const SALE_CANCEL = "Odustani";
+export const SALE_NO_CONTACTS = "Nitko vam se nije javio o ovom oglasu — odaberite 'Nekome drugome'.";
+export const SALE_MESSAGE_TEMPLATE =
+  "Označio sam oglas „{title}“ kao prodan. Ako ste ga kupili, potvrdite kupnju ovdje kako bi prodaja bila zabilježena.";
+export const SALE_CONFIRM_BUTTON = "Potvrdi kupnju";
+export const SALE_CONFIRMED = "Kupnja potvrđena";
+export const SALE_CONFIRMED_HINT = "Hvala! Prodavatelj je dobio potvrđenu prodaju.";
+export const SALE_AWAITING_CONFIRM = "Čeka potvrdu kupca";
+/** On the seller's own sold row, in "Moji oglasi", where the confirmation
+ *  lands — the verified sale is a fact about that listing, not a separate
+ *  list of its own. */
+export const SALE_VERIFIED_ON = "Potvrđena prodaja";
+export const VERIFIED_SALES = "potvrđenih prodaja";
+export const VERIFIED_SALES_ONE = "potvrđena prodaja";
+export const VERIFIED_SALES_FEW = "potvrđene prodaje";
+/** Croatian count agreement for confirmed sales: 1 → "potvrđena prodaja",
+ *  2–4 (and 22–24) → "potvrđene prodaje", everything else → "potvrđenih
+ *  prodaja". Getting this wrong is the kind of thing a native reader notices
+ *  immediately, and it is the same rule the day counts already follow. */
+export function verifiedSalesLabel(count: number): string {
+  const mod100 = count % 100;
+  if (mod100 >= 11 && mod100 <= 14) return VERIFIED_SALES;
+  const mod10 = count % 10;
+  if (mod10 === 1) return VERIFIED_SALES_ONE;
+  if (mod10 >= 2 && mod10 <= 4) return VERIFIED_SALES_FEW;
+  return VERIFIED_SALES;
+}
+export const LOADING = "Učitavanje…";
+export const SOLD_CELEBRATION = "Prodaja potvrđena!";
+export const SOLD_CELEBRATION_HINT = "Kupac je potvrdio kupnju.";
+export const REMOVAL_QUOTA_LEFT = "Preostalo uklanjanja ovaj mjesec:";
+
+// ── seller page (/seller/{id}) ──────────────────────────────────────────────
+export const SELLER_PAGE_EYEBROW = "Prodavatelj";
+export const SELLER_LISTINGS_HEADING = "Oglasi prodavatelja";
+export const SELLER_LISTINGS_COUNT = "oglasa";
+export const SELLER_LISTINGS_COUNT_ONE = "oglas";
+export const SELLER_NO_LISTINGS = "Ovaj prodavatelj trenutačno nema aktivnih oglasa.";
+export const SELLER_BACK_TO_LISTING = "Natrag na oglas";
+export const SELLER_MEMBER_SINCE_PREFIX = "Na emptiju od";

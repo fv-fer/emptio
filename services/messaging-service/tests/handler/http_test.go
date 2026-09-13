@@ -21,22 +21,24 @@ import (
 
 // mockService implements handler.Service.
 type mockService struct {
-	conv        *model.Conversation
-	convs       []*model.ConversationSummary
-	msgs        []*model.Message
-	att         *model.Attachment
-	attURL      string
-	attBytes    []byte
-	attCT       string
-	err         error
-	gotUserID   string
-	gotConvID   string
-	gotText     string
-	gotAttID    string
-	gotListing  string
-	gotSeller   string
-	gotSize     string
-	gotUploadCT string
+	conv         *model.Conversation
+	convs        []*model.ConversationSummary
+	msgs         []*model.Message
+	att          *model.Attachment
+	attURL       string
+	attBytes     []byte
+	attCT        string
+	err          error
+	gotUserID    string
+	gotConvID    string
+	gotText      string
+	gotAttID     string
+	gotKind      string
+	gotListingID *string
+	gotListing   string
+	gotSeller    string
+	gotSize      string
+	gotUploadCT  string
 }
 
 func (m *mockService) CreateConversation(_ context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error) {
@@ -68,7 +70,7 @@ func (m *mockService) ListMessages(_ context.Context, userID, conversationID str
 	return m.msgs, nil
 }
 
-func (m *mockService) SendMessage(_ context.Context, userID, conversationID, text, attachmentID string) (*model.Message, error) {
+func (m *mockService) SendMessage(_ context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -76,8 +78,15 @@ func (m *mockService) SendMessage(_ context.Context, userID, conversationID, tex
 	m.gotConvID = conversationID
 	m.gotText = text
 	m.gotAttID = attachmentID
+	m.gotKind = kind
+	m.gotListingID = listingID
 	if len(m.msgs) == 0 {
-		m.msgs = []*model.Message{{ID: "m-1", ConversationID: conversationID, SenderID: userID, Text: text}}
+		// Stand in for the service's default so the response assertions below
+		// see the shape a real client gets.
+		if kind == "" {
+			kind = model.MessageKindText
+		}
+		m.msgs = []*model.Message{{ID: "m-1", ConversationID: conversationID, SenderID: userID, Text: text, Kind: kind, ListingID: listingID}}
 	}
 	return m.msgs[0], nil
 }
@@ -384,5 +393,79 @@ func TestSendMessageWithAttachmentID(t *testing.T) {
 	}
 	if svc.gotAttID != "att-1" || svc.gotText != "photo" {
 		t.Fatalf("got att=%q text=%q", svc.gotAttID, svc.gotText)
+	}
+}
+
+// messageBody decodes a response into a raw map, so a test can tell an absent
+// field from an empty one.
+func messageBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return body
+}
+
+// A POST without a kind is an ordinary message: the handler forwards the empty
+// default and the payload says text with no listing attached.
+func TestSendMessageDefaultsToTextKind(t *testing.T) {
+	svc := &mockService{}
+	mux := newMux(handler.New(svc))
+	rec := doJSON(t, mux, "POST", "/api/v1/conversations/c-1/messages", `{"text":"hi"}`, true)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
+	}
+	if svc.gotKind != "" || svc.gotListingID != nil {
+		t.Fatalf("forwarded kind=%q listing=%v, want the empty default", svc.gotKind, svc.gotListingID)
+	}
+	body := messageBody(t, rec)
+	if body["kind"] != model.MessageKindText {
+		t.Fatalf("kind = %v, want %q", body["kind"], model.MessageKindText)
+	}
+	if _, ok := body["listing_id"]; ok {
+		t.Fatalf("ordinary message carries listing_id: %v", body)
+	}
+}
+
+// A sale-confirmation request reaches the service with its kind and listing,
+// and comes back on the created message — this pair is what the chat reads to
+// draw the "confirm this sale" button.
+func TestSendMessageSaleConfirmation(t *testing.T) {
+	svc := &mockService{}
+	mux := newMux(handler.New(svc))
+	rec := doJSON(t, mux, "POST", "/api/v1/conversations/c-1/messages",
+		`{"text":"potvrdite kupnju","kind":"sale_confirmation","listing_id":"lst-7"}`, true)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
+	}
+	if svc.gotKind != model.MessageKindSaleConfirmation {
+		t.Fatalf("forwarded kind = %q", svc.gotKind)
+	}
+	if svc.gotListingID == nil || *svc.gotListingID != "lst-7" {
+		t.Fatalf("forwarded listing_id = %v", svc.gotListingID)
+	}
+	body := messageBody(t, rec)
+	if body["kind"] != model.MessageKindSaleConfirmation || body["listing_id"] != "lst-7" {
+		t.Fatalf("created message = %v, want kind + listing_id", body)
+	}
+}
+
+// The kind/listing_id rules themselves live in the service (tests/service);
+// what the endpoint owes a client is the 400 invalid_input envelope for them.
+func TestSendMessageKindErrorMapsTo400(t *testing.T) {
+	svc := &mockService{err: sharederrors.ErrInvalidInput("listing_id is only allowed on a sale_confirmation message")}
+	mux := newMux(handler.New(svc))
+	rec := doJSON(t, mux, "POST", "/api/v1/conversations/c-1/messages",
+		`{"text":"hi","listing_id":"lst-1"}`, true)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["code"] != string(sharederrors.ErrCodeInvalidInput) {
+		t.Fatalf("code = %q, want invalid_input", body["code"])
 	}
 }

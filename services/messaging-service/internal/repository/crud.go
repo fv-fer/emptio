@@ -93,9 +93,15 @@ func (r *PostgresRepository) LastMessage(ctx context.Context, conversationID str
 
 func (r *PostgresRepository) CreateMessage(ctx context.Context, m *model.Message) error {
 	attID := nilString(m.Attachment)
+	// The column default only covers INSERTs that omit kind, so the zero value
+	// is mapped here: nothing outside the kind allowlist may reach the table.
+	kind := m.Kind
+	if kind == "" {
+		kind = model.MessageKindText
+	}
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO messages (`+messageInsertCols+`) VALUES ($1,$2,$3,$4,$5,$6)`,
-		m.ID, m.ConversationID, m.SenderID, m.Text, attID, m.CreatedAt)
+		`INSERT INTO messages (`+messageInsertCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		m.ID, m.ConversationID, m.SenderID, m.Text, kind, m.ListingID, attID, m.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("insert message: %w", err)
 	}
@@ -184,10 +190,10 @@ func scanAttachment(s scanner) (*model.Attachment, error) {
 	return &a, nil
 }
 
-const messageCols = `m.id, m.conversation_id, m.sender_id, m.text, m.attachment_id, m.created_at`
+const messageCols = `m.id, m.conversation_id, m.sender_id, m.text, m.kind, m.listing_id, m.attachment_id, m.created_at`
 
 // messageInsertCols is the same list without the table alias (for INSERT).
-const messageInsertCols = `id, conversation_id, sender_id, text, attachment_id, created_at`
+const messageInsertCols = `id, conversation_id, sender_id, text, kind, listing_id, attachment_id, created_at`
 
 const attachmentCols = `a.id, a.conversation_id, a.type, a.keys, a.content_type, a.created_at`
 
@@ -228,7 +234,7 @@ func scanMessage(s scanner) (*model.Message, error) {
 		attCT   *string
 		attAt   *time.Time
 	)
-	err := s.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.Text, &attFK, &m.CreatedAt,
+	err := s.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.Text, &m.Kind, &m.ListingID, &attFK, &m.CreatedAt,
 		&attID, &attConv, &attType, &attKeys, &attCT, &attAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

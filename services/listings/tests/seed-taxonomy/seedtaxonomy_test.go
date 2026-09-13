@@ -432,3 +432,63 @@ func TestUpsertRejectsUnknownParent(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestListCategoriesCoversTheDatabase is the regression test for a silent
+// disappearance: `seed-taxonomy` keeps a category the seed file no longer
+// defines while listings still reference it, so a snapshot built from the FILE
+// alone cannot route those listings — the search consumer files them under the
+// legacy fallback index and they vanish from category search. The snapshot is
+// therefore read back from the database; this asserts it contains a category the
+// file never mentions.
+func TestListCategoriesCoversTheDatabase(t *testing.T) {
+	pool, dsn := testPool(t)
+	ctx := context.Background()
+	repo, err := repository.NewPostgresRepository(ctx, dsn)
+	if err != nil {
+		t.Fatalf("new repo: %v", err)
+	}
+	defer repo.Close()
+
+	// A stale category: in the database, absent from any seed file.
+	const staleID = "seedtest-stale-kept"
+	parent := catID("motors") // a fixture root: the FK is real, so it must exist
+	// The parent is a fixture category, so it has to exist first (the FK is real).
+	if err := seedtaxonomy.Upsert(ctx, pool, loadFixture(t)); err != nil {
+		t.Fatalf("upsert fixture: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO categories (id, name, parent_id) VALUES ($1, 'Stale kept', $2)
+		 ON CONFLICT (id) DO NOTHING`, staleID, parent); err != nil {
+		t.Fatalf("insert stale category: %v", err)
+	}
+	defer func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM category_attributes WHERE category_id = $1`, staleID)
+		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE id = $1`, staleID)
+	}()
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO category_attributes (category_id, key, label, type, required, searchable)
+		 VALUES ($1, 'stale_key', 'Stale', 'string', false, true) ON CONFLICT DO NOTHING`,
+		staleID); err != nil {
+		t.Fatalf("insert stale attribute: %v", err)
+	}
+
+	got, err := seedtaxonomy.ListCategories(ctx, pool)
+	if err != nil {
+		t.Fatalf("ListCategories: %v", err)
+	}
+	var found bool
+	for _, c := range got {
+		if c.ID == staleID {
+			found = true
+			if c.ParentID == nil || *c.ParentID != parent {
+				t.Fatalf("stale category lost its parent: %+v", c)
+			}
+			if len(c.Attributes) != 1 || c.Attributes[0].Key != "stale_key" {
+				t.Fatalf("attributes missing from the snapshot entry: %+v", c.Attributes)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("ListCategories did not cover a category the seed file does not define (%d categories read)", len(got))
+	}
+}

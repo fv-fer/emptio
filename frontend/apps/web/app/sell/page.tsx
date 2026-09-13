@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { AttributeField, Category, Listing, ListingCondition, LocationNode, PinSource, Street, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import type { AttributeField, Category, DurationOption, Listing, ListingCondition, LocationNode, PinSource, Street, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { price as formatPrice } from "@emptio/api";
 import { radiusKmFor } from "@emptio/geo";
 import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
@@ -30,6 +30,8 @@ import {
   SELL_PIN_STATE_APPROX, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
   SELL_STREET_NO_MATCH, SELL_STREET_SUGGEST_ARIA, SELL_STREET_SUGGEST_HINT,
   SELL_REVIEW_TITLE, SELL_STEPS,
+  daysLabel, DURATION_COMING_SOON, DURATION_FREE, DURATION_HEADING,
+  DURATION_LABEL_UNLIMITED, REVIEW_DURATION_LABEL,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
   SOMETHING_WENT_WRONG, STREET_LABEL, STREET_PLACEHOLDER, VEHICLE_ENGINE_LABEL,
   VEHICLE_MODEL_FREE_PLACEHOLDER, VEHICLE_MODEL_LABEL, VEHICLE_OTHER_LABEL,
@@ -203,11 +205,28 @@ export default function SellPage() {
   const [vehEngine, setVehEngine] = useState("");
   const [price, setPrice] = useState("");
   const [condition, setCondition] = useState<ListingCondition>("new");
+  // Duration tier: 30 | 60 | 90 | 0 (unlimited). 30 is the default because
+  // payments come later — the tier is recorded now so a paid renewal needs no
+  // data migration, and the server is the authority on what it accepts.
+  const [duration, setDuration] = useState(30);
+  const [durations, setDurations] = useState<DurationOption[]>([]);
   const [publishing, setPublishing] = useState(false);
   const [publishFailed, setPublishFailed] = useState(false);
   const [published, setPublished] = useState<Listing | null>(null);
 
   const gw = useMemo(gwClient, []);
+
+  // The tiers come from GET /listings/durations, not from a list written here:
+  // the server is the authority on what it accepts, so the two cannot drift
+  // (a tier the UI offered and the API rejected would be a dead option).
+  useEffect(() => {
+    let alive = true;
+    gw.durations()
+      .then((d) => { if (alive && d.length > 0) setDurations(d); })
+      .catch(() => { /* leave the list empty — the default tier still publishes */ });
+    return () => { alive = false; };
+  }, [gw]);
+
   // Monotonic request counter: stale category/location responses (a slow
   // fetch resolving after the user moved on) must not overwrite newer ones.
   const reqSeq = useRef(0);
@@ -646,6 +665,8 @@ export default function SellPage() {
         // suggestion they accepted ("street"). Absent = the listing keeps its
         // approximate location and the API spreads the location centroid.
         ...(pin ? { pin_lat: pin.lat, pin_lon: pin.lon, pin_source: pin.source } : {}),
+        // The chosen tier. The server recomputes the deadline from it.
+        duration_days: duration,
       });
       setPublished(created);
     } catch {
@@ -1020,7 +1041,33 @@ export default function SellPage() {
                 <dd className="num">{pin ? `${pin.lat.toFixed(5)}, ${pin.lon.toFixed(5)}` : SELL_PIN_STATE_APPROX}</dd>
               </div>
               <div className="review-row"><dt>{REVIEW_PHOTOS_READY_LABEL}</dt><dd className="num">{readyPhotos.length}</dd></div>
+              <div className="review-row">
+                <dt>{REVIEW_DURATION_LABEL}</dt>
+                <dd>{duration === 0 ? DURATION_LABEL_UNLIMITED : daysLabel(duration)} · {DURATION_FREE}</dd>
+              </div>
             </dl>
+          </div>
+
+          {/* Trajanje oglasa: a decision made once, next to the publish button —
+              not a sixth wizard step. Every tier is free until payments exist,
+              and the fine print says so instead of showing a fake price. */}
+          <div className="duration-card">
+            <h3 style={{ marginBottom: 2 }}>{DURATION_HEADING}</h3>
+            <p className="hint" style={{ margin: "0 0 12px" }}>{DURATION_COMING_SOON}</p>
+            <div className="duration-options" role="radiogroup" aria-label={DURATION_HEADING}>
+              {durations.map((d) => (
+                <label key={d.days} className={"duration-option" + (duration === d.days ? " sel" : "")}>
+                  <input
+                    type="radio"
+                    name="duration"
+                    checked={duration === d.days}
+                    onChange={() => setDuration(d.days)}
+                  />
+                  <span className="dur-days">{d.days === 0 ? DURATION_LABEL_UNLIMITED : daysLabel(d.days)}</span>
+                  <span className="dur-price">{d.price_cents === 0 ? DURATION_FREE : formatPrice(d.price_cents, CURRENCY_SYMBOL)}</span>
+                </label>
+              ))}
+            </div>
           </div>
         </div>
       )}

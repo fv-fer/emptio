@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -57,6 +58,10 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		Condition:  q.Get("condition"),
 		Page:       1,
 		PerPage:    20,
+		// The instant visibility is decided at. Every query carries the two
+		// visibility terms (BuildFilterFor always emits them), so an expired or
+		// paused listing is excluded here even if no worker ever ran.
+		Now: time.Now().Unix(),
 	}
 
 	if s := q.Get("sort"); s != "" {

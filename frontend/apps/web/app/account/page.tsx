@@ -76,13 +76,18 @@ export default function AccountPage() {
             {user.created_at ? <div className="p-meta-line"><dt>{ACCOUNT_MEMBER_SINCE}</dt><dd className="num">{new Date(user.created_at).getFullYear()}</dd></div> : null}
             <div className="p-meta-line"><dt>{ACCOUNT_SIGN_IN_ROW}</dt><dd>{ACCOUNT_SIGN_IN_EMAIL_ONLY}</dd></div>
           </dl>
-          <button className="btn btn-secondary" type="button" disabled>{EDIT_PROFILE}</button>
+          {/* The profile button finally does something: /account/settings is
+              where the phone, the show-phone switch, the password and the
+              connected sign-in accounts live. */}
+          <Link href="/account/settings" className="btn btn-secondary">{EDIT_PROFILE}</Link>
           <button className="btn btn-danger-ghost" type="button" onClick={() => { signOut(); router.replace("/"); }}>{SIGN_OUT}</button>
         </aside>
 
         <div style={{ minWidth: 0, display: "grid", gap: "var(--gap-xl)" }}>
           {/* The seller's own ads with unique-view counts — only the owner
-              ever sees these counters. */}
+              ever sees these counters — and, on a sold one, whether the buyer
+              has confirmed the purchase. A confirmed sale is part of the
+              listing it happened on, not a separate list. */}
           <MyAds />
 
           <section aria-label={RECENTLY_VIEWED_HEADING}>
