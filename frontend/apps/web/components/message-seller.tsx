@@ -8,12 +8,20 @@ import { gwClient } from "@/lib/gateway";
 import { AUTH_EVENT, sessionValid } from "@/lib/auth";
 import {
   MESSAGE_CUSTOM_PLACEHOLDER, MESSAGE_OPEN_CONVERSATION, MESSAGE_SELLER_BUTTON,
-  MESSAGE_SELLER_OPTIONS, MESSAGE_SIGN_IN_FIRST, OPENING_STATUS,
-  SOMETHING_WENT_WRONG,
+  LISTING_MESSAGE_DISABLED, MESSAGE_SELLER_OPTIONS, MESSAGE_SIGN_IN_FIRST,
+  OPENING_STATUS, SOMETHING_WENT_WRONG,
 } from "@emptio/i18n";
 
-/** Message-seller flow: quick questions or a custom note, then the thread. */
-export function MessageSeller({ listingId, sellerId }: { listingId: string; sellerId?: string }) {
+/**
+ * Message-seller flow: quick questions or a custom note, then the thread.
+ *
+ * `disabledReason` is set by the detail page when the listing is not on offer
+ * any more (expired, paused, under review, removed): writing to a seller about
+ * an ad that cannot be bought wastes both sides' time, so the button is
+ * disabled AND says why. Threads that already exist keep working — the
+ * conversations list is a separate screen and is not gated by this.
+ */
+export function MessageSeller({ listingId, sellerId, disabledReason }: { listingId: string; sellerId?: string; disabledReason?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -83,6 +91,17 @@ export function MessageSeller({ listingId, sellerId }: { listingId: string; sell
     } finally {
       setBusy(false);
     }
+  }
+
+  if (disabledReason) {
+    return (
+      <>
+        <button className="btn btn-flat" type="button" disabled aria-disabled="true">
+          {MESSAGE_SELLER_BUTTON}
+        </button>
+        <p className="meta" style={{ marginTop: 8 }}>{LISTING_MESSAGE_DISABLED}</p>
+      </>
+    );
   }
 
   return (

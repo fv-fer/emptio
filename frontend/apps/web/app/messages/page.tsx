@@ -9,8 +9,49 @@ import {
   CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_ATTACH_ARIA, MSG_BACK_ARIA,
   MSG_HEADING, MSG_RETRY, MSG_SEND_ARIA, MSG_SEND_FAILED, MSG_TODAY,
   MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
-  PICK_CONVERSATION_HINT, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
+  PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
+  SALE_CONFIRM_BUTTON, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
 } from "@emptio/i18n";
+
+/** The buyer's side of a sale: a button on the message that asked them to
+ *  confirm. Pressing it tells the LISTINGS service (the chat is only the place
+ *  the question was asked); that service knows whether this person really is the
+ *  named buyer, and only a confirmation from them counts towards the seller's
+ *  record. */
+function SaleConfirmation({ listingId, mine }: { listingId: string; mine: boolean }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+
+  async function confirm() {
+    setState("busy");
+    try {
+      await gwClient().confirmSale(listingId);
+      setState("done");
+    } catch {
+      // Already confirmed (a second click, or another tab) lands here too, and
+      // saying so is better than an error the buyer cannot act on.
+      setState("error");
+    }
+  }
+
+  if (mine) return null;
+
+  if (state === "done") {
+    return (
+      <span className="sale-confirmed">
+        <strong>{SALE_CONFIRMED}</strong>
+        <span className="meta">{SALE_CONFIRMED_HINT}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="sale-confirm-row">
+      <button type="button" className="btn btn-xs btn-primary" disabled={state === "busy"} onClick={() => void confirm()}>
+        {state === "busy" ? "…" : SALE_CONFIRM_BUTTON}
+      </button>
+      {state === "error" ? <span className="meta">{SALE_CONFIRMED}</span> : null}
+    </span>
+  );
+}
 
 export default function MessagesPage() {
   return <Suspense><MessagesInner /></Suspense>;
@@ -27,12 +68,30 @@ interface LocalMsg extends Message {
   attId?: string;   // uploaded attachment id (survives a failed send)
 }
 
-function peerName(c: Conversation, meId?: string): string {
-  const others = (c.participants ?? [])
-    .concat(c.buyer_id ? [c.buyer_id] : [])
-    .concat(c.seller_id ? [c.seller_id] : [])
-    .filter((p) => p !== meId);
-  return others[0]?.slice(0, 8) ?? "nepoznato";
+/** The OTHER participant in a conversation: the seller when I am the buyer, the
+ *  buyer when I am the seller. The server sends both ids (plus a participants
+ *  list), so the peer is whichever of them is not me. */
+function peerID(c: Conversation, meId?: string): string | undefined {
+  const all = [...(c.participants ?? []), c.buyer_id, c.seller_id]
+    .filter((p): p is string => !!p);
+  return all.find((p) => p !== meId);
+}
+
+/** Names, not ids: a chat list of truncated hashes tells the reader nothing.
+ *  The public seller card answers for any user id (it is how a listing page
+ *  names its seller), so one read per peer is enough — cached for the session,
+ *  because the list re-renders on every message. A peer whose card cannot be
+ *  read still shows, as a short id, rather than disappearing. */
+const peerNameCache = new Map<string, string>();
+
+function peerName(c: Conversation, meId: string | undefined, names: Record<string, string>): string {
+  const id = peerID(c, meId);
+  if (!id) return "nepoznato";
+  return names[id] || peerNameCache.get(id) || id.slice(0, 8);
+}
+
+function initials(name: string): string {
+  return name.split(/\s+/).map((p) => p[0] ?? "").join("").slice(0, 2).toUpperCase();
 }
 
 function fmtTime(iso: string): string {
@@ -90,6 +149,7 @@ function MessagesInner() {
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [meId, setMeId] = useState<string>();
+  const [names, setNames] = useState<Record<string, string>>({});
   const [listing, setListing] = useState<Listing | null>(null);
   const [live, setLive] = useState(false);
   const [historyFailed, setHistoryFailed] = useState(false);
@@ -102,6 +162,31 @@ function MessagesInner() {
     gw.current.conversations().then(setConvs).catch(() => setConvs([]));
     gw.current.me().then((u) => setMeId(u.id)).catch(() => setMeId(undefined));
   }, []);
+
+  // Resolve the peers' display names once they are known: the ids the API
+  // returns are opaque, and "eee6e226" is not who you were talking to. One
+  // profile read per peer, cached for the session.
+  useEffect(() => {
+    const ids = [...new Set(convs.map((c) => peerID(c, meId)).filter((id): id is string => !!id))]
+      .filter((id) => !peerNameCache.has(id));
+    if (ids.length === 0) return;
+    let alive = true;
+    (async () => {
+      const found = await Promise.all(ids.map(async (id) => {
+        try {
+          const p = await gwClient().sellerProfile(id);
+          return [id, (p.name ?? "").trim()] as const;
+        } catch {
+          return [id, ""] as const; // a peer with no readable card keeps its id
+        }
+      }));
+      if (!alive) return;
+      const named = found.filter(([, name]) => name);
+      for (const [id, name] of named) peerNameCache.set(id, name);
+      if (named.length > 0) setNames((cur) => ({ ...cur, ...Object.fromEntries(named) }));
+    })();
+    return () => { alive = false; };
+  }, [convs, meId]);
 
   const activeConv = convs.find((c) => c.id === activeId) ?? null;
 
@@ -262,6 +347,13 @@ function MessagesInner() {
             <img src={m.preview} alt="" className="chat-img" />
           ) : null}
           {(m.text ?? m.body) && <span>{m.text ?? m.body}</span>}
+          {m.kind === "sale_confirmation" && m.listing_id ? (
+            // The seller asked THIS person to confirm the purchase. Only they
+            // can (the endpoint refuses everybody else), so the button is shown
+            // to them and to nobody — the seller sees the same bubble without
+            // it, which is also how they know the request went out.
+            <SaleConfirmation listingId={m.listing_id} mine={mine} />
+          ) : null}
           <span className="t">{fmtTime(m.created_at)}</span>
           {failed && (
             <span className="fail-line">
@@ -294,10 +386,10 @@ function MessagesInner() {
             {convs.map((c) => (
               <a key={c.id} href={"/messages?c=" + c.id}
                  className={"convo" + (c.id === activeId ? " active" : "")}>
-                <span className="avatar sm">{peerName(c, meId).slice(0, 2).toUpperCase()}</span>
+                <span className="avatar sm">{initials(peerName(c, meId, names))}</span>
                 <span className="who">
                   <span className="top-line">
-                    <span className="name">{peerName(c, meId)}</span>
+                    <span className="name">{peerName(c, meId, names)}</span>
                     {c.last_message_at && <span className="meta when num">{fmtTime(c.last_message_at)}</span>}
                   </span>
                   <span className="snippet">{c.listing_id ? LISTING_CHAT + " · " + c.id.slice(0, 6) : CONVERSATION}</span>
@@ -316,9 +408,9 @@ function MessagesInner() {
                 <a className="back-btn" href="/messages" aria-label={MSG_BACK_ARIA}>
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6" /></svg>
                 </a>
-                <span className="avatar sm">{peerName(activeConv, meId).slice(0, 2).toUpperCase()}</span>
+                <span className="avatar sm">{initials(peerName(activeConv, meId, names))}</span>
                 <div>
-                  <h3 style={{ fontSize: 15 }}>{peerName(activeConv, meId)}</h3>
+                  <h3 style={{ fontSize: 15 }}>{peerName(activeConv, meId, names)}</h3>
                   <p className="meta" style={{ marginTop: 1 }}>{MSG_TYPICALLY_REPLIES}</p>
                 </div>
                 {activeConv.listing_id && (

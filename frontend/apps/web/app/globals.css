@@ -640,7 +640,63 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .myad-status { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
 .myad-status.st-active { background: var(--sun-soft); color: var(--fg); }
 .myad-status.st-sold { background: var(--sun-soft); color: var(--sun-deep); }
-.myad-status.st-archived { background: color-mix(in oklch, var(--muted) 12%, transparent); color: var(--muted); }
+.myad-status.st-paused { background: color-mix(in oklch, var(--sky) 28%, transparent); color: var(--fg); }
+.myad-status.st-suspended { background: color-mix(in oklch, var(--sun) 32%, transparent); color: var(--fg); }
+.myad-status.st-expired { background: color-mix(in oklch, var(--danger) 12%, transparent); color: var(--danger); }
+.myad-status.st-removed { background: color-mix(in oklch, var(--muted) 12%, transparent); color: var(--muted); }
+
+/* ── "Moji oglasi": countdowns, the state filter chips, per-row actions ── */
+/* The row grew a fourth child (the action menu), so the thumbnail link and the
+   title link became real links inside a flex row instead of the row being one
+   big anchor — clicking the title still opens the ad, but the buttons inside
+   the row are clickable on their own. */
+.myad-row { align-items: flex-start; }
+.myad-actions { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 300px; }
+.myad-actions-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.myad-menu { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: var(--radius); padding: 8px; }
+.myad-menu .meta { flex-basis: 100%; text-align: right; }
+.btn-xs { min-height: 30px; padding: 5px 12px; font-size: 12.5px; border-radius: 999px; }
+.btn-xs.btn-danger-ghost { width: auto; }
+.myad-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.myad-filters .chip.pick { display: inline-flex; gap: 7px; align-items: center; }
+.myad-filters .num { font-size: 11px; opacity: .75; }
+.myad-countdown { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+/* A deadline inside a week is worth noticing; a passed one is not a warning,
+   it is a fact with an action next to it. */
+.myad-countdown.tone-soon { color: var(--sun-deep); font-weight: 700; }
+.myad-countdown.tone-done { color: var(--muted); }
+.myad-reason { font-size: 12.5px; color: var(--danger); }
+/* State reads as a left edge on the row, so a screenful of ads can be scanned
+   without reading a single chip. */
+.myad-row.st-paused { border-left: 3px solid color-mix(in oklch, var(--sky) 70%, var(--border)); }
+.myad-row.st-suspended { border-left: 3px solid var(--sun); }
+.myad-row.st-expired { border-left: 3px solid color-mix(in oklch, var(--danger) 55%, var(--border)); }
+.myad-row.st-sold { border-left: 3px solid var(--sun-deep); }
+.myad-row.st-removed { opacity: .72; }
+
+/* The quick-edit dialog: the same .modal shell the rest of the app uses, plus
+   a footer row for the two buttons. */
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.modal .field textarea { resize: vertical; min-height: 96px; font-family: inherit; }
+
+/* ── listing detail: the state banner + the owner bar ──────────────────── */
+.state-banner { display: flex; align-items: flex-start; gap: 12px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--glass-surface); padding: 14px 16px; margin-bottom: var(--gap-md); }
+.state-banner svg { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+.state-banner strong { display: block; font-size: 14.5px; font-weight: 650; }
+.state-banner .meta { margin-top: 2px; }
+.state-banner.tone-expired, .state-banner.tone-removed { border-color: color-mix(in oklch, var(--danger) 30%, var(--border)); }
+.state-banner.tone-suspended { border-color: color-mix(in oklch, var(--sun) 55%, var(--border)); }
+.state-banner.tone-paused { border-color: color-mix(in oklch, var(--sky) 45%, var(--border)); }
+.owner-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px dashed var(--bdr); border-radius: var(--radius-lg); padding: 10px 14px; margin-bottom: var(--gap-md); }
+.owner-bar .meta { flex: 1 1 180px; }
+
+/* The seller block on the detail page: name, member-since, and the phone the
+   buyer has to ask for. The number is fetched on demand (it is not in the
+   listing payload, not in the search index and not in the initial HTML). */
+.seller-contact { display: grid; gap: 10px; }
+.seller-contact-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.seller-phone { font-family: var(--font-mono); font-size: 16px; font-weight: 700; letter-spacing: .02em; }
+.seller-phone a { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ── maps: listing-detail location card + /map browse surface ──────────── */
 /* Location card on the detail page: the interactive map is full width
@@ -760,3 +816,90 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 @media (max-width: 920px) {
   .toolbar .row { flex-wrap: wrap; }
 }
+
+/* ── /account/settings ─────────────────────────────────────────────────── */
+/* One card per concern, each saving on its own: a phone number and a password
+   have nothing to do with each other, and one form for both would make a
+   failed save look like a failed page. */
+.settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-md); align-items: start; max-width: 720px; }
+.settings-card { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 20px; }
+.settings-card h2 { font-size: var(--fs-h3); margin-bottom: 10px; }
+.settings-card .meta { display: block; }
+.settings-card .field { margin-bottom: 14px; }
+.settings-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.p-meta-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.p-meta-line:last-of-type { border-bottom: 0; }
+.p-meta-line span:last-child { color: var(--muted); font-family: var(--font-mono); font-size: 12.5px; }
+.check-line { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0 8px; cursor: pointer; }
+.check-line input { width: 18px; height: 18px; accent-color: var(--accent); }
+.provider-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.provider-row:last-of-type { border-bottom: 0; }
+.provider-row .meta { font-size: 12px; }
+
+/* ── sell page: the duration card (Trajanje oglasa) ────────────────────── */
+/* Four radio options in the review step. The tier is a decision made once, so
+   it sits next to the publish button rather than getting a wizard step of its
+   own; the price line reads "Besplatno" until payments exist. */
+.duration-card { margin-top: 22px; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; background: var(--surface); }
+.duration-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.duration-option { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.duration-option:hover { border-color: var(--muted); }
+.duration-option.sel { border-color: var(--accent); background: var(--accent-soft); }
+.duration-option input { position: absolute; opacity: 0; pointer-events: none; }
+.duration-option .dur-days { font-weight: 650; font-size: 14.5px; }
+.duration-option .dur-price { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+.duration-option.sel .dur-price { color: var(--accent-strong); }
+
+/* ── selling: the "who bought it" dialog, sold dimming, confetti ─────────── */
+/* A sold listing's photos are desaturated: the ad is still readable (the grace
+   window keeps it in search), but nobody should mistake it for an offer. */
+.sold-dim { filter: grayscale(1) opacity(.72); }
+.myad-row.st-sold .myad-thumb img, .myad-row.st-sold .myad-thumb svg { filter: grayscale(1) opacity(.7); }
+
+.sale-list { display: grid; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.sale-option { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.sale-option:hover { border-color: var(--muted); }
+.sale-option.sel { border-color: var(--accent); background: var(--accent-soft); }
+.sale-option input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.sale-option .sale-name { font-weight: 600; font-size: 14.5px; }
+.sale-option .meta { margin-left: auto; }
+
+/* The seller's own view of a pending confirmation, and the quota line the
+   remove button shows so the five-a-month rule is visible, not a surprise. */
+.myad-pending { font-family: var(--font-mono); font-size: 11px; color: var(--sun-deep); }
+/* Confirmed: the same line, once the buyer has done their part. Green-ish and
+   quiet — it is a fact about the row, not an alert. */
+.myad-pending.ok { color: var(--accent); }
+.quota-line { font-size: 12px; color: var(--muted); }
+.quota-line b { color: var(--fg); }
+
+/* Confetti: a handful of absolutely-positioned pieces over the card that just
+   got confirmed. Pure CSS so a celebration does not cost a dependency, and it
+   plays once per new sale (the poll only reports confirmations newer than the
+   last one this page has seen). */
+.confetti-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 60; }
+.confetti-piece { position: absolute; top: -12px; width: 9px; height: 14px; opacity: .95; animation: confetti-fall 2.6s cubic-bezier(.3,.7,.4,1) forwards; }
+@keyframes confetti-fall {
+  0% { transform: translate3d(0, -20px, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--drift, 0), 105vh, 0) rotate(720deg); opacity: .9; }
+}
+.sale-banner { display: flex; align-items: center; gap: 12px; border: 1px solid color-mix(in oklch, var(--sun) 55%, var(--border)); background: var(--sun-soft); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: var(--gap-md); }
+.sale-banner strong { font-size: 14.5px; }
+@media (prefers-reduced-motion: reduce) { .confetti-piece { animation: none; display: none; } }
+
+/* The sale request inside a chat bubble: the buyer's confirm button, and the
+   receipt once they have pressed it. */
+.sale-confirm-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in oklch, var(--fg) 12%, transparent); }
+.sale-confirmed { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in oklch, var(--fg) 12%, transparent); }
+.sale-confirmed strong { font-size: 13px; color: var(--sun-deep); }
+
+/* ── the seller's public page (/seller/{id}) ───────────────────────────── */
+.seller-hero { display: flex; align-items: center; gap: 16px; margin: 6px 0 var(--gap-xl); flex-wrap: wrap; }
+.seller-hero .big-avatar { width: 64px; height: 64px; font-size: 22px; }
+.seller-hero h1 { margin-bottom: 2px; }
+/* The seller's name is a link to their page: it must read as text until you
+   reach for it, not as another button in the card. */
+.seller-name { color: inherit; text-decoration: none; }
+.seller-name:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.seller-contact .avatar { text-decoration: none; transition: box-shadow .15s ease; }
+.seller-contact .avatar:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
