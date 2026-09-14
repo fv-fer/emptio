@@ -16,3 +16,22 @@
   --glass-surface: color-mix(in oklch, var(--surface) 76%, transparent);
   --glass-border:  color-mix(in oklch, var(--surface) 52%, var(--border));
 }
+
+/* Tinting these colours — read before writing another color-mix.
+ *
+ * `color-mix(in oklch, C p%, transparent)` is the house way to make a soft
+ * surface, and it is safe: with a transparent second colour the hue is kept and
+ * only the alpha moves.
+ *
+ * `color-mix(in oklch, C p%, <an opaque neutral>)` is NOT. oklch interpolates
+ * the HUE along the shorter arc, so a warm colour dragged toward white (hue 0)
+ * or toward --border (hue 255) comes out somewhere else entirely:
+ *
+ *   --danger  (27) 45% + --border (255) -> 314 = magenta
+ *   --sun     (95) 55% + --border (255) -> 167 = teal
+ *   --success(152)  9% + --surface (0)  ->  14 = pink
+ *
+ * A red border that renders purple and a green box that renders pink are not
+ * typos to hunt for later; they are this line. Tint toward white or a neutral in
+ * `srgb`, which keeps the hue: `color-mix(in srgb, var(--danger) 7%, var(--surface))`.
+ */

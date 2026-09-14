@@ -4,13 +4,15 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ChatAttachment, Conversation, Listing, Message } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
-import { getTokens } from "@/lib/auth";
+import { currentUserId, getTokens } from "@/lib/auth";
+import { announceRead } from "@/components/unread-badge";
 import {
   CONVERSATION, LISTING_CHAT, MSG_ALL_CHATS, MSG_ATTACH_ARIA, MSG_BACK_ARIA,
   MSG_HEADING, MSG_RETRY, MSG_SEND_ARIA, MSG_SEND_FAILED, MSG_TODAY,
   MSG_TYPICALLY_REPLIES, MSG_WS_LIVE, MSG_YESTERDAY, NO_CONVERSATIONS_YET,
-  PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
+  LOAD_MORE, PICK_CONVERSATION_HINT, SALE_CONFIRMED, SALE_CONFIRMED_HINT,
   SALE_CONFIRM_BUTTON, SOMETHING_WENT_WRONG, WRITE_MESSAGE_PLACEHOLDER,
+  formatDate, formatTime, unreadLabel,
 } from "@emptio/i18n";
 
 /** The buyer's side of a sale: a button on the message that asked them to
@@ -53,6 +55,11 @@ function SaleConfirmation({ listingId, mine }: { listingId: string; mine: boolea
   );
 }
 
+/** One page of the chat list. The server caps a request at 200 and falls back to
+ *  its own default of 50 for anything unreasonable, so this asks for exactly a
+ *  page and treats a SHORT answer as the end of the list. */
+const CONVERSATION_PAGE = 50;
+
 export default function MessagesPage() {
   return <Suspense><MessagesInner /></Suspense>;
 }
@@ -83,9 +90,37 @@ function peerID(c: Conversation, meId?: string): string | undefined {
  *  because the list re-renders on every message. A peer whose card cannot be
  *  read still shows, as a short id, rather than disappearing. */
 const peerNameCache = new Map<string, string>();
+const PEER_NAME_KEY = "emptio.peerNames";
+
+/** The cache outlives the page view as well, in sessionStorage. A name belongs
+ *  to the person, not to this render, and asking for it again on every reload
+ *  costs a request out of a per-IP budget that a page load already spends eight
+ *  of — while the answer is missing the screen shows an id. Reading it back
+ *  before the first render is what keeps a reload from flashing one. */
+function loadPeerNames() {
+  if (typeof window === "undefined") return;
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(PEER_NAME_KEY) ?? "{}") as Record<string, string>;
+    for (const [id, name] of Object.entries(stored)) if (name) peerNameCache.set(id, name);
+  } catch { /* a corrupt or unreadable cache is not worth an error screen */ }
+}
+
+function rememberPeerName(id: string, name: string) {
+  peerNameCache.set(id, name);
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(PEER_NAME_KEY, JSON.stringify(Object.fromEntries(peerNameCache)));
+  } catch { /* private mode or quota: the in-memory cache still works */ }
+}
+
+loadPeerNames();
 
 function peerName(c: Conversation, meId: string | undefined, names: Record<string, string>): string {
-  const id = peerID(c, meId);
+  return nameOf(peerID(c, meId), names);
+}
+
+/** The same answer for an id we already have, without a conversation row. */
+function nameOf(id: string | undefined, names: Record<string, string>): string {
   if (!id) return "nepoznato";
   return names[id] || peerNameCache.get(id) || id.slice(0, 8);
 }
@@ -95,8 +130,7 @@ function initials(name: string): string {
 }
 
 function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleTimeString("hr-HR", { hour: "2-digit", minute: "2-digit" });
+  return formatTime(iso);
 }
 
 function dayLabel(iso: string): string {
@@ -106,7 +140,7 @@ function dayLabel(iso: string): string {
   const diff = Math.round((startOf(now) - startOf(d)) / 86400000);
   if (diff === 0) return MSG_TODAY;
   if (diff === 1) return MSG_YESTERDAY;
-  return d.toLocaleDateString("hr-HR");
+  return formatDate(iso);
 }
 
 // Blob URLs fetched through the gateway (presigned MinIO hosts are not
@@ -146,28 +180,68 @@ function MessagesInner() {
   const sp = useSearchParams();
   const activeId = sp.get("c");
   const [convs, setConvs] = useState<Conversation[]>([]);
+  // A cursor for the next page, or undefined when the last page came back short
+  // (which is how a keyset list knows it has reached the end).
+  const [more, setMore] = useState<{ createdAt: string; id: string } | undefined>();
+  const [loadingMore, setLoadingMore] = useState(false);
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
-  const [meId, setMeId] = useState<string>();
+  const [meId, setMeId] = useState<string | undefined>(undefined);
   const [names, setNames] = useState<Record<string, string>>({});
   const [listing, setListing] = useState<Listing | null>(null);
   const [live, setLive] = useState(false);
   const [historyFailed, setHistoryFailed] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const gw = useRef(gwClient());
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    gw.current.conversations().then(setConvs).catch(() => setConvs([]));
-    gw.current.me().then((u) => setMeId(u.id)).catch(() => setMeId(undefined));
+    // Who "I" am decides which bubbles are mine and which participant is the
+    // peer, so it is taken from the session token first — locally, for free,
+    // and available before any request — and only then confirmed with /auth/me.
+    // Asking the server alone meant a refused /auth/me turned the first message
+    // in the thread into "the peer", which put my own name on the other side of
+    // the chat.
+    setMeId(currentUserId());
+    gw.current.me().then((u) => setMeId(u.id)).catch(() => { /* the token's answer stands */ });
   }, []);
+
+  // The list, and the retry behind it: `reloadTick` is bumped by both "try this
+  // thread again" and "try the list again", because a failed load of either is
+  // the same refused request wearing a different hat.
+  useEffect(() => {
+    gw.current.conversations()
+      .then((page) => { setConvs(page); setMore(cursorOf(page)); setListFailed(false); })
+      // Keep whatever is already on screen. Emptying the list on a hiccup says
+      // "you have no conversations" and takes the open thread's header with it;
+      // a FIRST load that fails says so instead, with a way to try again.
+      .catch(() => setListFailed(true));
+  }, [reloadTick]);
+
+  const activeConv = convs.find((c) => c.id === activeId) ?? null;
+
+  /** Who the open thread is with. The conversation row normally knows; when the
+   *  list read failed (or its page does not reach that far) the loaded messages
+   *  still say — the peer is the one participant in them who is not me. Without
+   *  this the pane falls back to "odaberite razgovor" over a thread that is
+   *  already on screen, which is exactly how a chat looks like it lost
+   *  everything, and the header would rather show a name than an id. */
+  const threadPeerId = activeConv
+    ? peerID(activeConv, meId)
+    // Only when "me" is known: without it the first message would be read as
+    // somebody else's, and the chat would name itself.
+    : meId
+      ? msgs.find((m) => m.sender_id && m.sender_id !== meId)?.sender_id
+      : undefined;
+  const threadName = nameOf(threadPeerId, names);
 
   // Resolve the peers' display names once they are known: the ids the API
   // returns are opaque, and "eee6e226" is not who you were talking to. One
   // profile read per peer, cached for the session.
   useEffect(() => {
-    const ids = [...new Set(convs.map((c) => peerID(c, meId)).filter((id): id is string => !!id))]
+    const ids = [...new Set([...convs.map((c) => peerID(c, meId)), threadPeerId].filter((id): id is string => !!id))]
       .filter((id) => !peerNameCache.has(id));
     if (ids.length === 0) return;
     let alive = true;
@@ -182,13 +256,41 @@ function MessagesInner() {
       }));
       if (!alive) return;
       const named = found.filter(([, name]) => name);
-      for (const [id, name] of named) peerNameCache.set(id, name);
+      for (const [id, name] of named) rememberPeerName(id, name);
       if (named.length > 0) setNames((cur) => ({ ...cur, ...Object.fromEntries(named) }));
     })();
     return () => { alive = false; };
-  }, [convs, meId]);
+  }, [convs, meId, threadPeerId]);
 
-  const activeConv = convs.find((c) => c.id === activeId) ?? null;
+  /** The next page starts after the LAST row of this one. Undefined when the
+   *  page came back short: there is nothing after it, so the button is not
+   *  offered rather than offered and answering nothing. */
+  function cursorOf(page: Conversation[]): { createdAt: string; id: string } | undefined {
+    if (page.length < CONVERSATION_PAGE) return undefined;
+    const last = page[page.length - 1];
+    return last.created_at ? { createdAt: last.created_at, id: last.id } : undefined;
+  }
+
+  async function loadMore() {
+    if (!more || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await gwClient().conversations(more, CONVERSATION_PAGE);
+      setConvs((cur) => {
+        // Defensive against a double click or a row created while paging: the
+        // server's keyset makes duplicates unlikely, not impossible.
+        const seen = new Set(cur.map((c) => c.id));
+        return [...cur, ...page.filter((c) => !seen.has(c.id))];
+      });
+      setMore(cursorOf(page));
+    } catch {
+      /* keep the button: the next click tries again */
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+  // The heading's number is the sum of the rows, so the two can never disagree.
+  const unread = convs.reduce((n, c) => n + (c.unread_count ?? 0), 0);
 
   useEffect(() => {
     if (!activeId) return;
@@ -222,6 +324,13 @@ function MessagesInner() {
               : data.created_at,
             status: "sent",
           };
+          // A message that arrives while this thread is open and visible has
+          // been read as surely as one loaded from history — so the server is
+          // told, or the badge would show a count for a message the reader is
+          // looking at. Fire and forget: the marker only ever moves forward.
+          if (data.sender_id !== meId && document.visibilityState === "visible") {
+            void gw.current.markConversationRead(activeId).catch(() => {});
+          }
           setMsgs((prev) => {
             // The sender's own echo: it may beat the REST response, so fold
             // it into the still-pending optimistic bubble instead of duplicating.
@@ -251,6 +360,26 @@ function MessagesInner() {
       ws?.close();
     };
   }, [activeId, reloadTick]);
+
+  // "I have read this thread." Fired when a thread is open AND the tab is
+  // visible: a live frame arriving in a hidden tab must not silently clear a
+  // badge nobody has looked at. The marker is monotonic on the server, so
+  // repeating this is free.
+  useEffect(() => {
+    if (!activeId || !activeConv || activeConv.unread_count === 0) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    let alive = true;
+    gwClient().markConversationRead(activeId)
+      .then(() => {
+        if (!alive) return;
+        // Clear the row locally as well: the list is not refetched on a read.
+        setConvs((cur) => cur.map((c) => (c.id === activeId ? { ...c, unread_count: 0 } : c)));
+        // And tell the nav badge, instead of making it wait for its next poll.
+        announceRead();
+      })
+      .catch(() => { /* the next open, or the next poll, tries again */ });
+    return () => { alive = false; };
+  }, [activeId, activeConv]);
 
   useEffect(() => {
     if (!activeConv?.listing_id) { setListing(null); return; }
@@ -369,7 +498,10 @@ function MessagesInner() {
   return (
     <div className="msg-wrap">
       <div className="row-between" style={{ marginBottom: 16 }}>
-        <h1 style={{ fontSize: "clamp(21px, 2.6vw, 28px)" }}>{MSG_HEADING}</h1>
+        <h1 style={{ fontSize: "clamp(21px, 2.6vw, 28px)" }}>
+          {MSG_HEADING}
+          {unread > 0 ? <span className="meta unread-total"> · {unreadLabel(unread)}</span> : null}
+        </h1>
         <span className="row" style={{ gap: 7 }} title={MSG_WS_LIVE}>
           <span className="live-dot" style={live ? undefined : { background: "var(--muted)", animation: "none" }} />
           <span className="meta">{MSG_WS_LIVE}</span>
@@ -382,25 +514,46 @@ function MessagesInner() {
             <strong style={{ fontSize: 15 }}>{MSG_ALL_CHATS}</strong>
           </div>
           <div className="convos">
-            {convs.length === 0 && <p className="hint" style={{ padding: 16 }}>{NO_CONVERSATIONS_YET}</p>}
+            {convs.length === 0 && !listFailed && <p className="hint" style={{ padding: 16 }}>{NO_CONVERSATIONS_YET}</p>}
+            {convs.length === 0 && listFailed && (
+              <div className="row" role="alert" style={{ gap: 10, padding: 16 }}>
+                <span className="meta">{SOMETHING_WENT_WRONG}</span>
+                <button type="button" className="retry-btn" onClick={() => setReloadTick((t) => t + 1)}>{MSG_RETRY}</button>
+              </div>
+            )}
             {convs.map((c) => (
               <a key={c.id} href={"/messages?c=" + c.id}
-                 className={"convo" + (c.id === activeId ? " active" : "")}>
+                 className={"convo" + (c.id === activeId ? " active" : "") + ((c.unread_count ?? 0) > 0 ? " unread" : "")}>
                 <span className="avatar sm">{initials(peerName(c, meId, names))}</span>
                 <span className="who">
                   <span className="top-line">
                     <span className="name">{peerName(c, meId, names)}</span>
+                    {(c.unread_count ?? 0) > 0 ? (
+                      <span className="unread-pill num" aria-label={unreadLabel(c.unread_count ?? 0)}>{c.unread_count}</span>
+                    ) : null}
                     {c.last_message_at && <span className="meta when num">{fmtTime(c.last_message_at)}</span>}
                   </span>
-                  <span className="snippet">{c.listing_id ? LISTING_CHAT + " · " + c.id.slice(0, 6) : CONVERSATION}</span>
+                  {/* Which ad this is about — not which row it is. The first
+                      six characters of the conversation id used to sit here,
+                      which told the reader nothing at all. */}
+                  <span className="snippet">{c.listing_id ? LISTING_CHAT : CONVERSATION}</span>
                 </span>
               </a>
             ))}
+            {more ? (
+              <button type="button" className="btn btn-secondary load-more" disabled={loadingMore}
+                      onClick={() => void loadMore()}>
+                {loadingMore ? "…" : LOAD_MORE}
+              </button>
+            ) : null}
           </div>
         </aside>
 
         <section className="pane pane-thread" aria-label="Razgovor">
-          {!activeConv ? (
+          {/* The hint is for "nothing is open", NOT for "the row is missing":
+              the messages are loaded from their own endpoint, and a list read
+              that failed must not hide a conversation that is on screen. */}
+          {!activeId ? (
             <p className="hint empty-pane">{PICK_CONVERSATION_HINT}</p>
           ) : (
             <>
@@ -408,12 +561,12 @@ function MessagesInner() {
                 <a className="back-btn" href="/messages" aria-label={MSG_BACK_ARIA}>
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6" /></svg>
                 </a>
-                <span className="avatar sm">{initials(peerName(activeConv, meId, names))}</span>
+                <span className="avatar sm">{initials(threadName)}</span>
                 <div>
-                  <h3 style={{ fontSize: 15 }}>{peerName(activeConv, meId, names)}</h3>
+                  <h3 style={{ fontSize: 15 }}>{threadName}</h3>
                   <p className="meta" style={{ marginTop: 1 }}>{MSG_TYPICALLY_REPLIES}</p>
                 </div>
-                {activeConv.listing_id && (
+                {activeConv?.listing_id && (
                   <a className="listing-mini" href={"/listing/" + activeConv.listing_id}>
                     <span className="mini-art">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7l1.2-2h3.6L15 7" /><circle cx="12" cy="13" r="3.2" /></svg>

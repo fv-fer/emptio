@@ -78,7 +78,9 @@ make seed-encrypt / seed-decrypt  # seal ALL of seed/ (json->*.enc) / unseal ALL
 ## Gateway routing (services/api-gateway/internal/router/router.go)
 
 Full-path forwarding, no rewrite — upstreams register their own `/api/v1/...`.
-Everything is rate-limited (100 req, burst 10). Auth split:
+Everything is rate-limited per IP (`RATE_LIMIT_PER_MINUTE`, default 600;
+`RATE_LIMIT_BURST`, default 60 — sized for a browser, where one page load is
+eight or so requests). Auth split:
 - Public: auth login/register, GET listings, GET search, categories/locations taxonomy,
   media reads (`GET /api/v1/media/{id}[/{size}]` serves image/video bytes; `/meta` stays JWT).
 - JWT: listing writes, media upload, conversations REST, recommendations, me/viewed.
@@ -181,6 +183,49 @@ confirmation (403 for anybody else) and publishes `sales.confirmed`, which
 auth-service turns into one verified sale per DISTINCT buyer; a sold listing is
 **not** manually removable (it expires off the board via the retention pass) and a
 seller may take down at most **5 listings per 30 days**.
+- **Brand vs project:** the PRODUCT has a name (`BRAND_NAME` in
+  `frontend/packages/i18n/src/index.ts`) and a mark (`apps/web/lib/brand.ts`,
+  `app/icon.svg` + the generated `app/icon.tsx` / `app/apple-icon.tsx` /
+  `app/opengraph-image.tsx`, and `frontend/scripts/brand_assets.py` for Expo).
+  The PROJECT is `emptio`: repo, Go module paths, `@emptio/*` packages, Docker
+  image names, compose services, database names, Kafka topics and Prometheus jobs
+  are never renamed after the brand. Every user-facing string builds the name from
+  `BRAND_NAME` — a hardcoded "© emptio" survived one rename already and had to be
+  hunted down. There are exactly TWO spellings to keep in step, because the web
+  app is TypeScript and the letters are Go: `BRAND_NAME` in
+  `frontend/packages/i18n` and the `BRAND_NAME` env var (same default, used for the
+  letters' copy and their From display name, which falls back to it unless
+  `MAIL_FROM_NAME` overrides it).
+- **UI copy:** no raw ids, hashes or ISO timestamps in anything a person reads. A
+  value with no human form — a listing id, a conversation id, a `created_at` — does
+  not belong on the screen; dates go through `formatDate` / `formatDateShort` /
+  `formatTime` in `@emptio/i18n`, which is also why every date in the app looks the
+  same. Two separate "there are random letters here" reports came from exactly this
+  (a truncated listing id after *objavljeno*, a truncated conversation id in the chat
+  list), so if a new screen needs an identifier to explain itself, it needs a better
+  label instead.
+- **A session carries claims, not lookups.** The access token holds `ev` (address
+  confirmed) and `ver` (token version) and the services gate on the CLAIM, so
+  anything that changes the account behind a live session has to trade the token
+  in: `/verify-email` calls `refreshSession()` after the link succeeds, or the
+  person confirms their address and is still refused a publish for fifteen
+  minutes. `refreshOnce` in `apps/web/lib/gateway.ts` is that exchange — it also
+  runs after a 401, so several components expiring together cost one call.
+- **The letters' copy lives in files, not in Go.** auth-service's transactional
+  e-mail is
+  `internal/notify/templates/<purpose>/{subject.txt,body.txt,body.html}` — one
+  directory per letter (`verify_email`, `reset_password`, `change_email`,
+  `wrong_provider`), embedded with `//go:embed` and filled by `templates.Render`.
+  `internal/notify/notify.go` decides who gets a letter and which link it
+  carries; the files decide what it says, so a wording fix is a text edit and not
+  a `fmt.Sprintf` with six arguments. The HTML half is `html/template`, so
+  escaping is contextual and a name containing `<` cannot break the markup; the
+  text half is `text/template` and escapes nothing, correctly. Two rules that are
+  easy to break: the subject is **trimmed** before it becomes a header (a stray
+  newline would be Q-encoded and show as `=?utf-8?q?…`), and the shell is
+  tables-plus-inline-styles because Outlook has no layout engine and most clients
+  strip `<style>` — the small `<style>` block only adds mobile padding and a dark
+  theme for clients that honour it.
 - **Logging:** `log/slog` JSON handler; publish failures logged, not fatal
   (publish-after-commit; outbox deferred deliberately).
 
@@ -219,6 +264,25 @@ seller may take down at most **5 listings per 30 days**.
   JWT-gated before Accept; stack CORS is allow-all) — keep that in mind if the endpoint
   is ever exposed unauthenticated.
 - **Multiple `go.mod` files** (one per service + `internal/go`) — `make tidy` touches all.
+- **A newline in a header is header injection, not an encoding detail.** Go's
+  `net/smtp` guards the ENVELOPE (`validateLine` on MAIL/RCPT); the headers are
+  written by hand in `pkg/mail`, where `To: %s` with an address containing `\r\n`
+  ends the line and starts a new header — a probe produced a real `Bcc:` nobody
+  wrote. Fixed twice over: `mail.buildMessage` now refuses a recipient
+  `net/mail.ParseAddress` rejects, and `encodeHeader` Q-encodes any value that is
+  not printable ASCII (`headerSafe`), because "7-bit" and "safe" are different
+  tests. The source of such an address was registration accepting anything with
+  an `@`; `service.validEmail` is now the parser plus an equality check against
+  the parsed address.
+- **`color-mix` in oklch rotates the hue** when the second colour is an opaque
+  neutral, because oklch interpolates hue along the shorter arc: `--danger` (hue 27)
+  45% + `--border` (hue 255) comes out **magenta** (314), `--sun` (95) 55% +
+  `--border` → **teal** (167), and `--success` (152) 9% + `--surface` (0) → **pink**
+  (14). The old `color-mix(in oklch, var(--danger) 35%, var(--border))` on
+  `.form-error` painted a purple border, and the verify banner's yellow had a cyan
+  one. Tint toward white or a neutral in **`srgb`**, which keeps the hue; mixing
+  with `transparent` in oklch is safe (alpha only). Verified in Chromium —
+  the note in `frontend/packages/tokens/css/tokens.css` has the numbers.
 
 ## Agent tooling
 

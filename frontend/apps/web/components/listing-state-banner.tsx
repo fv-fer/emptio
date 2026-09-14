@@ -1,7 +1,7 @@
 import type { ListingState } from "@emptio/api";
 import {
   LISTING_EXPIRED_TITLE, LISTING_PAUSED_TITLE, LISTING_REMOVED_TITLE,
-  LISTING_SUSPENDED_TITLE, SUSPENDED_REASON,
+  LISTING_SUSPENDED_TITLE, SUSPENDED_REASON, formatDateShort,
 } from "@emptio/i18n";
 
 /** The banner a listing gets when it is not simply on offer.
@@ -30,7 +30,7 @@ export function ListingStateBanner({
     suspended: LISTING_SUSPENDED_TITLE,
     removed: LISTING_REMOVED_TITLE,
   };
-  const date = since ? new Date(since).toLocaleDateString("hr-HR", { day: "numeric", month: "long" }) : "";
+  const date = formatDateShort(since);
 
   return (
     <div className={"state-banner tone-" + state} role="status">

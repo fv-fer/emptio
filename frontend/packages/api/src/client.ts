@@ -1,9 +1,10 @@
 import type {
   AttributeField, AuthUser, Category, ChatAttachment, ConfirmedSale,
-  Conversation, DurationOption, Listing, ListingEdit, ListingState,
-  ListingWrite, LocationNode, MediaAsset, Message, RecommendationPage,
-  RecommendationQuery, RemovalQuota, SearchQuery, SellerProfile, Street,
-  Tokens, VehicleEngine, VehicleManufacturer, VehicleModel,
+  Conversation, DurationOption, Listing, ListingEdit, ListingReport,
+  ListingState, ListingWrite, LocationNode, MediaAsset, Message, ReportReason,
+  RecommendationPage, RecommendationQuery, RemovalQuota, SearchQuery,
+  SellerProfile, Street, Tokens, UnreadTotal, VehicleEngine, VehicleManufacturer,
+  VehicleModel,
 } from "./types";
 
 export interface GatewayOptions {
@@ -40,6 +41,19 @@ function serverMessageOf(raw: string): string | undefined {
   }
 }
 
+/** How many times a refused read is repeated, and how long it waits in between.
+ *  The waits grow, and the gateway's own `Retry-After` wins when it sent one;
+ *  the total is capped at a few seconds, because a page that waits a minute for
+ *  a request it can live without has stopped being a page. */
+const RATE_LIMIT_ATTEMPTS = 4;
+const RATE_LIMIT_BACKOFF_MS = [400, 900, 1800, 2600];
+
+function retryAfterMs(res: Response, attempt: number): number {
+  const header = Number(res.headers.get("retry-after"));
+  if (Number.isFinite(header) && header > 0) return Math.min(header * 1000, 3000);
+  return RATE_LIMIT_BACKOFF_MS[attempt] ?? RATE_LIMIT_BACKOFF_MS[RATE_LIMIT_BACKOFF_MS.length - 1];
+}
+
 export class GatewayClient {
   private readonly base: string;
   private readonly impl: typeof fetch;
@@ -54,15 +68,29 @@ export class GatewayClient {
     return this.base.replace(/^http/, "ws") + "/api/v1/ws?token=" + encodeURIComponent(token);
   }
 
-  private async request<T>(path: string, init?: RequestInit & { retry?: boolean }): Promise<T> {
+  private async request<T>(path: string, init?: RequestInit & { retry?: boolean; rateLimitAttempt?: number }): Promise<T> {
     const headers = new Headers(init?.headers);
     const token = await this.opts.accessToken?.();
     if (token) headers.set("Authorization", "Bearer " + token);
     if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    const method = (init?.method ?? "GET").toUpperCase();
 
     const res = await this.impl(this.base + path, { ...init, headers });
     if (res.status === 401 && init?.retry !== false && (await this.opts.refresh?.())) {
       return this.request<T>(path, { ...init, retry: false });
+    }
+    // 429 is the gateway's per-IP limiter, and a page load IS a burst of reads
+    // from one address — the badge, the thread, the ad it is about, the seller's
+    // card — so one of them can be refused while its neighbours go through. A
+    // refusal is not an answer: nothing was handled, and dropping it is what
+    // leaves a chat showing a hash instead of a name, or a list that is suddenly
+    // empty. GET is safe to repeat; a write is not, and is not repeated here even
+    // though the gateway refuses before forwarding — that reasoning belongs to
+    // the gateway, not to this client.
+    const attempt = init?.rateLimitAttempt ?? 0;
+    if (res.status === 429 && attempt < RATE_LIMIT_ATTEMPTS && (method === "GET" || method === "HEAD")) {
+      await new Promise((r) => setTimeout(r, retryAfterMs(res, attempt)));
+      return this.request<T>(path, { ...init, rateLimitAttempt: attempt + 1 });
     }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
@@ -74,7 +102,16 @@ export class GatewayClient {
     }
     if (res.status === 204) return undefined as T;
     const ct = res.headers.get("content-type") ?? "";
-    return ct.includes("json") ? ((await res.json()) as T) : ((await res.text()) as unknown as T);
+    // Read first, parse second — because a 2xx may legitimately have NO body.
+    // forgot-password answers 202 with nothing to say, and both the gateway and
+    // the service stamp Content-Type: application/json on it anyway, so
+    // `res.json()` on that emptiness throws "Unexpected end of JSON input" and
+    // the caller reports a failed request for one that succeeded. That is
+    // exactly how "send a reset link" came to look broken while the letter was
+    // already in the mail.
+    const raw = await res.text();
+    if (raw === "") return undefined as T;
+    return (ct.includes("json") ? JSON.parse(raw) : raw) as T;
   }
 
   // Interfaces (SearchQuery etc.) carry no implicit index signature, so the
@@ -328,8 +365,16 @@ export class GatewayClient {
   }
 
   // ── messaging ── messaging-service (+ WS)
-  conversations() {
-    return this.request<Conversation[]>("/api/v1/conversations");
+  /** One page of conversations, newest first. `before` is the keyset cursor from
+   *  the previous page (a conversation's created_at + id), so paging to the tenth
+   *  page costs what the first costs. */
+  conversations(before?: { createdAt: string; id: string }, limit = 50) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (before) {
+      params.set("before_created_at", before.createdAt);
+      params.set("before_id", before.id);
+    }
+    return this.request<Conversation[]>("/api/v1/conversations?" + params.toString());
   }
   createConversation(body: { listing_id: string; seller_id: string }) {
     return this.request<Conversation>("/api/v1/conversations", { method: "POST", body: JSON.stringify(body) });
@@ -357,6 +402,19 @@ export class GatewayClient {
     });
   }
 
+  /** How many messages are waiting, in total and per conversation — what the
+   *  nav badge polls. Cheap on the server (one indexed query). */
+  unreadCounts() {
+    return this.request<UnreadTotal>("/api/v1/conversations/unread");
+  }
+
+  /** "I have read this thread." Idempotent, and monotonic on the server: a
+   *  duplicate or late call can never un-read a message. */
+  markConversationRead(conversationId: string) {
+    return this.request<{ unread_count: number }>(
+      "/api/v1/conversations/" + conversationId + "/read", { method: "POST", body: "{}" });
+  }
+
   // ── chat attachments ── multipart upload + on-demand presigned URLs
   async uploadAttachment(conversationId: string, file: File | Blob, name = "photo"): Promise<ChatAttachment> {
     const fd = new FormData();
@@ -380,6 +438,80 @@ export class GatewayClient {
     const res = await this.impl(this.base + "/api/v1/conversations/" + conversationId + "/attachments/" + attachmentId + "/" + size + "/raw", { headers });
     if (!res.ok) throw new ApiError("attachment bytes: " + res.status, res.status);
     return res.blob();
+  }
+
+  // ── e-mail you can trust ── verification, resets, changing the address
+
+  /** Spend the link that was mailed to the address. Public: the token in the
+   *  letter is the credential, and the reader may well be signed out. */
+  verifyEmail(token: string) {
+    return this.request<AuthUser>("/api/v1/auth/verify-email", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+  }
+
+  /** Ask for another verification link. Authenticated, because the address being
+   *  mailed is the caller's own; answers 202 whether or not a letter went out. */
+  resendVerification() {
+    return this.request<void>("/api/v1/auth/verify-email/resend", { method: "POST", body: "{}" });
+  }
+
+  /** "I forgot my password." ALWAYS answers 202, whether or not the address has
+   *  an account — the whole point is that an outsider cannot tell. */
+  forgotPassword(email: string) {
+    return this.request<void>("/api/v1/auth/password/forgot", {
+      method: "POST", body: JSON.stringify({ email }),
+    });
+  }
+
+  /** Set a new password from the mailed link. Does not sign the person in: they
+   *  sign in with the new password, which is how they get a token that carries
+   *  the new token version. */
+  resetPassword(token: string, password: string) {
+    return this.request<{ ok: boolean }>("/api/v1/auth/password/reset", {
+      method: "POST", body: JSON.stringify({ token, password }),
+    });
+  }
+
+  /** Ask to move the account to a new address. The request requires the current
+   *  password when there is one, and NOTHING changes until the link mailed to
+   *  the new address is opened. */
+  requestEmailChange(newEmail: string, password: string) {
+    return this.request<AuthUser>("/api/v1/auth/email", {
+      method: "PATCH", body: JSON.stringify({ new_email: newEmail, password }),
+    });
+  }
+
+  /** Spend the link mailed to the new address. */
+  confirmEmailChange(token: string) {
+    return this.request<AuthUser>("/api/v1/auth/email/confirm", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+  }
+
+  /** Report a listing. `note` is optional; the four reasons are the values the
+   *  service accepts. A second report for the same listing answers 409, and
+   *  reporting your own listing is refused — both are the service's sentences,
+   *  which the dialog shows as they arrive. */
+  reportListing(id: string, reason: ReportReason, note?: string) {
+    return this.request<ListingReport>("/api/v1/listings/" + id + "/reports", {
+      method: "POST",
+      body: JSON.stringify(note ? { reason, note } : { reason }),
+    });
+  }
+
+  /** Has the signed-in caller already reported this listing? One boolean, read
+   *  by the page to show "Prijavljeno" instead of a button whose only answer
+   *  would be 409. Its own route on purpose: the listing read is a server-side
+   *  call with no viewer token. */
+  myReport(id: string) {
+    return this.request<{ reported: boolean }>("/api/v1/listings/" + id + "/report");
+  }
+
+  /** A listing's reports, newest first — a MODERATOR's read (the gateway gates
+   *  it to admins). The rows quote the people who filed them. */
+  listingReports(id: string) {
+    return this.request<ListingReport[]>("/api/v1/listings/" + id + "/reports");
   }
 }
 

@@ -19,6 +19,14 @@ export interface AuthUser {
    *  in settings rather than confirming the old one). */
   has_password?: boolean;
   provider_links?: ProviderLink[];
+  /** Whether the address has been confirmed. False only for an e-mail signup
+   *  that has not opened its link (a provider signup is verified by the
+   *  provider), and the two writes that attract abuse — publishing a listing and
+   *  messaging a seller — are refused until it is true. */
+  email_verified?: boolean;
+  /** An address change waiting for its own confirmation, so settings can say so
+   *  instead of pretending the change happened. */
+  pending_email?: string;
 }
 
 /** One connected sign-in provider, as shown in "Povezani računi". The e-mail
@@ -185,6 +193,23 @@ export interface Listing {
   updated_at?: string;
 }
 
+/** Why somebody reported a listing: the four values the database accepts. The
+ *  wire value stays English; the label is translated in @emptio/i18n. */
+export type ReportReason = "fraud" | "counterfeit" | "prohibited" | "other";
+
+/** One report on a listing. `note` is the reporter's own words, empty when they
+ *  wrote nothing; `report_count` is the listing's total after this report, which
+ *  is the number a moderator sorts by. */
+export interface ListingReport {
+  id: string;
+  listing_id: string;
+  reporter_id: string;
+  reason: ReportReason;
+  note: string;
+  report_count: number;
+  created_at: string;
+}
+
 /** A listing's stored state. Six values, and the pair a reader must not
  *  confuse: `paused` is the seller's holiday (it comes back by itself when
  *  paused_until passes), `suspended` is a moderator's review (it comes back
@@ -266,7 +291,19 @@ export interface Conversation {
   sold_to_user_id?: string | null;
   sale_confirmed_at?: string | null;
   participants?: string[];
+  /** When the conversation was created — the list is ordered by it, and it is
+   *  half of the keyset cursor the next page is asked for. */
+  created_at?: string;
   last_message_at?: string;
+  /** Messages in this conversation the CALLER has not read: the other person's,
+   *  newer than the caller's read marker. Comes with the list read. */
+  unread_count?: number;
+}
+
+/** The answer GET /api/v1/conversations/unread gives the nav badge. */
+export interface UnreadTotal {
+  total: number;
+  by_conversation: Record<string, number>;
 }
 
 export interface ChatAttachment {

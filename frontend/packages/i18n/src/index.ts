@@ -6,10 +6,20 @@
  */
 
 // ── brand & metadata ─────────────────────────────────────────────────────────
+//
+// The PRODUCT's name lives here and nowhere else: every user-facing string that
+// needs it is built from BRAND_NAME, and nothing else in the repository is
+// renamed after it. The PROJECT is `emptio` — repo, Go module paths, @emptio/*
+// packages, Docker images, database and topic names all stay as they are (see
+// AGENTS.md and docs/plans/reporting-unread-email-and-brand.md §5.2).
+//
+// The name is still the project's: the branding work is waiting on the owner's
+// choice, and this is the one line that changes when it lands.
 export const BRAND_NAME = "emptio";
-export const META_TITLE = "emptio · kupujte i prodajte u blizini";
+export const BRAND_TAGLINE = "kupujte i prodajte u blizini";
+export const META_TITLE = `${BRAND_NAME} · ${BRAND_TAGLINE}`;
 export const META_DESCRIPTION =
-  "Prototip tržnice oglasâ — kontaktirajte prodavatelje izravno, bez online plaćanja.";
+  "Tržnica oglasâ — kontaktirajte prodavatelje izravno, bez online plaćanja.";
 export const HTML_LANG = "hr";
 /** Displayed currency prefix (Croatia uses EUR). */
 export const CURRENCY_SYMBOL = "€";
@@ -31,7 +41,9 @@ export const NAV_SELL = "Prodaj";
 export const NAV_ACCOUNT_ARIA_LABEL = "Račun";
 
 // ── footer ───────────────────────────────────────────────────────────────────
-export const FOOTER_NOTICE = "© emptio · bez plaćanja u aplikaciji · sigurno se nađite · ";
+/** Built from BRAND_NAME rather than spelled out: a hardcoded "© emptio" would
+ *  quietly survive the rename and end up as the one place the old name lives. */
+export const FOOTER_NOTICE = `© ${BRAND_NAME} · bez plaćanja u aplikaciji · sigurno se nađite · `;
 export const FOOTER_SIGN_IN_LINK = "prijavite se";
 
 // ── home ─────────────────────────────────────────────────────────────────────
@@ -145,7 +157,6 @@ export const REVIEW_PRICE_LABEL = "Cijena:";
 export const REVIEW_PHOTOS_READY_LABEL = "Spremne fotografije:";
 export const REVIEW_STREET_LABEL = "Ulica:";
 export const YOUR_AD_IS_LIVE = "Vaš oglas je objavljen";
-export const LISTING_ID_PREFIX = "ID oglasa ";
 export const VIEW_LISTING = "Pogledaj oglas";
 export const PUBLISH_ANOTHER = "Objavi još jedan oglas";
 export const BACK_BUTTON = "Natrag";
@@ -447,6 +458,33 @@ export const EXPIRED_ON = "istekao";
 export const SOLD_ON = "Prodano";
 export const SOLD_GRACE_HINT = "u oglasniku još 24 h";
 export const PAUSED_UNTIL = "pauza do";
+
+// ── dates ────────────────────────────────────────────────────────────────────
+// One format per purpose, in one place. Dates used to be formatted ad hoc at
+// each call site, which is how a page ends up mixing "13. 9. 2026." with
+// "13. rujna" and, once, printing a listing id where a date belonged.
+const DATE_LOCALE = "hr-HR";
+const DATE_FULL: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
+const DATE_SHORT: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" };
+
+/** "13. rujna 2026." — a date that stands alone (a published ad, a chat day). */
+export function formatDate(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(DATE_LOCALE, DATE_FULL);
+}
+/** "13. rujna" — inside a row whose year is implied ("Prodano 13. rujna"). */
+export function formatDateShort(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(DATE_LOCALE, DATE_SHORT);
+}
+/** "16:53" — the timestamp on a chat bubble. */
+export function formatTime(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(DATE_LOCALE, { hour: "2-digit", minute: "2-digit" });
+}
 export const SUSPENDED_SINCE = "na pregledu od";
 export const SUSPENDED_REASON = "Razlog";
 export const REMOVED_ON = "Uklonjeno";
@@ -512,7 +550,54 @@ export const PHONE_INVALID = "Unesite broj u međunarodnom obliku, npr. +385 91 
 export const SHOW_PHONE_LABEL = "Prikaži broj telefona u mojim oglasima";
 export const SHOW_PHONE_PREVIEW = "Kupci će vidjeti:";
 export const SHOW_PHONE_HIDDEN_PREVIEW = "Kupci neće vidjeti vaš broj telefona.";
-export const EMAIL_CHANGE_SOON = "Promjena e-pošte uskoro";
+// ── e-mail you can trust: verification, resets, changing the address ────────
+export const EMAIL_CARD = "E-pošta";
+export const EMAIL_VERIFIED_LINE = "Potvrđena";
+export const EMAIL_UNVERIFIED_LINE = "Nije potvrđena";
+export const EMAIL_VERIFY_HINT =
+  "Poslali smo poveznicu na vašu adresu. Bez potvrde možete pregledavati oglase, ali ne možete objavljivati ni slati poruke.";
+export const EMAIL_RESEND = "Pošalji ponovno";
+export const EMAIL_RESENT = "Poslali smo novu poveznicu.";
+export const EMAIL_PENDING_LINE = "Čeka potvrdu:";
+export const EMAIL_CHANGE_LABEL = "Nova adresa e-pošte";
+export const EMAIL_CHANGE_HINT =
+  "Na novu adresu šaljemo poveznicu za potvrdu. Do tada se račun i dalje služi starom adresom.";
+// The button that OPENS the change form says what the person wants to do; the
+// one inside the form says what pressing it does. "Pošalji poveznicu" as the
+// only label read as an instruction to send mail somewhere, not as the thing
+// somebody came to this card for.
+export const EMAIL_CHANGE_OPEN = "Promijeni adresu e-pošte";
+export const EMAIL_CHANGE_SEND = "Pošalji poveznicu";
+export const EMAIL_CHANGE_SENT = "Poslali smo poveznicu na novu adresu.";
+export const EMAIL_CURRENT_PASSWORD = "Vaša lozinka (za potvrdu)";
+export const EMAIL_TAKEN = "Ta adresa je već povezana s drugim računom.";
+
+export const VERIFY_BANNER_TITLE = "Potvrdite svoju e-poštu";
+export const VERIFY_BANNER_BODY = "Poslali smo vam poveznicu. Provjerite sandučić.";
+export const VERIFY_PAGE_TITLE = "Potvrda e-pošte";
+export const VERIFY_PAGE_WORKING = "Potvrđujemo vašu adresu…";
+export const VERIFY_PAGE_DONE = "Vaša adresa je potvrđena. Hvala!";
+export const VERIFY_PAGE_FAILED = "Poveznica je istekala ili je već iskorištena.";
+export const VERIFY_PAGE_CTA = "Nastavi na oglase";
+
+export const FORGOT_LINK = "Zaboravili ste lozinku?";
+export const FORGOT_TITLE = "Nova lozinka";
+export const FORGOT_HINT =
+  "Upišite svoju adresu e-pošte i poslat ćemo vam poveznicu za postavljanje nove lozinke.";
+export const FORGOT_SUBMIT = "Pošalji poveznicu";
+export const FORGOT_SENT =
+  "Ako ta adresa postoji u našem sustavu, poslali smo joj poveznicu za novu lozinku. Provjerite i mapu s neželjenom poštom.";
+// The same sentence as a dialog title and body: asking for a reset link from the
+// settings page used to do nothing visible at all, which reads as a broken
+// button rather than as a letter already on its way.
+export const FORGOT_SENT_TITLE = "Provjerite e-poštu";
+export const DIALOG_CLOSE = "Zatvori";
+export const RESET_TITLE = "Postavite novu lozinku";
+export const RESET_HINT = "Odaberite novu lozinku. Time se odjavljuju svi ostali uređaji.";
+export const RESET_SUBMIT = "Postavi lozinku";
+export const RESET_DONE = "Lozinka je postavljena. Prijavite se s njom.";
+export const RESET_FAILED = "Poveznica je istekala ili je već iskorištena. Zatražite novu.";
+export const PASSWORD_FORGOT_HINT = "Ne sjećate se trenutne lozinke?";
 export const PASSWORD_CURRENT = "Trenutna lozinka";
 export const PASSWORD_NEW = "Nova lozinka";
 export const PASSWORD_SET = "Postavi lozinku";
@@ -574,3 +659,49 @@ export const SELLER_LISTINGS_COUNT_ONE = "oglas";
 export const SELLER_NO_LISTINGS = "Ovaj prodavatelj trenutačno nema aktivnih oglasa.";
 export const SELLER_BACK_TO_LISTING = "Natrag na oglas";
 export const SELLER_MEMBER_SINCE_PREFIX = "Na emptiju od";
+
+// ── reporting a listing ──────────────────────────────────────────────────────
+// A report is a signal a human reads, never an automatic punishment — the copy
+// says so, because a person deciding whether to press the button deserves to
+// know what happens next (and what does not).
+export const REPORT_LISTING = "Prijavi oglas";
+export const REPORT_REPORTED = "Prijavljeno";
+export const REPORT_DIALOG_TITLE = "Prijavite oglas";
+export const REPORT_DIALOG_HINT =
+  "Recite nam što nije u redu. Prijavu čita moderator i odlučuje što dalje — oglas se ne uklanja automatski.";
+export const REPORT_REASON_FRAUD = "Prevara ili obmana";
+export const REPORT_REASON_COUNTERFEIT = "Krivotvorina";
+export const REPORT_REASON_PROHIBITED = "Zabranjen ili nedopušten predmet";
+export const REPORT_REASON_OTHER = "Nešto drugo";
+export const REPORT_NOTE_LABEL = "Detalji (neobavezno)";
+export const REPORT_NOTE_PLACEHOLDER = "Npr. ista fotografija se vrti na tri oglasa…";
+export const REPORT_SUBMIT = "Pošalji prijavu";
+export const REPORT_CANCEL = "Odustani";
+export const REPORT_SENT = "Hvala — pregledat ćemo oglas.";
+export const REPORT_SIGN_IN_HINT = "Za prijavu oglasa morate biti prijavljeni.";
+export const REPORT_SIGN_IN_CTA = "Prijavite se";
+export const REPORT_CLOSE = "Zatvori";
+
+// ── unread messages ──────────────────────────────────────────────────────────
+// Croatian count agreement, the same 2–4 rule the day and sale counts follow:
+// 1 → "nepročitana", 2–4 (and 22–24) → "nepročitane", everything else →
+// "nepročitanih".
+export const UNREAD_ONE = "nepročitana";
+export const UNREAD_FEW = "nepročitane";
+export const UNREAD_MANY = "nepročitanih";
+export function unreadWord(count: number): string {
+  const mod100 = count % 100;
+  if (mod100 >= 11 && mod100 <= 14) return UNREAD_MANY;
+  const mod10 = count % 10;
+  if (mod10 === 1) return UNREAD_ONE;
+  if (mod10 >= 2 && mod10 <= 4) return UNREAD_FEW;
+  return UNREAD_MANY;
+}
+/** "3 nepročitane" — what the messages heading and the badge tooltip say. */
+export function unreadLabel(count: number): string {
+  return `${count} ${unreadWord(count)}`;
+}
+export const UNREAD_BADGE_ARIA = "nepročitanih poruka";
+/** The chat list is paged: a full page means there may be more, and the button
+ *  says so instead of the list silently stopping. */
+export const LOAD_MORE = "Učitaj još razgovora";

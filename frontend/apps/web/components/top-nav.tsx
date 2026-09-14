@@ -1,13 +1,15 @@
 "use client";
 
+import { BrandMark } from "@/components/brand-mark";
+import { UnreadBadge } from "@/components/unread-badge";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ApiError } from "@emptio/api";
-import { AUTH_EVENT, ACCESS_TOKEN_KEY, NAME_KEY, REFRESH_TOKEN_KEY, clearTokens } from "@/lib/auth";
+import { AUTH_EVENT, NAME_KEY, clearTokens, sessionValid } from "@/lib/auth";
 import { gwClient } from "@/lib/gateway";
 import {
-  NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
+  BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
   SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER, SIGN_IN,
   TAB_ACCOUNT, TAB_CHATS, TAB_HOME, TAB_SEARCH, TAB_SELL,
 } from "@emptio/i18n";
@@ -79,9 +81,7 @@ export function TopNav() {
     };
 
     const sync = () => {
-      const access = window.localStorage.getItem(ACCESS_TOKEN_KEY);
-      const refresh = window.localStorage.getItem(REFRESH_TOKEN_KEY);
-      if (!access && !refresh) {
+      if (!sessionValid()) {
         setSignedIn(false);
         setName(null);
         return;
@@ -115,13 +115,20 @@ export function TopNav() {
     <>
       <header className="topnav">
         <div className="container topnav-inner">
-          <Link href="/" className="logo">emptio<em>.</em></Link>
+          {/* The mark and the name, from the one place the name lives. */}
+          <Link href="/" className="logo">
+            <BrandMark />
+            {BRAND_NAME}<em>.</em>
+          </Link>
           <form className="nav-search" action="/search" role="search">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <input type="search" name="q" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_ARIA_LABEL} />
           </form>
           <nav className="nav-links">
-            <Link href={signedIn ? "/messages" : "/auth"} className="nav-item hide-m" aria-current={signedIn ? current("/messages") : undefined}>{NAV_MESSAGES}</Link>
+            <Link href={signedIn ? "/messages" : "/auth"} className="nav-item hide-m" aria-current={signedIn ? current("/messages") : undefined}>
+              {NAV_MESSAGES}
+              {signedIn ? <UnreadBadge /> : null}
+            </Link>
             <Link href={signedIn ? "/sell" : "/auth"} className="btn btn-secondary" style={{ minHeight: 38, padding: "7px 15px" }}>{NAV_SELL}</Link>
             <Link
               href={signedIn ? "/account" : "/auth"}

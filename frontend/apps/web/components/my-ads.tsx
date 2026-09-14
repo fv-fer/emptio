@@ -5,7 +5,7 @@ import Link from "next/link";
 import { price } from "@emptio/api";
 import type { ConfirmedSale, Listing, ListingState, RemovalQuota } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
-import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from "@/lib/auth";
+import { sessionValid } from "@/lib/auth";
 import { EditListingDialog } from "@/components/edit-listing-dialog";
 import { ListingActions } from "@/components/listing-actions";
 import { SaleCelebration } from "@/components/sale-celebration";
@@ -15,7 +15,7 @@ import {
   MY_ADS_HEADING, NEVER_EXPIRES, PAUSED_UNTIL, REMOVED_ON, RENEW_LISTING,
   SALE_AWAITING_CONFIRM, SALE_VERIFIED_ON, SOLD_GRACE_HINT, SOLD_ON, STATE_ACTIVE, STATE_EXPIRED,
   STATE_FILTER_ALL, STATE_PAUSED, STATE_REMOVED, STATE_SOLD, STATE_SUSPENDED,
-  SUSPENDED_REASON, SUSPENDED_SINCE, VIEWS_COUNT, VIEWS_COUNT_ONE,
+  SUSPENDED_REASON, SUSPENDED_SINCE, VIEWS_COUNT, VIEWS_COUNT_ONE, formatDateShort,
 } from "@emptio/i18n";
 
 /** The six states, in the order the filter chips show them. */
@@ -29,7 +29,10 @@ const STATE_LABELS: Record<ListingState, string> = {
 };
 const FILTER_ORDER: ListingState[] = ["active", "sold", "paused", "suspended", "expired", "removed"];
 
-const hr = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("hr-HR", { day: "numeric", month: "long" }) : "");
+// Dates in these rows are all "day + month" — the year is implied by the ad
+// being on this screen at all — so they share one helper with every other date
+// in the app instead of formatting themselves.
+const hr = (iso?: string | null) => formatDateShort(iso);
 
 /** The most recent confirmation in a page of them. */
 function newestOf(sales: ConfirmedSale[]): ConfirmedSale {
@@ -101,7 +104,7 @@ export function MyAds() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!window.localStorage.getItem(ACCESS_TOKEN_KEY) && !window.localStorage.getItem(REFRESH_TOKEN_KEY)) {
+    if (!sessionValid()) {
       return; // no session — keep null so nothing renders
     }
     let alive = true;
@@ -132,7 +135,7 @@ export function MyAds() {
   // seller used to be swallowed).
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!window.localStorage.getItem(ACCESS_TOKEN_KEY) && !window.localStorage.getItem(REFRESH_TOKEN_KEY)) return;
+    if (!sessionValid()) return;
     let alive = true;
     const poll = async () => {
       try {

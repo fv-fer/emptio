@@ -384,7 +384,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .published-card h1 { font-size: clamp(27px, 4vw, 36px); margin-bottom: 12px; }
 .published-title { font-size: 16.5px; font-weight: 600; color: var(--muted); }
 .published-price { margin-top: 12px; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.published-id { margin-top: 16px; font-family: var(--font-mono); font-size: 11.5px; }
 .published-actions { margin-top: 30px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
 /* Required attribute fields on the details step: the input keeps the plain
    default border (no colored rim), but a soft yellow underglow — a faint
@@ -500,11 +499,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .pcell > svg.g { width: 34%; max-width: 44px; color: color-mix(in oklch, var(--fg) 40%, transparent); }
 .pcell > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .pcell.cover { outline: 2px solid var(--sun-deep); outline-offset: -2px; }
-.pcell.failed { border: 1.5px dashed color-mix(in oklch, var(--danger) 55%, var(--border)); }
+.pcell.failed { border: 1.5px dashed color-mix(in srgb, var(--danger) 55%, var(--border)); }
 .pcover-chip { position: absolute; top: 6px; left: 6px; font-family: var(--font-mono); font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; background: var(--sun); color: var(--fg); padding: 3px 8px; border-radius: 999px; font-weight: 600; }
 .ppct { position: absolute; top: 6px; right: 6px; font-family: var(--font-mono); font-size: 9.5px; color: var(--fg); background: color-mix(in oklch, var(--surface) 92%, transparent); padding: 2px 7px; border-radius: 999px; }
 .pbar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width .5s cubic-bezier(.23,1,.32,1); }
-.pretry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--danger); background: color-mix(in oklch, var(--surface) 93%, transparent); border: 1px solid color-mix(in oklch, var(--danger) 35%, var(--border)); padding: 7px 13px; border-radius: 999px; }
+.pretry { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--danger); background: color-mix(in oklch, var(--surface) 93%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); padding: 7px 13px; border-radius: 999px; }
 .pretry:hover { border-color: var(--danger); }
 .ptools { position: absolute; inset-inline: 0; bottom: 0; display: flex; justify-content: center; gap: 6px; padding: 7px; background: color-mix(in oklch, var(--surface) 82%, transparent); opacity: 0; transition: opacity .15s ease; }
 .pcell:hover .ptools, .pcell:focus-within .ptools { opacity: 1; }
@@ -569,7 +568,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .bubble .chat-img, .bubble .chat-img-loading { display: block; max-width: 240px; max-height: 220px; width: 100%; border-radius: 12px; margin-bottom: 6px; object-fit: cover; }
 .bubble .chat-img-loading { width: 240px; height: 140px; background: var(--fg-soft); animation: pulse 1.4s ease-in-out infinite; }
 .bubble .chat-img-link { display: block; }
-.bubble.failed { border-color: var(--danger); background: color-mix(in oklch, var(--danger) 7%, var(--surface)); }
+.bubble.failed { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
 .bubble .fail-line { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .fail-label { font-family: var(--font-mono); font-size: 10.5px; color: var(--danger); font-weight: 600; }
 .retry-btn { border: 1px solid var(--danger); color: var(--danger); background: none; border-radius: 999px; padding: 3px 11px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: background .15s ease, color .15s ease; }
@@ -595,7 +594,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .auth-panel { max-width: 480px; margin-bottom: clamp(40px, 6vw, 72px); }
 .seg-block { display: flex; margin-bottom: 22px; }
 .seg-block label { flex: 1; text-align: center; }
-.form-error { display: none; align-items: center; gap: 9px; border: 1px solid color-mix(in oklch, var(--danger) 35%, var(--border)); background: color-mix(in oklch, var(--danger) 7%, transparent); color: var(--danger); font-size: 13.5px; border-radius: var(--radius); padding: 11px 14px; margin-bottom: 16px; }
+.form-error { display: none; align-items: center; gap: 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); background: color-mix(in oklch, var(--danger) 7%, transparent); color: var(--danger); font-size: 13.5px; border-radius: var(--radius); padding: 11px 14px; margin-bottom: 16px; }
 .form-error.show { display: flex; }
 .pw-wrap { position: relative; }
 .pw-wrap .input { padding-right: 46px; }
@@ -670,7 +669,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
    without reading a single chip. */
 .myad-row.st-paused { border-left: 3px solid color-mix(in oklch, var(--sky) 70%, var(--border)); }
 .myad-row.st-suspended { border-left: 3px solid var(--sun); }
-.myad-row.st-expired { border-left: 3px solid color-mix(in oklch, var(--danger) 55%, var(--border)); }
+.myad-row.st-expired { border-left: 3px solid color-mix(in srgb, var(--danger) 55%, var(--border)); }
 .myad-row.st-sold { border-left: 3px solid var(--sun-deep); }
 .myad-row.st-removed { opacity: .72; }
 
@@ -684,8 +683,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .state-banner svg { width: 20px; height: 20px; flex: none; margin-top: 2px; }
 .state-banner strong { display: block; font-size: 14.5px; font-weight: 650; }
 .state-banner .meta { margin-top: 2px; }
-.state-banner.tone-expired, .state-banner.tone-removed { border-color: color-mix(in oklch, var(--danger) 30%, var(--border)); }
-.state-banner.tone-suspended { border-color: color-mix(in oklch, var(--sun) 55%, var(--border)); }
+.state-banner.tone-expired, .state-banner.tone-removed { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); }
+.state-banner.tone-suspended { border-color: color-mix(in srgb, var(--sun) 55%, var(--border)); }
 .state-banner.tone-paused { border-color: color-mix(in oklch, var(--sky) 45%, var(--border)); }
 .owner-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px dashed var(--bdr); border-radius: var(--radius-lg); padding: 10px 14px; margin-bottom: var(--gap-md); }
 .owner-bar .meta { flex: 1 1 180px; }
@@ -713,7 +712,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .loc-static-text span { font-size: 14.5px; }
 .loc-static-text .meta { margin-top: 4px; }
 .listing-map { position: relative; height: 280px; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; }
-.listing-map .maplibregl-map { width: 100%; height: 100%; font-family: var(--font-body); background: color-mix(in oklch, var(--sky) 22%, var(--surface)); }
+.listing-map .maplibregl-map { width: 100%; height: 100%; font-family: var(--font-body); background: color-mix(in srgb, var(--sky) 22%, var(--surface)); }
 .map-caption { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .map-caption-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .map-caption-text strong { font-weight: 650; font-size: 14.5px; }
@@ -766,9 +765,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .maplibregl-ctrl-attrib a:hover { color: var(--accent-strong); }
 
 /* /map browse: one full-height map shell with floating controls. */
-.map-page .map-shell { position: relative; isolation: isolate; height: calc(100dvh - 235px); min-height: 480px; border-radius: var(--radius-lg); border: 1px solid var(--glass-border); overflow: hidden; background: color-mix(in oklch, var(--sky) 22%, var(--surface)); }
+.map-page .map-shell { position: relative; isolation: isolate; height: calc(100dvh - 235px); min-height: 480px; border-radius: var(--radius-lg); border: 1px solid var(--glass-border); overflow: hidden; background: color-mix(in srgb, var(--sky) 22%, var(--surface)); }
 .map-page .map-canvas { position: absolute; inset: 0; }
-.map-page .maplibregl-map { width: 100%; height: 100%; font-family: var(--font-body); background: color-mix(in oklch, var(--sky) 22%, var(--surface)); }
+.map-page .maplibregl-map { width: 100%; height: 100%; font-family: var(--font-body); background: color-mix(in srgb, var(--sky) 22%, var(--surface)); }
 .map-page .map-toolbar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1100; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; pointer-events: none; }
 .map-page .map-toolbar > * { pointer-events: auto; }
 .map-page .map-toolbar .btn { min-height: 42px; padding-block: 8px; font-size: 14px; }
@@ -883,7 +882,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   0% { transform: translate3d(0, -20px, 0) rotate(0deg); opacity: 1; }
   100% { transform: translate3d(var(--drift, 0), 105vh, 0) rotate(720deg); opacity: .9; }
 }
-.sale-banner { display: flex; align-items: center; gap: 12px; border: 1px solid color-mix(in oklch, var(--sun) 55%, var(--border)); background: var(--sun-soft); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: var(--gap-md); }
+.sale-banner { display: flex; align-items: center; gap: 12px; border: 1px solid color-mix(in srgb, var(--sun) 55%, var(--border)); background: var(--sun-soft); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: var(--gap-md); }
 .sale-banner strong { font-size: 14.5px; }
 @media (prefers-reduced-motion: reduce) { .confetti-piece { animation: none; display: none; } }
 
@@ -903,3 +902,45 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .seller-name:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .seller-contact .avatar { text-decoration: none; transition: box-shadow .15s ease; }
 .seller-contact .avatar:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* ── reporting a listing ─────────────────────────────────────────────────────
+   A quiet line at the foot of the page, and one red button in the dialog it
+   opens. Only the SUBMIT is red: it is the single irreversible thing here, and
+   painting the reason cards red too made the whole dialog shout. The cards keep
+   the app's own palette (`.sale-option`, the accent used by every other choice
+   in the app), so the one red button is the one that must not be pressed by
+   accident.
+   The tints toward white mix in srgb on purpose: `in oklch` interpolates the
+   HUE, and red (27) blended toward white (0) or the border (255) swings through
+   magenta — see the note in packages/tokens/css/tokens.css. */
+.listing-foot { margin-top: var(--gap-xl); padding-top: 18px; border-top: 1px solid var(--border); }
+.report-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 0; padding: 6px 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.report-btn:hover { background: none; color: var(--danger); text-decoration: underline; }
+.report-btn svg { flex: none; }
+.report-done { font-size: 12.5px; color: var(--muted); }
+.report-reasons { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; }
+.report-note { display: grid; gap: 6px; margin-top: 12px; }
+.report-note .num { justify-self: end; }
+.report-submit { background: var(--danger); color: var(--surface); box-shadow: 0 8px 22px color-mix(in srgb, var(--danger) 30%, transparent); }
+.report-submit:hover { background: color-mix(in srgb, var(--danger) 86%, black); }
+.report-sent { border: 1px solid color-mix(in srgb, var(--success) 55%, var(--surface)); background: color-mix(in srgb, var(--success) 9%, var(--surface)); border-radius: var(--radius); padding: 14px 16px; font-weight: 600; }
+
+/* ── unread ──────────────────────────────────────────────────────────────────
+   A count on the nav link, a pill on the row, and one line in the heading. */
+.nav-badge { margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; vertical-align: 1px; }
+.unread-pill { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.convo.unread .name { font-weight: 700; }
+.convo.unread .snippet { color: var(--fg); }
+.unread-total { font-weight: 400; }
+
+/* ── e-mail verification & resets ────────────────────────────────────────────
+   The banner sits under the nav on every page until the address is confirmed. */
+.verify-banner { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; max-width: var(--maxw, 1200px); margin: 0 auto; padding: 10px 18px; background: var(--sun-soft); border-bottom: 1px solid color-mix(in srgb, var(--sun) 45%, var(--border)); }
+.verify-banner strong { display: block; font-size: 13.5px; }
+.verify-banner .meta { font-size: 12.5px; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+
+/* The mark next to the wordmark in the top nav. */
+.brand-mark { flex: none; display: block; }
+.logo { display: inline-flex; align-items: center; gap: 8px; }
+.load-more { margin: 12px 16px 16px; }
