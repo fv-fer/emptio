@@ -11,9 +11,11 @@ import (
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
+	sharedmail "github.com/fv-fer/emptio/internal/pkg/mail"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
 	"github.com/fv-fer/emptio/services/auth-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/auth-service/internal/handler"
+	"github.com/fv-fer/emptio/services/auth-service/internal/notify"
 	"github.com/fv-fer/emptio/services/auth-service/internal/oauth"
 	"github.com/fv-fer/emptio/services/auth-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/auth-service/internal/repository"
@@ -32,6 +34,25 @@ var (
 // authServiceDLQTopic is the DLQ for every consumer this service runs. The
 // Makefile's TOPICS already creates it (topics are not auto-created).
 const authServiceDLQTopic = "auth-service-dlq"
+
+// brandName is the name a recipient sees in the letters and in the From line.
+// It comes from configuration (BRAND_NAME) rather than from a constant because
+// the product's name is a deployment decision — see
+// docs/plans/reporting-unread-email-and-brand.md §5, and note that the web app
+// keeps the same value in frontend/packages/i18n (BRAND_NAME). It defaults to the
+// project's name until that decision lands.
+func brandName() string { return sharedconfig.Getenv("BRAND_NAME", "emptio") }
+
+// mailFromName is what the recipient's client shows next to the address: the
+// explicit MAIL_FROM_NAME when a deployment sets one, the brand otherwise. A
+// second hardcoded name here would be exactly the sort of thing that survives a
+// rename in one place and not the other.
+func mailFromName(configured, brand string) string {
+	if configured != "" {
+		return configured
+	}
+	return brand
+}
 
 func main() {
 	err := serverutil.Run(serverutil.Options{
@@ -81,11 +102,32 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	}
 	pub = p
 
-	svc := service.New(repo, pub, oauth.NewVerifier(oauth.Config{
-		GoogleClientID:    sharedconfig.Getenv("GOOGLE_CLIENT_ID", ""),
-		FacebookAppID:     sharedconfig.Getenv("FACEBOOK_APP_ID", ""),
-		FacebookAppSecret: sharedconfig.Getenv("FACEBOOK_APP_SECRET", ""),
-	}), logger, cfg.JWTSecret, sharedconfig.Getenv("ADMIN_EMAILS", ""))
+	// Transactional e-mail: SMTP (Mailpit in development), with the links the
+	// letters carry pointing at APP_BASE_URL. An unconfigured MAIL_HOST makes
+	// every send fail loudly rather than look like it worked.
+	mailer := sharedmail.New(sharedmail.Config{
+		Host:     cfg.MailHost,
+		Port:     cfg.MailPort,
+		User:     cfg.MailUser,
+		Password: cfg.MailPassword,
+		From:     cfg.MailFrom,
+		FromName: mailFromName(cfg.MailFromName, brandName()),
+		TLS:      cfg.MailTLS,
+	}, logger)
+
+	svc := service.New(service.Deps{
+		Repo: repo,
+		Pub:  pub,
+		Verifier: oauth.NewVerifier(oauth.Config{
+			GoogleClientID:    sharedconfig.Getenv("GOOGLE_CLIENT_ID", ""),
+			FacebookAppID:     sharedconfig.Getenv("FACEBOOK_APP_ID", ""),
+			FacebookAppSecret: sharedconfig.Getenv("FACEBOOK_APP_SECRET", ""),
+		}),
+		Notifier:    notify.New(mailer, brandName(), cfg.AppBaseURL, logger),
+		Logger:      logger,
+		JWTSecret:   cfg.JWTSecret,
+		AdminEmails: sharedconfig.Getenv("ADMIN_EMAILS", ""),
+	})
 
 	// Verified-sales consumer: listings publishes one sales.confirmed per buyer
 	// confirmation, this service projects it into verified_sales (distinct
@@ -115,6 +157,14 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
 	mux.HandleFunc("POST /api/v1/auth/oauth", h.OAuth)
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.Refresh)
+	// E-mail you can trust. verify-email, password/forgot, password/reset and
+	// email/confirm are PUBLIC: the link mailed to the address is the
+	// credential, and the person following it may well be signed out (that is
+	// the whole point of a reset).
+	mux.HandleFunc("POST /api/v1/auth/verify-email", h.VerifyEmail)
+	mux.HandleFunc("POST /api/v1/auth/password/forgot", h.ForgotPassword)
+	mux.HandleFunc("POST /api/v1/auth/password/reset", h.ResetPassword)
+	mux.HandleFunc("POST /api/v1/auth/email/confirm", h.ConfirmEmailChange)
 	// The public seller card behind "Prikaži broj" on a listing page. No session
 	// on purpose: the whole point is that a stranger can call about an ad. The
 	// number only appears when the seller published it, so this route cannot
@@ -128,6 +178,8 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("GET /api/v1/auth/me", authMw(http.HandlerFunc(h.Me)))
 	mux.Handle("PATCH /api/v1/auth/me", authMw(http.HandlerFunc(h.UpdateMe)))
 	mux.Handle("POST /api/v1/auth/password", authMw(http.HandlerFunc(h.ChangePassword)))
+	mux.Handle("POST /api/v1/auth/verify-email/resend", authMw(http.HandlerFunc(h.ResendVerification)))
+	mux.Handle("PATCH /api/v1/auth/email", authMw(http.HandlerFunc(h.RequestEmailChange)))
 	mux.Handle("POST /api/v1/auth/providers/{provider}/link", authMw(http.HandlerFunc(h.LinkProvider)))
 	mux.Handle("DELETE /api/v1/auth/providers/{provider}", authMw(http.HandlerFunc(h.UnlinkProvider)))
 }

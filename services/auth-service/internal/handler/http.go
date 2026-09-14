@@ -25,6 +25,14 @@ type Service interface {
 	LinkProvider(ctx context.Context, id, provider, accessToken string) (*model.User, error)
 	UnlinkProvider(ctx context.Context, id, provider string) (*model.User, error)
 	GetSellerProfile(ctx context.Context, id string) (model.SellerProfile, error)
+	// E-mail you can trust: verify an address, ask for another link, recover a
+	// forgotten password, or move the account to a new address.
+	VerifyEmail(ctx context.Context, token string) (*model.User, error)
+	ResendVerification(ctx context.Context, userID string) error
+	ForgotPassword(ctx context.Context, email string) error
+	ResetPassword(ctx context.Context, token, password string) error
+	RequestEmailChange(ctx context.Context, userID, newEmail, password string) (*model.User, error)
+	ConfirmEmailChange(ctx context.Context, token string) (*model.User, error)
 }
 
 // Handler is the HTTP adapter for the auth service.
@@ -254,4 +262,129 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 		return
 	}
 	httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
+}
+
+// --- e-mail verification, password resets, address changes ------------------
+//
+// Two rules every one of these handlers follows:
+//   - a request that could reveal whether an address has an account answers the
+//     same thing either way (202, same body);
+//   - a link that cannot be spent answers ONE sentence, whatever is wrong with
+//     it (see the service's errBadToken).
+
+// VerifyEmail handles POST /api/v1/auth/verify-email (public: the link in the
+// letter is the credential).
+func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	user, err := h.svc.VerifyEmail(r.Context(), req.Token)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	h.writeProfile(w, user)
+}
+
+// ResendVerification handles POST /api/v1/auth/verify-email/resend (JWT).
+// Authenticated, not address-based: we only ever mail an address whose owner is
+// asking, and 202 answers whether or not a letter went out.
+func (h *Handler) ResendVerification(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.authUserID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.svc.ResendVerification(r.Context(), userID); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// ForgotPassword handles POST /api/v1/auth/password/forgot (public).
+//
+// ALWAYS 202 with the same body: whether the address exists, is verified, or
+// belongs to a Google-only account is not something an unauthenticated caller
+// gets to learn — and the service's own rate limit is silent for the same
+// reason, or the limit itself would be the oracle.
+func (h *Handler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	// The error is dropped on purpose: a 500 for one address and a 202 for
+	// another is exactly the oracle this endpoint refuses to be. The service
+	// logs what went wrong (including a failed send), where it has a logger.
+	_ = h.svc.ForgotPassword(r.Context(), req.Email)
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// ResetPassword handles POST /api/v1/auth/password/reset (public). It does NOT
+// sign the person in: they land on the sign-in form with their new password,
+// which is also how they get a token carrying the new token version.
+func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := h.svc.ResetPassword(r.Context(), req.Token, req.Password); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string]bool{"ok": true})
+}
+
+// RequestEmailChange handles PATCH /api/v1/auth/email (JWT): records the new
+// address as pending and mails it. 202, because nothing has changed yet.
+func (h *Handler) RequestEmailChange(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.authUserID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		NewEmail string `json:"new_email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	user, err := h.svc.RequestEmailChange(r.Context(), userID, req.NewEmail, req.Password)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	// 202: the address is PENDING, not changed — the response says so through
+	// `pending_email`, and the profile shape is the same as everywhere else so a
+	// client can replace its state with it.
+	_ = httphelper.EncodeJSONStatus(w, model.NewProfile(user), http.StatusAccepted)
+}
+
+// ConfirmEmailChange handles POST /api/v1/auth/email/confirm (public): the link
+// mailed to the NEW address is the credential.
+func (h *Handler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	user, err := h.svc.ConfirmEmailChange(r.Context(), req.Token)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	h.writeProfile(w, user)
 }

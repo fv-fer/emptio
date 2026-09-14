@@ -2,6 +2,8 @@ package service_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -28,6 +30,7 @@ type mockRepo struct {
 	userByGoogle   *model.User
 	userByFb       *model.User
 	createCount    int
+	gotEmailLookup []string
 	createdUsers   []*model.User
 	linkErr        error
 	linkEmail      string
@@ -66,6 +69,17 @@ type mockRepo struct {
 	verifiedSaleCount int
 	verifiedSaleErr   error
 	verifiedSaleID    string
+
+	// E-mail verification, resets and address changes: the tokens this repo
+	// "stored" (in memory, so a test can read back the hash the service made),
+	// and the row the write methods answer with.
+	tokens        []*model.AuthToken
+	tokenErr      error
+	writeUser     *model.User
+	writeUserErr  error
+	lastPending   string
+	lastPassword  string
+	emailVerified int
 }
 
 func (m *mockRepo) CreateUser(_ context.Context, u *model.User) error {
@@ -74,7 +88,8 @@ func (m *mockRepo) CreateUser(_ context.Context, u *model.User) error {
 	return m.createErr
 }
 
-func (m *mockRepo) GetUserByEmail(_ context.Context, _ string) (*model.User, error) {
+func (m *mockRepo) GetUserByEmail(_ context.Context, email string) (*model.User, error) {
+	m.gotEmailLookup = append(m.gotEmailLookup, email)
 	return m.userByEmail, nil
 }
 
@@ -119,6 +134,119 @@ func (m *mockRepo) ClearProviderLink(_ context.Context, _, provider string) (*mo
 	m.clearProviderCall++
 	m.clearProvider = provider
 	return m.clearUser, m.clearErr
+}
+
+// --- the token flows --------------------------------------------------------
+//
+// The in-memory stand-in keeps the tokens the service minted (by hash only: the
+// service never hands the repository a plaintext one) so a test can spend the
+// same link the letter carried.
+
+func (m *mockRepo) CreateToken(_ context.Context, t *model.AuthToken) error {
+	if m.tokenErr != nil {
+		return m.tokenErr
+	}
+	// Issuing kills the unused tokens of the same purpose, exactly as the SQL does.
+	for i, ex := range m.tokens {
+		if ex.UserID == t.UserID && ex.Purpose == t.Purpose && ex.UsedAt == nil {
+			used := time.Now().UTC()
+			m.tokens[i].UsedAt = &used
+		}
+	}
+	cp := *t
+	m.tokens = append(m.tokens, &cp)
+	return nil
+}
+
+func (m *mockRepo) TokenByHash(_ context.Context, hash string) (*model.AuthToken, error) {
+	for _, t := range m.tokens {
+		if t.TokenHash == hash {
+			cp := *t
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepo) ConsumeToken(_ context.Context, id string) (bool, error) {
+	for i, t := range m.tokens {
+		if t.ID == id && t.UsedAt == nil {
+			used := time.Now().UTC()
+			m.tokens[i].UsedAt = &used
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *mockRepo) CountTokensSince(_ context.Context, email, purpose string, since time.Time) (int, error) {
+	n := 0
+	for _, t := range m.tokens {
+		if t.Email == email && t.Purpose == purpose && !t.CreatedAt.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (m *mockRepo) MarkEmailVerified(_ context.Context, _ string) (*model.User, error) {
+	if m.writeUserErr != nil {
+		return nil, m.writeUserErr
+	}
+	m.emailVerified++
+	u := m.writeUser
+	if u != nil && u.EmailVerifiedAt == nil {
+		now := time.Now().UTC()
+		u.EmailVerifiedAt = &now
+	}
+	return u, nil
+}
+
+func (m *mockRepo) SetPasswordHash(_ context.Context, _, hash string) (*model.User, error) {
+	if m.writeUserErr != nil {
+		return nil, m.writeUserErr
+	}
+	m.lastPassword = hash
+	if u := m.writeUser; u != nil {
+		u.PasswordHash = hash
+		u.TokenVersion++
+	}
+	return m.writeUser, nil
+}
+
+func (m *mockRepo) SetPendingEmail(_ context.Context, _, email string) (*model.User, error) {
+	if m.writeUserErr != nil {
+		return nil, m.writeUserErr
+	}
+	m.lastPending = email
+	if u := m.writeUser; u != nil {
+		u.PendingEmail = email
+	}
+	return m.writeUser, nil
+}
+
+func (m *mockRepo) ApplyPendingEmail(_ context.Context, _, email string) (*model.User, error) {
+	if m.writeUserErr != nil {
+		return nil, m.writeUserErr
+	}
+	u := m.writeUser
+	if u == nil || u.PendingEmail != email {
+		return nil, nil // the pending address was replaced or cleared meanwhile
+	}
+	u.Email = email
+	u.PendingEmail = ""
+	if u.EmailVerifiedAt == nil {
+		now := time.Now().UTC()
+		u.EmailVerifiedAt = &now
+	}
+	return u, nil
+}
+
+// tokenHash mirrors the service's hashing, so a test can find the token it was
+// handed by the same route the repository uses.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func (m *mockRepo) VerifiedSaleCount(_ context.Context, sellerID string) (int, error) {
@@ -171,11 +299,59 @@ func (m *mockPub) PublishUpdated(_ context.Context, evt model.UserEvent) error {
 }
 
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
-	return service.New(repo, pub, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "")
+	return service.New(service.Deps{
+		Repo: repo, Pub: pub, Verifier: &mockVerifier{}, Notifier: &mockNotifier{},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), JWTSecret: testJWTSecret,
+	})
 }
 
 func newSvcWithVerifier(repo *mockRepo, pub *mockPub, verifier service.OAuthVerifier) *service.Service {
-	return service.New(repo, pub, verifier, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "")
+	return service.New(service.Deps{
+		Repo: repo, Pub: pub, Verifier: verifier, Notifier: &mockNotifier{},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), JWTSecret: testJWTSecret,
+	})
+}
+
+// newSvcWithNotifier is the same service with a notifier the test can inspect —
+// what the verification tests assert on instead of a mail server.
+func newSvcWithNotifier(repo *mockRepo, pub *mockPub, n service.Notifier) *service.Service {
+	return service.New(service.Deps{
+		Repo: repo, Pub: pub, Verifier: &mockVerifier{}, Notifier: n,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), JWTSecret: testJWTSecret,
+	})
+}
+
+// mockNotifier records what would have been mailed, and the tokens, which is the
+// only place they exist in a test.
+type mockNotifier struct {
+	verifyTo, verifyToken []string
+	resetTo, resetToken   []string
+	changeTo, changeToken []string
+	providerTo            []string
+	err                   error
+}
+
+func (m *mockNotifier) VerifyEmail(_ context.Context, to, _, token string) error {
+	m.verifyTo = append(m.verifyTo, to)
+	m.verifyToken = append(m.verifyToken, token)
+	return m.err
+}
+
+func (m *mockNotifier) ResetPassword(_ context.Context, to, _, token string) error {
+	m.resetTo = append(m.resetTo, to)
+	m.resetToken = append(m.resetToken, token)
+	return m.err
+}
+
+func (m *mockNotifier) ChangeEmail(_ context.Context, to, _, token string) error {
+	m.changeTo = append(m.changeTo, to)
+	m.changeToken = append(m.changeToken, token)
+	return m.err
+}
+
+func (m *mockNotifier) WrongProvider(_ context.Context, to, _, _ string) error {
+	m.providerTo = append(m.providerTo, to)
+	return m.err
 }
 
 func hashPassword(t *testing.T, pw string) string {
@@ -237,6 +413,13 @@ func TestRegisterInvalidInput(t *testing.T) {
 	}{
 		{"empty email", "", "password123", "Alice"},
 		{"email without @", "not-an-email", "password123", "Alice"},
+		// A newline in the address ends the To line and starts a new header; the
+		// mailer refuses such a recipient, so accepting it here would create an
+		// account that can never receive its verification link.
+		{"address with a newline", "ana@example.com\r\nBcc: victim@example.com", "password123", "Alice"},
+		{"address with a space", "ana @example.com", "password123", "Alice"},
+		{"address with two @", "ana@@example.com", "password123", "Alice"},
+		{"two addresses", "ana@example.com, bob@example.com", "password123", "Alice"},
 		{"short password", "alice@example.com", "short", "Alice"},
 		{"empty name", "alice@example.com", "password123", ""},
 	}
@@ -342,7 +525,11 @@ func TestRegisterInvalidAccountType(t *testing.T) {
 func TestRegisterAdminEmailGetsAdminRole(t *testing.T) {
 	repo := &mockRepo{}
 	pub := &mockPub{}
-	svc := service.New(repo, pub, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "boss@example.com, other@example.com")
+	svc := service.New(service.Deps{
+		Repo: repo, Pub: pub, Verifier: &mockVerifier{}, Notifier: &mockNotifier{},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), JWTSecret: testJWTSecret,
+		AdminEmails: "boss@example.com, other@example.com",
+	})
 
 	_, tokens, err := svc.Register(context.Background(), "boss@example.com", "password123", "Boss", "")
 	if err != nil {
@@ -372,7 +559,11 @@ func TestRegisterAdminEmailGetsAdminRole(t *testing.T) {
 
 func TestLoginAdminEmailGetsAdminRole(t *testing.T) {
 	repo := &mockRepo{userByEmail: &model.User{ID: "u-1", Email: "boss@example.com", PasswordHash: hashPassword(t, "password123"), AccountType: "person"}}
-	svc := service.New(repo, &mockPub{}, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "boss@example.com")
+	svc := service.New(service.Deps{
+		Repo: repo, Pub: &mockPub{}, Verifier: &mockVerifier{}, Notifier: &mockNotifier{},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), JWTSecret: testJWTSecret,
+		AdminEmails: "boss@example.com",
+	})
 
 	_, tokens, err := svc.Login(context.Background(), "boss@example.com", "password123")
 	if err != nil {
@@ -389,7 +580,11 @@ func TestLoginAdminEmailGetsAdminRole(t *testing.T) {
 
 func TestRefreshDerivesAdminRole(t *testing.T) {
 	repo := &mockRepo{userByID: &model.User{ID: "u-1", Email: "boss@example.com", AccountType: "person"}}
-	svc := service.New(repo, &mockPub{}, &mockVerifier{}, slog.New(slog.NewTextHandler(io.Discard, nil)), testJWTSecret, "boss@example.com")
+	svc := service.New(service.Deps{
+		Repo: repo, Pub: &mockPub{}, Verifier: &mockVerifier{}, Notifier: &mockNotifier{},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), JWTSecret: testJWTSecret,
+		AdminEmails: "boss@example.com",
+	})
 
 	_, oldRefresh, err := sharedauth.GenerateTokensBasic(testJWTSecret, "u-1")
 	if err != nil {
@@ -1326,5 +1521,301 @@ func TestLinkProviderEmptyIdentityRejected(t *testing.T) {
 	wantAppError(t, err, "unauthorized", 401, "invalid oauth token")
 	if repo.setLinkProvider != "" {
 		t.Error("nothing may be stored without a provider identity")
+	}
+}
+
+// --- e-mail verification, resets and address changes ------------------------
+
+// verifiedUser is a fresh e-mail signup: nothing confirmed yet.
+func unverifiedUser() *model.User {
+	return &model.User{ID: "u-1", Email: "ana@example.com", Name: "Ana", PasswordHash: "x", CreatedAt: time.Now().UTC()}
+}
+
+// TestRegisterMailsAVerificationLink: an e-mail signup is NOT verified, and the
+// letter carries a token whose hash — and only its hash — is stored.
+func TestRegisterMailsAVerificationLink(t *testing.T) {
+	repo := &mockRepo{}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+
+	u, _, err := svc.Register(context.Background(), "Ana@Example.com", "lozinka12345", "Ana", "person")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if u.EmailVerifiedAt != nil {
+		t.Fatal("a fresh e-mail signup must not start out verified")
+	}
+	if u.Email != "ana@example.com" {
+		t.Fatalf("email = %q, want the normalized address", u.Email)
+	}
+	if len(n.verifyTo) != 1 || n.verifyTo[0] != "ana@example.com" {
+		t.Fatalf("letters = %v, want one to the new address", n.verifyTo)
+	}
+	if len(repo.tokens) != 1 {
+		t.Fatalf("tokens = %d, want 1", len(repo.tokens))
+	}
+	stored := repo.tokens[0]
+	if stored.TokenHash == n.verifyToken[0] {
+		t.Fatal("the plaintext token must never be stored")
+	}
+	if stored.TokenHash != tokenHash(n.verifyToken[0]) {
+		t.Fatal("the stored hash must be the SHA-256 of the mailed token")
+	}
+	if stored.Purpose != model.TokenPurposeVerifyEmail {
+		t.Fatalf("purpose = %q", stored.Purpose)
+	}
+}
+
+// TestVerifyEmailSpendsTheTokenOnce: the link works once, and the account is
+// verified afterwards.
+func TestVerifyEmailSpendsTheTokenOnce(t *testing.T) {
+	u := unverifiedUser()
+	repo := &mockRepo{writeUser: u}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+	if _, _, err := svc.Register(context.Background(), u.Email, "lozinka12345", "Ana", "person"); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	token := n.verifyToken[0]
+
+	got, err := svc.VerifyEmail(context.Background(), token)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if !got.EmailVerified() {
+		t.Fatal("the account must be verified after the link is opened")
+	}
+	// The same link again: one sentence, no second success.
+	if _, err := svc.VerifyEmail(context.Background(), token); err == nil {
+		t.Fatal("a used link must not work twice")
+	}
+	if _, err := svc.VerifyEmail(context.Background(), "nonsense"); err == nil {
+		t.Fatal("an unknown token must be refused")
+	}
+}
+
+// TestResendIsRateLimitedAndRefusesVerifiedAccounts.
+func TestResendIsRateLimitedAndRefusesVerifiedAccounts(t *testing.T) {
+	u := unverifiedUser()
+	repo := &mockRepo{writeUser: u, userByID: u}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+
+	if err := svc.ResendVerification(context.Background(), u.ID); err != nil {
+		t.Fatalf("first resend: %v", err)
+	}
+	if len(n.verifyTo) != 1 {
+		t.Fatalf("letters = %d, want 1", len(n.verifyTo))
+	}
+	// A second one within the minute is refused (and sends nothing).
+	if err := svc.ResendVerification(context.Background(), u.ID); err == nil {
+		t.Fatal("a second resend within a minute must be refused")
+	}
+	if len(n.verifyTo) != 1 {
+		t.Fatalf("a refused resend still sent a letter: %d", len(n.verifyTo))
+	}
+	// Somebody who has already verified gets a clear conflict, not a letter.
+	now := time.Now().UTC()
+	u.EmailVerifiedAt = &now
+	if err := svc.ResendVerification(context.Background(), u.ID); err == nil {
+		t.Fatal("a verified account has nothing to resend")
+	}
+}
+
+// TestForgotPasswordNeverRevealsWhetherAnAddressExists is the whole security
+// property of that endpoint: unknown address, Google-only account and password
+// account all return nil (the handler answers 202 for all three).
+func TestForgotPasswordNeverRevealsWhetherAnAddressExists(t *testing.T) {
+	n := &mockNotifier{}
+
+	// Unknown address: no error, no letter.
+	svc := newSvcWithNotifier(&mockRepo{}, &mockPub{}, n)
+	if err := svc.ForgotPassword(context.Background(), "nobody@example.com"); err != nil {
+		t.Fatalf("unknown address must be silent, got %v", err)
+	}
+	if len(n.resetTo) != 0 {
+		t.Fatalf("letters = %v, want none", n.resetTo)
+	}
+
+	// Google-only account: a letter that explains, and still no error.
+	google := &model.User{ID: "u-2", Email: "g@example.com", Name: "G", GoogleID: "g-1"}
+	svc = newSvcWithNotifier(&mockRepo{userByEmail: google}, &mockPub{}, n)
+	if err := svc.ForgotPassword(context.Background(), "g@example.com"); err != nil {
+		t.Fatalf("google-only account must be silent: %v", err)
+	}
+	if len(n.providerTo) != 1 || n.providerTo[0] != "g@example.com" {
+		t.Fatalf("provider letters = %v, want the explanatory one", n.providerTo)
+	}
+	if len(n.resetTo) != 0 {
+		t.Fatal("a passwordless account must not receive a reset link")
+	}
+}
+
+// TestResetPasswordBumpsTheTokenVersion: the point of the reset is not only a new
+// hash, it is that every session issued before it stops being refreshable.
+func TestResetPasswordBumpsTheTokenVersion(t *testing.T) {
+	u := &model.User{ID: "u-1", Email: "ana@example.com", Name: "Ana", PasswordHash: "old", TokenVersion: 3}
+	repo := &mockRepo{writeUser: u, userByEmail: u, userByID: u}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+
+	if err := svc.ForgotPassword(context.Background(), "ana@example.com"); err != nil {
+		t.Fatalf("forgot: %v", err)
+	}
+	if len(n.resetToken) != 1 {
+		t.Fatalf("reset letters = %d, want 1", len(n.resetToken))
+	}
+	if err := svc.ResetPassword(context.Background(), n.resetToken[0], "novalozinka1"); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if u.TokenVersion != 4 {
+		t.Fatalf("token_version = %d, want 4 (a reset must retire older tokens)", u.TokenVersion)
+	}
+	if u.PasswordHash == "old" || u.PasswordHash == "" {
+		t.Fatal("the password hash must have been replaced")
+	}
+	// A too-short password is refused before any token is spent.
+	if err := svc.ResetPassword(context.Background(), n.resetToken[0], "kratko"); err == nil {
+		t.Fatal("a short password must be refused")
+	}
+}
+
+// TestChangeEmailWaitsForConfirmation: nothing about the account changes until
+// the link mailed to the NEW address is opened.
+func TestChangeEmailWaitsForConfirmation(t *testing.T) {
+	u := &model.User{ID: "u-1", Email: "ana@example.com", Name: "Ana", PasswordHash: hashPassword(t, "lozinka12345"), CreatedAt: time.Now().UTC()}
+	repo := &mockRepo{writeUser: u, userByID: u}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+
+	// Wrong password: refused.
+	if _, err := svc.RequestEmailChange(context.Background(), u.ID, "nova@example.com", "pogresna"); err == nil {
+		t.Fatal("the current password is required")
+	}
+	// Taken by somebody else: a clear conflict.
+	taken := &model.User{ID: "u-9", Email: "zauzeta@example.com"}
+	repo.userByEmail = taken
+	if _, err := svc.RequestEmailChange(context.Background(), u.ID, "zauzeta@example.com", "lozinka12345"); err == nil {
+		t.Fatal("an address belonging to another account must be refused")
+	}
+	repo.userByEmail = nil
+
+	got, err := svc.RequestEmailChange(context.Background(), u.ID, "Nova@Example.com", "lozinka12345")
+	if err != nil {
+		t.Fatalf("request change: %v", err)
+	}
+	if got.PendingEmail != "nova@example.com" {
+		t.Fatalf("pending = %q, want the normalized new address", got.PendingEmail)
+	}
+	if got.Email != "ana@example.com" {
+		t.Fatal("the account must keep using the old address until the link is opened")
+	}
+	if len(n.changeTo) != 1 || n.changeTo[0] != "nova@example.com" {
+		t.Fatalf("the letter must go to the NEW address, got %v", n.changeTo)
+	}
+
+	// Confirmation applies it and marks the address verified — opening the link
+	// IS the proof that the address exists.
+	confirmed, err := svc.ConfirmEmailChange(context.Background(), n.changeToken[0])
+	if err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	if confirmed.Email != "nova@example.com" || confirmed.PendingEmail != "" {
+		t.Fatalf("user = %+v, want the new address applied", confirmed)
+	}
+	if !confirmed.EmailVerified() {
+		t.Fatal("a confirmed address is a verified address")
+	}
+}
+
+// TestLinkingAVerifiedProviderVerifiesTheAccount: the provider says "this person
+// controls this mailbox", and the mailbox is the account's own — that is the same
+// question the verification link asks, so the account stops being nagged.
+func TestLinkingAVerifiedProviderVerifiesTheAccount(t *testing.T) {
+	u := &model.User{ID: "u-1", Email: "ana@example.com", Name: "Ana", PasswordHash: "x", CreatedAt: time.Now().UTC()}
+	// SetProviderLink answers with setLinkUser and MarkEmailVerified with
+	// writeUser: the real repository returns the updated row from both.
+	repo := &mockRepo{userByID: u, setLinkUser: u, writeUser: u}
+	// The verifier only ever returns an identity the provider marked verified
+	// (it refuses anything else), so the address here is a proved one.
+	verifier := &mockVerifier{identity: oauth.Identity{
+		Provider: "google", ProviderID: "g-1", Email: "ana@example.com",
+	}}
+	svc := newSvcWithVerifier(repo, &mockPub{}, verifier)
+
+	got, err := svc.LinkProvider(context.Background(), u.ID, "google", "tok")
+	if err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if !got.EmailVerified() {
+		t.Fatal("linking a provider that controls the account's own address must verify it")
+	}
+	if repo.emailVerified != 1 {
+		t.Fatalf("MarkEmailVerified called %d times, want 1", repo.emailVerified)
+	}
+
+	// A DIFFERENT address (a second mailbox the person also owns) proves nothing
+	// about this account's address.
+	other := &model.User{ID: "u-2", Email: "posao@example.com", Name: "Ana", PasswordHash: "x", CreatedAt: time.Now().UTC()}
+	repo2 := &mockRepo{userByID: other, setLinkUser: other, writeUser: other}
+	verifier2 := &mockVerifier{identity: oauth.Identity{
+		Provider: "google", ProviderID: "g-2", Email: "osobno@example.com",
+	}}
+	svc2 := newSvcWithVerifier(repo2, &mockPub{}, verifier2)
+	got2, err := svc2.LinkProvider(context.Background(), other.ID, "google", "tok")
+	if err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if got2.EmailVerified() {
+		t.Fatal("a provider address that is NOT the account's proves nothing about it")
+	}
+	if repo2.emailVerified != 0 {
+		t.Fatal("the account must not have been marked verified")
+	}
+}
+
+// TestLoginNormalizesTheAddress: addresses are stored lower-cased and the UNIQUE
+// column compares them byte for byte, so a lookup that does not normalize is a
+// lookup that fails for anybody who capitalizes differently than they signed up.
+// It also decides whether a reset letter is sent at all: forgot-password looks the
+// account up the same way.
+func TestLoginNormalizesTheAddress(t *testing.T) {
+	u := &model.User{ID: "u-1", Email: "ana@example.com", PasswordHash: hashPassword(t, "lozinka12345"), AccountType: "person"}
+	repo := &mockRepo{userByEmail: u}
+	svc := newSvc(repo, &mockPub{})
+
+	if _, _, err := svc.Login(context.Background(), "  Ana@Example.COM  ", "lozinka12345"); err != nil {
+		t.Fatalf("login with a differently-capitalized address: %v", err)
+	}
+	if len(repo.gotEmailLookup) != 1 || repo.gotEmailLookup[0] != "ana@example.com" {
+		t.Fatalf("looked up %v, want the canonical form", repo.gotEmailLookup)
+	}
+}
+
+// TestRegisterAndForgotUseTheSameCanonicalForm: one helper, three callers — a
+// second spelling anywhere is how an account becomes unreachable.
+func TestRegisterAndForgotUseTheSameCanonicalForm(t *testing.T) {
+	repo := &mockRepo{}
+	n := &mockNotifier{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, n)
+
+	u, _, err := svc.Register(context.Background(), "Ana@Example.com", "lozinka12345", "Ana", "person")
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if u.Email != "ana@example.com" {
+		t.Fatalf("stored %q, want the canonical form", u.Email)
+	}
+
+	repo.userByEmail = u
+	if err := svc.ForgotPassword(context.Background(), "ANA@example.com"); err != nil {
+		t.Fatalf("forgot: %v", err)
+	}
+	last := repo.gotEmailLookup[len(repo.gotEmailLookup)-1]
+	if last != "ana@example.com" {
+		t.Fatalf("forgot looked up %q, want the canonical form", last)
+	}
+	if len(n.resetTo) != 1 {
+		t.Fatalf("letters = %v, want one — a lookup that misses sends nothing", n.resetTo)
 	}
 }

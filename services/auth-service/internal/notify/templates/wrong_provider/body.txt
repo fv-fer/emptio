@@ -1,0 +1,10 @@
+Bok {{.Name}},
+
+za račun na {{.Brand}} nema lozinke — prijavljujete se putem {{.Provider}}.
+
+Zato vam poveznicu za novu lozinku ne možemo poslati. Prijavite se putem
+{{.Provider}} i, ako želite, postavite lozinku u postavkama računa.
+
+Ako niste vi zatražili ovu poruku, slobodno je zanemarite.
+
+{{.Brand}}

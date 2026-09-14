@@ -37,6 +37,12 @@ type Profile struct {
 	ShowPhone     bool           `json:"show_phone"`
 	HasPassword   bool           `json:"has_password"`
 	ProviderLinks []ProviderLink `json:"provider_links"`
+	// EmailVerified drives the banner: false only for an e-mail signup that has
+	// not clicked its link. Provider signups are verified by the provider.
+	EmailVerified bool `json:"email_verified"`
+	// PendingEmail is an address change waiting for confirmation, so settings can
+	// say "waiting: novi@adresa.hr" instead of pretending the change happened.
+	PendingEmail string `json:"pending_email,omitempty"`
 }
 
 // NewProfile derives the owner's view of u. Phone is always present (empty when
@@ -63,6 +69,8 @@ func NewProfile(u *User) Profile {
 		ShowPhone:     u.ShowPhone,
 		HasPassword:   u.PasswordHash != "",
 		ProviderLinks: links,
+		EmailVerified: u.EmailVerified(),
+		PendingEmail:  u.PendingEmail,
 	}
 }
 

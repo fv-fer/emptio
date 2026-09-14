@@ -86,7 +86,7 @@ services:
       retries: 30
 
   minio:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: emptio
@@ -117,8 +117,37 @@ services:
       timeout: 5s
       retries: 30
 
+  # A local inbox for transactional e-mail (verification links, password
+  # resets). Mailpit accepts SMTP and shows what arrived at :8025, so the whole
+  # flow is testable without a provider account, an API key or an internet
+  # connection — and nothing can accidentally reach a real inbox in development.
+  # In production MAIL_HOST points at a real SMTP server instead; the mailer
+  # speaks plain SMTP, so the provider is configuration.
+  mailpit:
+    image: axllent/mailpit:v1.20
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web UI + API (the e2e checks read letters from it)
+    environment:
+      MP_MAX_MESSAGES: "500"
+      # Letters go to a FILE, not to the container's memory. Mailpit is recreated
+      # whenever compose decides it has to be, and an in-memory inbox loses every
+      # unopened verification and reset link with it: the account stays
+      # unconfirmed, the person has nothing left to click, and the only way back
+      # is a resend the limit may refuse. Losing a test letter is fine; losing the
+      # only copy of a live link is not.
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:8025/api/v1/info >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   pgdata:
+  mailpit-data:
   redpanda-data:
   redis-data:
   minio-data:

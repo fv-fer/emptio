@@ -1,0 +1,12 @@
+Bok {{.Name}},
+
+hvala na registraciji na {{.Brand}}.
+
+Potvrdite svoju adresu e-pošte na ovoj poveznici:
+{{.Link}}
+
+Poveznica vrijedi 24 sata i može se iskoristiti samo jednom. Ako se niste
+registrirali, slobodno zanemarite ovu poruku — bez potvrde račun ne može
+objavljivati oglase ni slati poruke prodavateljima.
+
+{{.Brand}}

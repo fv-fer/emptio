@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,11 @@ import (
 // --- mock service ---
 
 type mockService struct {
+	gotToken       string
+	gotPassword    string
+	gotNewEmail    string
+	forgotEmail    string
+	resendCalls    int
 	registerUser   *model.User
 	registerTokens model.Tokens
 	registerErr    error
@@ -31,13 +37,16 @@ type mockService struct {
 	oauthTokens model.Tokens
 	oauthErr    error
 	gotProvider string
-	gotToken    string
 
 	refreshTokens model.Tokens
 	refreshErr    error
 
 	meUser *model.User
 	meErr  error
+
+	// The e-mail flows: one error field and one profile answer, so a test can
+	// fail the call it is exercising without disturbing the others.
+	emailErr error
 
 	updateUser *model.User
 	updateErr  error
@@ -107,6 +116,47 @@ func (m *mockService) UnlinkProvider(_ context.Context, _, provider string) (*mo
 	return m.unlinkUser, m.unlinkErr
 }
 
+func (m *mockService) VerifyEmail(_ context.Context, token string) (*model.User, error) {
+	m.gotToken = token
+	if m.emailErr != nil {
+		return nil, m.emailErr
+	}
+	return m.meUser, nil
+}
+
+func (m *mockService) ResendVerification(_ context.Context, _ string) error {
+	m.resendCalls++
+	return m.emailErr
+}
+
+func (m *mockService) ForgotPassword(_ context.Context, email string) error {
+	m.forgotEmail = email
+	return m.emailErr
+}
+
+func (m *mockService) ResetPassword(_ context.Context, token, password string) error {
+	m.gotToken = token
+	m.gotPassword = password
+	return m.emailErr
+}
+
+func (m *mockService) RequestEmailChange(_ context.Context, _, newEmail, password string) (*model.User, error) {
+	m.gotNewEmail = newEmail
+	m.gotPassword = password
+	if m.emailErr != nil {
+		return nil, m.emailErr
+	}
+	return m.meUser, nil
+}
+
+func (m *mockService) ConfirmEmailChange(_ context.Context, token string) (*model.User, error) {
+	m.gotToken = token
+	if m.emailErr != nil {
+		return nil, m.emailErr
+	}
+	return m.meUser, nil
+}
+
 func (m *mockService) GetSellerProfile(_ context.Context, id string) (model.SellerProfile, error) {
 	m.gotSellerID = id
 	return m.seller, m.sellerErr
@@ -125,9 +175,18 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
 	mux.HandleFunc("POST /api/v1/auth/oauth", h.OAuth)
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.Refresh)
+	// Public, because the mailed link is the credential: a person following a
+	// reset link may well be signed out — that is the point of it.
+	mux.HandleFunc("POST /api/v1/auth/verify-email", h.VerifyEmail)
+	mux.HandleFunc("POST /api/v1/auth/password/forgot", h.ForgotPassword)
+	mux.HandleFunc("POST /api/v1/auth/password/reset", h.ResetPassword)
+	mux.HandleFunc("POST /api/v1/auth/email/confirm", h.ConfirmEmailChange)
 	mux.HandleFunc("GET /api/v1/sellers/{id}", h.SellerProfile)
 
 	authMw := sharedauth.AuthMiddleware("test-secret")
+	// The two that act on the CALLER's own account, so they need a session.
+	mux.Handle("POST /api/v1/auth/verify-email/resend", authMw(http.HandlerFunc(h.ResendVerification)))
+	mux.Handle("PATCH /api/v1/auth/email", authMw(http.HandlerFunc(h.RequestEmailChange)))
 	mux.Handle("GET /api/v1/auth/me", authMw(http.HandlerFunc(h.Me)))
 	mux.Handle("PATCH /api/v1/auth/me", authMw(http.HandlerFunc(h.UpdateMe)))
 	mux.Handle("POST /api/v1/auth/password", authMw(http.HandlerFunc(h.ChangePassword)))
@@ -759,4 +818,102 @@ func TestSellerProfileWithoutSalesReportsZero(t *testing.T) {
 	if got != float64(0) {
 		t.Errorf("verified_sales = %v, want 0", got)
 	}
+}
+
+// --- e-mail flows -----------------------------------------------------------
+
+// TestForgotPasswordAlwaysAnswers202 is the security property, at the HTTP layer:
+// an address with an account, an address without one, and a body the service
+// itself failed on all answer the same 202 with no body.
+func TestForgotPasswordAlwaysAnswers202(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		svc  *mockService
+	}{
+		{"known address", &mockService{}},
+		{"unknown address", &mockService{}},
+		{"service failure", &mockService{emailErr: errors.New("smtp down")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := doRequest(t, handler.New(tc.svc), http.MethodPost,
+				"/api/v1/auth/password/forgot", `{"email":"ana@example.com"}`)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202 (the answer must not depend on the address)", rec.Code)
+			}
+			if body := strings.TrimSpace(rec.Body.String()); body != "" {
+				t.Fatalf("body = %q, want none", body)
+			}
+		})
+	}
+}
+
+func TestVerifyEmailReturnsTheProfile(t *testing.T) {
+	svc := &mockService{meUser: &model.User{ID: "u-1", Email: "ana@example.com", Name: "Ana", EmailVerifiedAt: ptrTime()}}
+	rec := doRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/verify-email", `{"token":"abc"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotToken != "abc" {
+		t.Fatalf("token = %q, want the body's token", svc.gotToken)
+	}
+	var out model.Profile
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !out.EmailVerified {
+		t.Fatal("the response must say the address is now verified")
+	}
+}
+
+func TestResendVerificationAccepts(t *testing.T) {
+	svc := &mockService{}
+	rec := doAuthedRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/verify-email/resend", "{}")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", rec.Code)
+	}
+	if svc.resendCalls != 1 {
+		t.Fatalf("resend called %d times", svc.resendCalls)
+	}
+}
+
+func TestResetPasswordReturnsOK(t *testing.T) {
+	svc := &mockService{}
+	rec := doRequest(t, handler.New(svc), http.MethodPost,
+		"/api/v1/auth/password/reset", `{"token":"t","password":"novalozinka1"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotToken != "t" || svc.gotPassword != "novalozinka1" {
+		t.Fatalf("service got %q / %q", svc.gotToken, svc.gotPassword)
+	}
+}
+
+func TestEmailChangeRequestIs202AndConfirmsLater(t *testing.T) {
+	svc := &mockService{meUser: &model.User{ID: "u-1", Email: "ana@example.com", PendingEmail: "nova@example.com"}}
+	h := handler.New(svc)
+
+	rec := doAuthedRequest(t, h, http.MethodPatch, "/api/v1/auth/email",
+		`{"new_email":"nova@example.com","password":"lozinka12345"}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (nothing has changed yet); body=%s", rec.Code, rec.Body.String())
+	}
+	var out model.Profile
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.PendingEmail != "nova@example.com" || out.Email != "ana@example.com" {
+		t.Fatalf("profile = %+v, want the pending address and the current one untouched", out)
+	}
+
+	rec = doRequest(t, h, http.MethodPost, "/api/v1/auth/email/confirm", `{"token":"t"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirm status = %d, want 200", rec.Code)
+	}
+}
+
+// ptrTime is a confirmed-at stamp for the fixtures above.
+func ptrTime() *time.Time {
+	now := time.Now().UTC()
+	return &now
 }

@@ -20,6 +20,23 @@ services:
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # Transactional e-mail. In development this is Mailpit (see
+      # docker/infrastructure.yml); in production it is any SMTP provider. A
+      # deployment that sets neither ends up with a mailer that refuses loudly
+      # instead of silently dropping letters.
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@emptio.local}
+      # Empty by default: the letters use BRAND_NAME unless a deployment sends
+      # under a different display name.
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+      BRAND_NAME: ${BRAND_NAME:-emptio}
+      MAIL_TLS: ${MAIL_TLS:-none}
+      # Where the links in those letters point: the browser's address for the web
+      # app, not the compose-internal one.
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       # Comma-separated emails whose users get the admin role (derived at
       # token issuance, no DB storage; re-login promotes/demotes).
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
@@ -63,6 +80,12 @@ services:
     environment:
       LISTEN_ADDR: :8080
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # The per-IP token bucket in front of everything. The defaults are sized for
+      # what a browser does (one page load is eight or so requests, prefetching
+      # adds more); a deployment behind a load balancer sees every user arriving
+      # from the balancer's address, so tune these to its traffic instead.
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-60}
       AUTH_SERVICE_URL: http://auth-service:8080
       LISTINGS_SERVICE_URL: http://listings:8080
       SEARCH_SERVICE_URL: http://search-service:8080

@@ -1,0 +1,1 @@
+Račun se prijavljuje putem {{.Provider}}

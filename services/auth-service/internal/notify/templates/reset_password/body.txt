@@ -1,0 +1,12 @@
+Bok {{.Name}},
+
+netko je zatražio novu lozinku za račun na {{.Brand}}.
+
+Postavite novu lozinku ovdje:
+{{.Link}}
+
+Poveznica vrijedi 30 minuta i može se iskoristiti samo jednom. Postavljanjem
+nove lozinke odjavljujete sve ostale uređaje. Ako to niste zatražili, ne morate
+ništa učiniti — vaša lozinka ostaje nepromijenjena.
+
+{{.Brand}}
