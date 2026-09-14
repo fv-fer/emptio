@@ -138,6 +138,13 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("GET /api/v1/me/removal-quota", protected(http.HandlerFunc(h.RemovalQuota)))
 	mux.Handle("PATCH /api/v1/listings/{id}/moderation", protectedAdmin(http.HandlerFunc(h.Moderate)))
 	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
+	// Reading the reports is a moderator's job and the rows carry the reporters'
+	// own words: the same gate as moderation, inside the service as well as at
+	// the gateway.
+	mux.Handle("GET /api/v1/listings/{id}/reports", protectedAdmin(http.HandlerFunc(h.Reports)))
+	// The caller's OWN report on a listing: one boolean, used by the page to
+	// render the button as already used.
+	mux.Handle("GET /api/v1/listings/{id}/report", protected(http.HandlerFunc(h.MyReport)))
 	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 	mux.Handle("GET /api/v1/me/listings", protected(http.HandlerFunc(h.Mine)))
 

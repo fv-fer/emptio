@@ -57,6 +57,9 @@ type mockService struct {
 	gotLimit       int
 	streets        []model.Street
 	report         *model.Report
+	reports        []model.Report
+	gotNote        string
+	reportedBy     bool
 	gotDuration    *int
 	gotDays        *int
 	gotEdit        model.EditRequest
@@ -80,11 +83,23 @@ func (m *mockService) Streets(_ context.Context, locationID, q string, limit int
 	return m.streets, nil
 }
 
-func (m *mockService) Report(_ context.Context, _, _ string, _ string) (*model.Report, error) {
+func (m *mockService) Report(_ context.Context, _, _, _, note string) (*model.Report, error) {
+	m.gotNote = note
 	if m.err != nil {
 		return nil, m.err
 	}
 	return m.report, nil
+}
+
+func (m *mockService) ReportedBy(_ context.Context, _, _ string) (bool, error) {
+	return m.reportedBy, m.err
+}
+
+func (m *mockService) Reports(_ context.Context, _ string) ([]model.Report, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.reports, nil
 }
 
 func (m *mockService) View(_ context.Context, _, _ string) error {
@@ -310,6 +325,10 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("GET /api/v1/me/removal-quota", protected(http.HandlerFunc(h.RemovalQuota)))
 	mux.Handle("PATCH /api/v1/listings/{id}/moderation", protected(http.HandlerFunc(h.Moderate)))
 	mux.Handle("POST /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Report)))
+	// The moderator's read of them; `protected` here, because the ADMIN gate is
+	// middleware in cmd/main.go and the handler itself does not re-check a role.
+	mux.Handle("GET /api/v1/listings/{id}/reports", protected(http.HandlerFunc(h.Reports)))
+	mux.Handle("GET /api/v1/listings/{id}/report", protected(http.HandlerFunc(h.MyReport)))
 	mux.Handle("POST /api/v1/listings/{id}/view", protected(http.HandlerFunc(h.View)))
 	mux.Handle("GET /api/v1/categories", http.HandlerFunc(h.ListCategories))
 	mux.Handle("GET /api/v1/categories/{id}/attributes", http.HandlerFunc(h.CategoryAttributes))
@@ -884,7 +903,8 @@ func TestUpdateWithImageURLs(t *testing.T) {
 func TestReportCreated(t *testing.T) {
 	svc := &mockService{report: &model.Report{ID: "rep-1", ListingID: "lst-1", ReporterID: "user-1", Reason: "fraud", ReportCount: 1}}
 	h := handler.New(svc)
-	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings/lst-1/reports", "user-1", `{"reason":"fraud"}`)
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings/lst-1/reports", "user-1",
+		`{"reason":"fraud","note":"prodaje se ukradeni bicikl"}`)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
@@ -895,6 +915,69 @@ func TestReportCreated(t *testing.T) {
 	}
 	if out.ID != "rep-1" || out.Reason != "fraud" || out.ReportCount != 1 {
 		t.Fatalf("report = %+v", out)
+	}
+	// The note travels with the reason; the service decides what to do with it.
+	if svc.gotNote != "prodaje se ukradeni bicikl" {
+		t.Fatalf("note = %q, want the body's text", svc.gotNote)
+	}
+}
+
+// TestReportWithoutNoteIsFine: the note is optional. Requiring it would turn a
+// two-second safety action into homework, and most reports are one of the four
+// reasons with nothing to add.
+func TestReportWithoutNoteIsFine(t *testing.T) {
+	svc := &mockService{report: &model.Report{ID: "rep-1", ListingID: "lst-1", Reason: "prohibited"}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/listings/lst-1/reports", "user-1", `{"reason":"prohibited"}`)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotNote != "" {
+		t.Fatalf("note = %q, want empty", svc.gotNote)
+	}
+}
+
+// TestMyReportAnswersTheButtonState: one boolean, and it is what keeps a page
+// from offering a button whose only answer would be 409.
+func TestMyReportAnswersTheButtonState(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		svc := &mockService{reportedBy: want}
+		h := handler.New(svc)
+		rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/listings/lst-1/report", "user-1", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var out map[string]bool
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if out["reported"] != want {
+			t.Fatalf("reported = %v, want %v", out["reported"], want)
+		}
+	}
+}
+
+// TestListingReportsAreListedForAModerator: the read the moderation loop needs —
+// without it a report reaches nobody, because the Kafka event carries a count,
+// not the reasons people gave.
+func TestListingReportsAreListedForAModerator(t *testing.T) {
+	svc := &mockService{reports: []model.Report{
+		{ID: "rep-2", ListingID: "lst-1", ReporterID: "user-7", Reason: "fraud", Note: "ista slika, drugi grad"},
+		{ID: "rep-1", ListingID: "lst-1", ReporterID: "user-8", Reason: "other"},
+	}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/listings/lst-1/reports", "admin-1", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out []model.Report
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out) != 2 || out[0].ID != "rep-2" || out[0].Note == "" {
+		t.Fatalf("reports = %+v", out)
 	}
 }
 
