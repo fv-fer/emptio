@@ -30,7 +30,52 @@ type User struct {
 	ShowPhone        bool       `json:"-"`
 	AccountType      string     `json:"account_type"`
 	CreatedAt        time.Time  `json:"created_at"`
+	// EmailVerifiedAt is when the address was confirmed. NULL for an account
+	// created by e-mail that has not clicked its link yet — and for nobody else:
+	// a provider-signup is verified by the provider, and accounts that predate
+	// verification were backfilled as verified.
+	EmailVerifiedAt *time.Time `json:"-"`
+	// PendingEmail is an address change waiting for its own confirmation. The
+	// account keeps using the current address until that link is opened, so a
+	// typo can never lock somebody out.
+	PendingEmail string `json:"-"`
+	// TokenVersion is bumped by a password reset. It travels in the token as
+	// `ver` and is checked when a token is REFRESHED, which is what ends other
+	// sessions without a database read on every authenticated request.
+	TokenVersion int `json:"-"`
 }
+
+// Token purposes. One table, three flows, each with its own lifetime — and a
+// CHECK constraint that keeps the set closed.
+const (
+	TokenPurposeVerifyEmail   = "verify_email"
+	TokenPurposeResetPassword = "reset_password"
+	TokenPurposeChangeEmail   = "change_email"
+)
+
+// AuthToken is one one-time token. TokenHash is the SHA-256 of the value that
+// went into the letter: the plaintext exists in the mail and in the recipient's
+// link, and nowhere in this database.
+type AuthToken struct {
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+	Purpose   string `json:"purpose"`
+	TokenHash string `json:"-"`
+	// Email is the address the token was issued for — the account's own for a
+	// verification or a reset, the NEW address for a change.
+	Email     string     `json:"email"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+// Usable reports whether the token can still be spent: unused and unexpired.
+func (t *AuthToken) Usable(now time.Time) bool {
+	return t != nil && t.UsedAt == nil && t.ExpiresAt.After(now)
+}
+
+// EmailVerified reports whether the account's e-mail has been confirmed.
+func (u *User) EmailVerified() bool { return u != nil && u.EmailVerifiedAt != nil }
 
 // Tokens is the token pair returned on register/login/refresh.
 type Tokens struct {

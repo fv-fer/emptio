@@ -164,7 +164,7 @@ func TestTrustScoreAdminOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("user token: %v", err)
 	}
-	adminTok, _, err := sharedauth.GenerateTokens("test-secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson)
+	adminTok, _, err := sharedauth.GenerateTokens("test-secret", "admin-1", sharedauth.RoleAdmin, sharedauth.AccountTypePerson, true)
 	if err != nil {
 		t.Fatalf("admin token: %v", err)
 	}

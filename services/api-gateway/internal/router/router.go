@@ -18,7 +18,15 @@ import (
 //
 //	Listings reads are public (browse without login); writes are JWT-protected.
 func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger) {
-	rl := sharedmiddleware.NewRateLimiter(100, 10)
+	// Per-IP token bucket, sized for what a browser actually does: one page load
+	// is eight or so requests and prefetching adds more, so a person reloading a
+	// page must not read as a denial of service. Tighten per deployment with
+	// RATE_LIMIT_PER_MINUTE / RATE_LIMIT_BURST — the numbers are per IP, and
+	// behind compose every host request arrives from the same one.
+	rl := sharedmiddleware.NewRateLimiter(
+		sharedconfig.GetenvInt("RATE_LIMIT_PER_MINUTE", 600),
+		sharedconfig.GetenvInt("RATE_LIMIT_BURST", 60),
+	)
 	authMw := sharedauth.AuthMiddleware(cfg.JWTSecret)
 	adminMw := sharedauth.AdminMiddleware(cfg.JWTSecret)
 
@@ -76,6 +84,13 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL))))))
 	mux.Handle("POST /api/v1/listings/{id}/reports", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// Reading a listing's reports is a moderator's job too — the rows quote the
+	// people who filed them.
+	mux.Handle("GET /api/v1/listings/{id}/reports", rl.Middleware(authMw(adminMw(
+		newProxy(parseURL(cfg.ListingsServiceURL))))))
+	// The caller's own report on a listing — one boolean, for the report button.
+	mux.Handle("GET /api/v1/listings/{id}/report", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("POST /api/v1/listings/{id}/view", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	// The seller's own listings (every status + unique-view counters) — JWT.
@@ -126,6 +141,12 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	mux.Handle("POST /api/v1/conversations", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("GET /api/v1/conversations", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.MessagingServiceURL)))))
+	// Reading state: the number the nav badge polls, and "I have read this
+	// thread". Both are the caller's own; neither can name another person.
+	mux.Handle("GET /api/v1/conversations/unread", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.MessagingServiceURL)))))
+	mux.Handle("POST /api/v1/conversations/{id}/read", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))
 	mux.Handle("POST /api/v1/conversations/{id}/messages", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MessagingServiceURL)))))

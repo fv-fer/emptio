@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AttributeField, Category, DurationOption, Listing, ListingCondition, LocationNode, PinSource, Street, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import { ApiError } from "@emptio/api";
 import { price as formatPrice } from "@emptio/api";
 import { radiusKmFor } from "@emptio/geo";
 import { BACK_GLYPH, categoryGlyph } from "@/components/category-glyph";
@@ -10,7 +11,7 @@ import { PinPickerMap, type PickedPin } from "@/components/pin-picker-map";
 import { gwClient } from "@/lib/gateway";
 import {
   BACK_BUTTON, CITY_LABEL, CONDITION_LABELS,
-  CONTINUE_BUTTON, CURRENCY_SYMBOL, HOME_BACK, LISTING_ID_PREFIX,
+  CONTINUE_BUTTON, CURRENCY_SYMBOL, HOME_BACK,
   MANUFACTURER_LABEL, NEIGHBOURHOOD_LABEL, NEIGHBOURHOOD_OPTIONAL, POST_AN_AD_TITLE,
   PRICE_EXAMPLE_PLACEHOLDER, PRICE_LABEL, PUBLISH_AD_BUTTON, PUBLISH_ANOTHER,
   PUBLISHING_STATUS,
@@ -211,7 +212,10 @@ export default function SellPage() {
   const [duration, setDuration] = useState(30);
   const [durations, setDurations] = useState<DurationOption[]>([]);
   const [publishing, setPublishing] = useState(false);
-  const [publishFailed, setPublishFailed] = useState(false);
+  // The service's own sentence, not a boolean: the three ways publishing is
+  // refused here (an unconfirmed address, a bad attribute, my own quota) have
+  // three different answers, and "nešto je pošlo po zlu" tells nobody which.
+  const [publishError, setPublishError] = useState<string | null>(null);
   const [published, setPublished] = useState<Listing | null>(null);
 
   const gw = useMemo(gwClient, []);
@@ -648,7 +652,7 @@ export default function SellPage() {
 
   async function publish() {
     setPublishing(true);
-    setPublishFailed(false);
+    setPublishError(null);
     try {
       const created = await gw.createListing({
         title,
@@ -669,8 +673,8 @@ export default function SellPage() {
         duration_days: duration,
       });
       setPublished(created);
-    } catch {
-      setPublishFailed(true);
+    } catch (e) {
+      setPublishError((e instanceof ApiError && e.serverMessage) || SOMETHING_WENT_WRONG);
     } finally {
       setPublishing(false);
     }
@@ -686,9 +690,6 @@ export default function SellPage() {
           <h1>{YOUR_AD_IS_LIVE}</h1>
           <p className="published-title">{published.title}</p>
           <p className="published-price num">{formatPrice(published.price_cents, CURRENCY_SYMBOL)}</p>
-          <p className="meta published-id" title={published.id}>
-            {LISTING_ID_PREFIX}<span className="num">{published.id.slice(0, 8)}</span>
-          </p>
           <div className="published-actions">
             <a href={"/listing/" + published.id} className="btn btn-primary">{VIEW_LISTING}</a>
             <a href="/sell" className="btn btn-secondary">{PUBLISH_ANOTHER}</a>
@@ -1085,8 +1086,8 @@ export default function SellPage() {
           </button>
         )}
       </div>
-      {publishFailed && (
-        <p className="err-msg show" role="alert" style={{ marginTop: 12, textAlign: "center" }}>{SOMETHING_WENT_WRONG}</p>
+      {publishError && (
+        <p className="err-msg show" role="alert" style={{ marginTop: 12, textAlign: "center" }}>{publishError}</p>
       )}
     </div>
   );

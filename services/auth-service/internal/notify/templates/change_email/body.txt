@@ -1,0 +1,13 @@
+Bok {{.Name}},
+
+zatražili ste promjenu adrese e-pošte na računu na {{.Brand}}.
+
+Nova adresa: {{.Email}}
+
+Potvrdite je na ovoj poveznici:
+{{.Link}}
+
+Poveznica vrijedi 24 sata. Do tada se račun i dalje služi starom adresom, pa
+pogrešno upisana adresa ne može zaključati vaš račun.
+
+{{.Brand}}

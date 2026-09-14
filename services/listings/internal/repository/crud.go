@@ -50,8 +50,8 @@ const listingJoins = `FROM listings l
 // surfaces as sharederrors.ErrConflict.
 func (r *PostgresRepository) CreateReport(ctx context.Context, rep *model.Report) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO reports (id, listing_id, reporter_id, reason, created_at) VALUES ($1, $2, $3, $4, $5)`,
-		rep.ID, rep.ListingID, rep.ReporterID, rep.Reason, rep.CreatedAt,
+		`INSERT INTO reports (id, listing_id, reporter_id, reason, note, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		rep.ID, rep.ListingID, rep.ReporterID, rep.Reason, noteParam(rep.Note), rep.CreatedAt,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -70,6 +70,43 @@ func (r *PostgresRepository) CountReports(ctx context.Context, listingID string)
 		return 0, fmt.Errorf("count reports: %w", err)
 	}
 	return n, nil
+}
+
+// ReportedBy answers "has this person already reported this listing?", which is
+// what lets the listing page render the button as already-used instead of
+// letting somebody press it and collect a 409. Served by the UNIQUE
+// (listing_id, reporter_id) index, and only ever called when there IS a viewer.
+func (r *PostgresRepository) ReportedBy(ctx context.Context, listingID, reporterID string) (bool, error) {
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM reports WHERE listing_id = $1 AND reporter_id = $2)`,
+		listingID, reporterID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("reported by: %w", err)
+	}
+	return exists, nil
+}
+
+// ListReports returns a listing's reports, newest first — the moderator's read.
+// It is the only way a report ever reaches a human: the event carries a count
+// for the fraud score, not the reasons people gave.
+func (r *PostgresRepository) ListReports(ctx context.Context, listingID string) ([]model.Report, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, listing_id, reporter_id, reason, COALESCE(note, ''), created_at
+		   FROM reports WHERE listing_id = $1 ORDER BY created_at DESC`, listingID)
+	if err != nil {
+		return nil, fmt.Errorf("list reports: %w", err)
+	}
+	defer rows.Close()
+
+	var out []model.Report
+	for rows.Next() {
+		var rep model.Report
+		if err := rows.Scan(&rep.ID, &rep.ListingID, &rep.ReporterID, &rep.Reason, &rep.Note, &rep.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan report: %w", err)
+		}
+		out = append(out, rep)
+	}
+	return out, rows.Err()
 }
 
 // CreateListing inserts a listing, deriving its deadlines from the duration
@@ -674,6 +711,16 @@ func pinSourceParam(source string) any {
 		return nil
 	}
 	return source
+}
+
+// noteParam turns "no note" into NULL: a report that says nothing reads back as
+// "" through COALESCE, and `note IS NULL` stays the unambiguous test for "the
+// reporter wrote nothing", which a moderator may well want to filter on.
+func noteParam(note string) any {
+	if note == "" {
+		return nil
+	}
+	return note
 }
 
 // --- lifecycle transitions ---

@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -36,6 +37,18 @@ func newTestRepo(t *testing.T) *repository.PostgresRepository {
 
 // cleanPool removes rows created by previous tests in this package. Test ids
 // carry a "test-" prefix so they never collide with real data.
+// testPool is a second connection for the tests that seed rows directly (bulk
+// fixtures are SQL's job, not the repository's) or read raw columns back.
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), testDSN(t))
+	if err != nil {
+		t.Fatalf("test pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 func cleanPool(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -44,6 +57,7 @@ func cleanPool(t *testing.T) {
 		t.Fatalf("clean pool: %v", err)
 	}
 	defer pool.Close()
+	_, _ = pool.Exec(ctx, `DELETE FROM conversation_reads WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM messages WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM attachments WHERE conversation_id LIKE 'test-conv-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM conversations WHERE id LIKE 'test-conv-%'`)
@@ -314,4 +328,310 @@ func TestMessageKindRoundTrip(t *testing.T) {
 	if last.Attachment != nil {
 		t.Fatalf("last message attachment = %+v, want nil", last.Attachment)
 	}
+}
+
+// mkConv creates a conversation plus one message from each side and returns the
+// ids, so an unread test has something to not-read.
+func mkConv(t *testing.T, repo *repository.PostgresRepository, id, buyer, seller string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := repo.CreateConversation(ctx, &model.Conversation{
+		ID: id, ListingID: "test-lst-" + id, BuyerID: buyer, SellerID: seller, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+	// Both messages are in the PAST: a fixture written a second into the future
+	// would be "newer" than any read marker and the test would fail for a reason
+	// that has nothing to do with the query.
+	for i, who := range []string{buyer, seller} {
+		if err := repo.CreateMessage(ctx, &model.Message{
+			ID: id + "-m" + string(rune('a'+i)), ConversationID: id, SenderID: who,
+			Text: "hi", Kind: model.MessageKindText,
+			CreatedAt: time.Now().UTC().Add(time.Duration(i-2) * time.Second),
+		}); err != nil {
+			t.Fatalf("create message: %v", err)
+		}
+	}
+}
+
+// TestUnreadCountsAndTheMonotonicMarker is the whole feature in one place: what
+// counts as unread, that the marker is per person, and that it never moves
+// backwards.
+func TestUnreadCountsAndTheMonotonicMarker(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	const id, buyer, seller = "test-conv-unread", "user-buyer", "user-seller"
+	mkConv(t, repo, id, buyer, seller)
+
+	// Nobody has read anything: each side sees exactly the OTHER person's one
+	// message, and never their own.
+	counts, err := repo.UnreadCounts(ctx, buyer)
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if counts[id] != 1 {
+		t.Fatalf("buyer unread = %d, want 1 (the seller's message only)", counts[id])
+	}
+	counts, err = repo.UnreadCounts(ctx, seller)
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if counts[id] != 1 {
+		t.Fatalf("seller unread = %d, want 1 (the buyer's message only)", counts[id])
+	}
+
+	// The buyer reads: their own count goes to zero, the seller's does not move.
+	if err := repo.MarkRead(ctx, id, buyer, time.Now().UTC()); err != nil {
+		t.Fatalf("mark read: %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 0 {
+		t.Fatalf("buyer unread after reading = %d, want 0", counts[id])
+	}
+	if counts, _ = repo.UnreadCounts(ctx, seller); counts[id] != 1 {
+		t.Fatalf("the seller's badge moved when the buyer read: %d", counts[id])
+	}
+
+	// A message written afterwards is unread again for the buyer...
+	if err := repo.CreateMessage(ctx, &model.Message{
+		ID: id + "-m2", ConversationID: id, SenderID: seller, Text: "still there?",
+		Kind: model.MessageKindText, CreatedAt: time.Now().UTC().Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("create message: %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 1 {
+		t.Fatalf("buyer unread after a new message = %d, want 1", counts[id])
+	}
+
+	// ...and marking read with an OLDER instant must not un-read it: the marker
+	// only ever moves forward, which is what makes a retry or a racing call safe.
+	if err := repo.MarkRead(ctx, id, buyer, time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatalf("mark read (stale): %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 1 {
+		t.Fatalf("a stale mark-read un-read a message: %d", counts[id])
+	}
+	if err := repo.MarkRead(ctx, id, buyer, time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatalf("mark read: %v", err)
+	}
+	if counts, _ = repo.UnreadCounts(ctx, buyer); counts[id] != 0 {
+		t.Fatalf("buyer unread = %d, want 0", counts[id])
+	}
+}
+
+// TestUnreadCountsCoversOnlyMyConversations: the nav badge must not show somebody
+// else's conversations, and a conversation nobody wrote in is not "unread".
+func TestUnreadCountsCoversOnlyMyConversations(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	mkConv(t, repo, "test-conv-mine", "user-a", "user-b")
+	if err := repo.CreateConversation(ctx, &model.Conversation{
+		ID: "test-conv-other", ListingID: "test-lst-other", BuyerID: "user-x", SellerID: "user-y",
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+
+	counts, err := repo.UnreadCounts(ctx, "user-a")
+	if err != nil {
+		t.Fatalf("unread: %v", err)
+	}
+	if len(counts) != 1 {
+		t.Fatalf("counts = %v, want only my own conversation", counts)
+	}
+	if _, ok := counts["test-conv-other"]; ok {
+		t.Fatal("somebody else's conversation leaked into the badge")
+	}
+}
+
+// TestLastMessagesIsTheNewestPerConversation is the property the batched read has
+// to preserve: one row per conversation, and it is the LATEST one. The service
+// used to ask once per conversation (N+1 round trips for a screen that opens
+// constantly); this is the same answer in one query.
+func TestLastMessagesIsTheNewestPerConversation(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	const a, b = "test-conv-last-a", "test-conv-last-b"
+	mkConv(t, repo, a, "user-buyer", "user-seller")
+	mkConv(t, repo, b, "user-buyer", "user-seller")
+
+	// A second (newer) message in each, plus one conversation with none at all.
+	for i, cid := range []string{a, b} {
+		if err := repo.CreateMessage(ctx, &model.Message{
+			ID: cid + "-newest", ConversationID: cid, SenderID: "user-seller",
+			Text: "najnovija", Kind: model.MessageKindText,
+			CreatedAt: time.Now().UTC().Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	if err := repo.CreateConversation(ctx, &model.Conversation{
+		ID: "test-conv-last-empty", ListingID: "test-lst-empty", BuyerID: "user-buyer",
+		SellerID: "user-seller", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create empty conversation: %v", err)
+	}
+
+	got, err := repo.LastMessages(ctx, []string{a, b, "test-conv-last-empty"})
+	if err != nil {
+		t.Fatalf("last messages: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want 2 (a conversation nobody wrote in has none)", len(got))
+	}
+	for _, cid := range []string{a, b} {
+		m := got[cid]
+		if m == nil {
+			t.Fatalf("no last message for %s", cid)
+		}
+		if m.Text != "najnovija" {
+			t.Fatalf("%s last message = %q, want the NEWEST one", cid, m.Text)
+		}
+	}
+
+	// No ids is an empty answer, not a query with an empty ANY().
+	empty, err := repo.LastMessages(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("LastMessages(nil) = %v (%v), want empty", empty, err)
+	}
+}
+
+// TestListConversationsPage: a page per cursor, newest first, and the cursor
+// advances past rows that share a created_at (bulk-created ones do — the tiebreak
+// on id is what keeps paging from looping or skipping).
+func TestListConversationsPage(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+	stamp := time.Now().UTC().Truncate(time.Millisecond)
+	const buyer = "user-page-buyer"
+	var ids []string
+	for i := 0; i < 5; i++ {
+		id := fmt.Sprintf("test-conv-page-%d", i)
+		if err := repo.CreateConversation(ctx, &model.Conversation{
+			ID: id, ListingID: "test-lst-page-" + id, BuyerID: buyer, SellerID: "user-page-seller",
+			// The SAME instant on purpose: a cursor that only compared timestamps
+			// would stall here.
+			CreatedAt: stamp,
+		}); err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+		ids = append(ids, id)
+	}
+
+	seen := map[string]bool{}
+	var before *time.Time
+	var beforeID string
+	pages := 0
+	for {
+		page, err := repo.ListConversationsPage(ctx, buyer, 2, before, beforeID)
+		if err != nil {
+			t.Fatalf("page %d: %v", pages, err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, c := range page {
+			if seen[c.ID] {
+				t.Fatalf("conversation %s returned twice", c.ID)
+			}
+			seen[c.ID] = true
+		}
+		last := page[len(page)-1]
+		before, beforeID = &last.CreatedAt, last.ID
+		pages++
+		if pages > 20 {
+			t.Fatal("paging did not terminate")
+		}
+	}
+	for _, id := range ids {
+		if !seen[id] {
+			t.Fatalf("conversation %s never came back from any page", id)
+		}
+	}
+
+	// limit <= 0 means "all of them", which is what the WebSocket fan-out needs.
+	all, err := repo.ListConversationsPage(ctx, buyer, 0, nil, "")
+	if err != nil {
+		t.Fatalf("all: %v", err)
+	}
+	if len(all) < len(ids) {
+		t.Fatalf("unpaged read returned %d, want at least the %d fixtures", len(all), len(ids))
+	}
+}
+
+// TestUnreadCountsAtScale is the check the plan asked for and the first pass
+// skipped: the unread count is what the nav badge polls on EVERY page, so it has
+// to be cheap on a database that has been used for a while, not only on a fixture
+// of two rows.
+//
+// The fixture is deliberately the shape the plan named — 200 conversations and
+// 5 000 messages for one person — built in two statements with generate_series
+// rather than a loop, and the test asserts the ANSWER is right (a fast query that
+// counts wrongly is worse than a slow one) inside a budget so generous that only a
+// plan regression can trip it.
+func TestUnreadCountsAtScale(t *testing.T) {
+	repo := newTestRepo(t)
+	pool := testPool(t)
+	ctx := context.Background()
+	const (
+		buyer  = "test-scale-buyer"
+		seller = "test-scale-seller"
+		convs  = 200
+		perC   = 25 // 5 000 messages
+	)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM conversation_reads WHERE user_id = $1`, buyer)
+		_, _ = pool.Exec(ctx, `DELETE FROM messages WHERE conversation_id LIKE 'test-scale-conv-%'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM conversations WHERE id LIKE 'test-scale-conv-%'`)
+	})
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO conversations (id, listing_id, buyer_id, seller_id, created_at)
+		SELECT 'test-scale-conv-' || g, 'test-scale-lst-' || g, $1, $2, NOW() - (g || ' minutes')::interval
+		  FROM generate_series(1, $3) g`, buyer, seller, convs); err != nil {
+		t.Fatalf("seed conversations: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO messages (id, conversation_id, sender_id, text, kind, created_at)
+		SELECT 'test-scale-msg-' || g || '-' || i, 'test-scale-conv-' || g, $1, 'hi', 'text',
+		       NOW() - (g || ' minutes')::interval + (i || ' seconds')::interval
+		  FROM generate_series(1, $2) g, generate_series(1, $3) i`, seller, convs, perC); err != nil {
+		t.Fatalf("seed messages: %v", err)
+	}
+
+	// One conversation is read up to its newest message: exactly one turns to 0.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
+		VALUES ('test-scale-conv-1', $1, NOW())`, buyer); err != nil {
+		t.Fatalf("seed read marker: %v", err)
+	}
+
+	start := time.Now()
+	counts, err := repo.UnreadCounts(ctx, buyer)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("unread counts: %v", err)
+	}
+	if len(counts) != convs {
+		t.Fatalf("counts cover %d conversations, want %d", len(counts), convs)
+	}
+	total := 0
+	for id, n := range counts {
+		total += n
+		if id == "test-scale-conv-1" && n != 0 {
+			t.Fatalf("the conversation that was read counts %d, want 0", n)
+		}
+		if id != "test-scale-conv-1" && n != perC {
+			t.Fatalf("%s counts %d, want %d", id, n, perC)
+		}
+	}
+	if want := (convs - 1) * perC; total != want {
+		t.Fatalf("total = %d, want %d", total, want)
+	}
+
+	// The plan's budget: this is one indexed query over the caller's own
+	// conversations. A second is a hundred times what it needs, and only a plan
+	// regression (a sequential scan of messages, say) can reach it.
+	if elapsed > time.Second {
+		t.Fatalf("the unread count took %v at %d conversations / %d messages — check the plan", elapsed, convs, convs*perC)
+	}
+	t.Logf("unread counts over %d conversations / %d messages: %v", convs, convs*perC, elapsed)
 }

@@ -1,0 +1,31 @@
+{{define "preheader"}}Za ovaj račun nema lozinke — prijavljujete se putem {{.Provider}}.{{end}}
+{{define "content"}}
+  <h1 class="h1 ink" style="margin:0 0 18px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-.015em;color:#171F2E;">
+    Prijavljujete se putem {{.Provider}}
+  </h1>
+
+  <p class="ink" style="margin:0 0 14px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#3B4657;">
+    Bok {{.Name}},
+  </p>
+
+  <p class="ink" style="margin:0 0 18px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#3B4657;">
+    za vaš račun na <strong style="color:#171F2E;">{{.Brand}}</strong> nema lozinke, pa vam
+    poveznicu za novu lozinku ne možemo poslati — prijavljujete se putem
+    <strong style="color:#171F2E;">{{.Provider}}</strong>.
+  </p>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="note" style="background:#FDF7E4;border:1px solid #F0DFA8;border-radius:12px;">
+    <tr>
+      <td style="padding:14px 16px;">
+        <p class="note-ink" style="margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#7A5B12;">
+          Prijavite se putem {{.Provider}}, a lozinku zatim možete postaviti u
+          postavkama računa — tada ćete se moći prijavljivati i njome.
+        </p>
+      </td>
+    </tr>
+  </table>
+
+  <p class="soft" style="margin:20px 0 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.65;color:#7A8699;">
+    Ako niste vi zatražili ovu poruku, slobodno je zanemarite.
+  </p>
+{{end}}

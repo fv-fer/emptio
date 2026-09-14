@@ -3,9 +3,31 @@
     "name": "emptio",
     "slug": "emptio",
     "scheme": "emptio",
-    "plugins": ["expo-router", "@maplibre/maplibre-react-native"],
-    "experiments": { "typedRoutes": true },
-    "ios": { "bundleIdentifier": "com.emptio.app" },
-    "android": { "package": "com.emptio.app" }
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F2D76C"
+    },
+    "plugins": [
+      "expo-router",
+      "@maplibre/maplibre-react-native"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "bundleIdentifier": "com.emptio.app"
+    },
+    "android": {
+      "package": "com.emptio.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F2D76C"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
   }
 }

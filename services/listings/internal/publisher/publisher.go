@@ -138,6 +138,10 @@ func (p *Publisher) PublishReported(ctx context.Context, evt model.ListingReport
 		"reason":       evt.Reason,
 		"report_count": evt.ReportCount,
 		"created_at":   evt.CreatedAt.Unix(),
+		// Named explicitly, like every other field: a field left out of this map
+		// does not error — Avro fills the schema default and the consumer
+		// silently sees nothing where a value should be.
+		"note": evt.Note,
 	}, p.reported.ValueSchemaID)
 	if err != nil {
 		return fmt.Errorf("avro encode: %w", err)

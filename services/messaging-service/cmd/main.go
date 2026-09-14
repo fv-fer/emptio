@@ -81,6 +81,10 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 
 	mux.Handle("POST /api/v1/conversations", protected(http.HandlerFunc(h.CreateConversation)))
 	mux.Handle("GET /api/v1/conversations", protected(http.HandlerFunc(h.ListConversations)))
+	// Reading state: the count for the nav badge, and "I have read this thread".
+	// The literal path wins over any {id} pattern (Go 1.22 mux precedence).
+	mux.Handle("GET /api/v1/conversations/unread", protected(http.HandlerFunc(h.Unread)))
+	mux.Handle("POST /api/v1/conversations/{id}/read", protected(http.HandlerFunc(h.MarkRead)))
 	mux.Handle("POST /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.SendMessage)))
 	mux.Handle("GET /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.ListMessages)))
 	mux.Handle("POST /api/v1/conversations/{id}/attachments", protected(http.HandlerFunc(h.UploadAttachment)))

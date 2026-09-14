@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fv-fer/emptio/internal/pkg/health"
+	"github.com/fv-fer/emptio/internal/pkg/httphelper"
 )
 
 func CORS(next http.Handler) http.Handler {
@@ -123,12 +124,32 @@ func NewRateLimiter(ratePerMin int, burst int) *RateLimiter {
 
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !rl.allow(r.RemoteAddr) {
-			http.Error(w, `{"code":"rate_limited","message":"rate limit exceeded"}`, http.StatusTooManyRequests)
+		if !rl.allow(clientIP(r.RemoteAddr)) {
+			// The stack's {"code","message"} contract, and a Retry-After: the
+			// client that knows when to come back can recover by itself, and
+			// the sentence is one a person can read, because this is the one
+			// refusal a browser hits by simply reloading a page.
+			w.Header().Set("Retry-After", "1")
+			httphelper.ErrorJSON(w, "rate_limited", "previše zahtjeva — pokušajte ponovno za koju sekundu", http.StatusTooManyRequests)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// clientIP strips the source port from RemoteAddr.
+//
+// RemoteAddr is "host:port", and the port is different for every new TCP
+// connection — so keying the bucket on it as-is is not a per-IP limit at all:
+// each fresh connection is handed its own full bucket, and a browser that keeps
+// one connection alive (which is what reloading a page does) drains that single
+// bucket while its neighbour connections sit untouched. That is how ten reloads
+// of a page that fires eight requests each ended in 429s.
+func clientIP(remoteAddr string) string {
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		return host
+	}
+	return remoteAddr
 }
 
 func (rl *RateLimiter) allow(ip string) bool {

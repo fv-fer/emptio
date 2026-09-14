@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { gwClient } from "@/lib/gateway";
@@ -16,6 +17,7 @@ import {
   CREATE_ACCOUNT_BUTTON, DISPLAY_NAME_PLACEHOLDER,
   EMAIL_PLACEHOLDER, MIN_PASSWORD_PLACEHOLDER, PASSWORD_PLACEHOLDER, REGISTER_TAB,
   SIGN_IN, SOMETHING_WENT_WRONG,
+  FORGOT_LINK,
 } from "@emptio/i18n";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -152,6 +154,13 @@ export default function AuthPage() {
           <button type="submit" className="btn btn-primary btn-block" disabled={!formOk}>
             {mode === "login" ? SIGN_IN : CREATE_ACCOUNT_BUTTON}
           </button>
+          {/* Only where it makes sense: there is no password to recover while
+              registering, and the register form is the other tab. */}
+          {mode === "login" ? (
+            <p className="meta fineprint" style={{ marginTop: 10 }}>
+              <Link href="/forgot-password" className="underline">{FORGOT_LINK}</Link>
+            </p>
+          ) : null}
           <p className="meta fineprint">{AUTH_DEBUG_ENDPOINT_PREFIX}{mode}{mode === "register" ? AUTH_DEBUG_REGISTER_RESULT : ""}</p>
 
           <div className="divider">{AUTH_OR}</div>

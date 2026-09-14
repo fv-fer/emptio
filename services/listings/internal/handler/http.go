@@ -29,7 +29,9 @@ type Service interface {
 	RemovalQuota(ctx context.Context, sellerID string) (*model.RemovalQuota, error)
 	Moderate(ctx context.Context, id, action, reason string) (*model.Listing, error)
 	Durations() []model.DurationOption
-	Report(ctx context.Context, userID, listingID, reason string) (*model.Report, error)
+	Report(ctx context.Context, userID, listingID, reason, note string) (*model.Report, error)
+	ReportedBy(ctx context.Context, userID, listingID string) (bool, error)
+	Reports(ctx context.Context, listingID string) ([]model.Report, error)
 	View(ctx context.Context, userID, listingID string) error
 	ListMine(ctx context.Context, sellerID string) ([]model.Listing, error)
 	ListCategories(ctx context.Context) ([]model.Category, error)
@@ -389,7 +391,7 @@ func (h *Handler) Durations(w http.ResponseWriter, r *http.Request) {
 
 // Report handles POST /api/v1/listings/{id}/reports (JWT, any logged-in
 // user). One report per user per listing; duplicate → 409; unknown listing →
-// 404; unknown reason → 400.
+// 404; unknown reason → 400; your own listing → 400. `note` is optional.
 func (h *Handler) Report(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -398,17 +400,50 @@ func (h *Handler) Report(w http.ResponseWriter, r *http.Request) {
 	}
 	var b struct {
 		Reason string `json:"reason"`
+		Note   string `json:"note"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
 		return
 	}
-	rep, err := h.svc.Report(r.Context(), userID, r.PathValue("id"), b.Reason)
+	rep, err := h.svc.Report(r.Context(), userID, r.PathValue("id"), b.Reason, b.Note)
 	if err != nil {
 		h.writeError(w, err)
 		return
 	}
 	_ = httphelper.EncodeJSONStatus(w, rep, http.StatusCreated)
+}
+
+// MyReport handles GET /api/v1/listings/{id}/report (JWT): has THIS caller
+// already reported this listing? It is what the page reads to render
+// "Prijavljeno" instead of a button whose only possible answer is 409, and it is
+// deliberately its own route — the listing read is a server-side call with no
+// viewer token, so a flag there could never reach the browser.
+func (h *Handler) MyReport(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	reported, err := h.svc.ReportedBy(r.Context(), userID, r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, map[string]bool{"reported": reported})
+}
+
+// Reports handles GET /api/v1/listings/{id}/reports (JWT + ADMIN at the route,
+// see cmd/main.go). It is the moderator's read: the reasons people gave, in
+// their own words, newest first. A report outlives its listing on purpose —
+// deleting the ad must not delete the evidence.
+func (h *Handler) Reports(w http.ResponseWriter, r *http.Request) {
+	reports, err := h.svc.Reports(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, reports)
 }
 
 // View handles POST /api/v1/listings/{id}/view (JWT). Records the view via a
