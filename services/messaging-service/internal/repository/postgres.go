@@ -62,6 +62,16 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		`ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id TEXT REFERENCES attachments(id)`,
 		`ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text'`,
 		`ALTER TABLE messages ADD COLUMN IF NOT EXISTS listing_id TEXT`,
+		// Where each person stopped reading each conversation. A MARKER, not a
+		// flag per message: one row per (conversation, person) cannot fall out of
+		// sync with the message table, costs nothing to write, and answers "how
+		// many are unread" with one indexed count.
+		`CREATE TABLE IF NOT EXISTS conversation_reads (
+			conversation_id TEXT NOT NULL REFERENCES conversations(id),
+			user_id         TEXT NOT NULL,
+			last_read_at    TIMESTAMPTZ NOT NULL,
+			PRIMARY KEY (conversation_id, user_id)
+		)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_attachments_conversation ON attachments(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_participant ON conversations(buyer_id)`,

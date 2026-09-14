@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -21,24 +22,30 @@ import (
 
 // mockService implements handler.Service.
 type mockService struct {
-	conv         *model.Conversation
-	convs        []*model.ConversationSummary
-	msgs         []*model.Message
-	att          *model.Attachment
-	attURL       string
-	attBytes     []byte
-	attCT        string
-	err          error
-	gotUserID    string
-	gotConvID    string
-	gotText      string
-	gotAttID     string
-	gotKind      string
-	gotListingID *string
-	gotListing   string
-	gotSeller    string
-	gotSize      string
-	gotUploadCT  string
+	conv          *model.Conversation
+	convs         []*model.ConversationSummary
+	msgs          []*model.Message
+	att           *model.Attachment
+	attURL        string
+	attBytes      []byte
+	attCT         string
+	err           error
+	gotUserID     string
+	gotConvID     string
+	gotText       string
+	gotAttID      string
+	gotKind       string
+	gotListingID  *string
+	gotListing    string
+	gotSeller     string
+	gotSize       string
+	gotUploadCT   string
+	unread        *model.UnreadTotal
+	markReadCalls int
+	// The conversation list's page, as the handler parsed it.
+	gotLimit    int
+	gotBefore   *time.Time
+	gotBeforeID string
 }
 
 func (m *mockService) CreateConversation(_ context.Context, listingID, buyerID, sellerID string) (*model.Conversation, error) {
@@ -53,11 +60,26 @@ func (m *mockService) CreateConversation(_ context.Context, listingID, buyerID, 
 	return m.conv, nil
 }
 
-func (m *mockService) ListConversations(_ context.Context, userID string) ([]*model.ConversationSummary, error) {
+func (m *mockService) MarkRead(_ context.Context, _, _ string) error {
+	m.markReadCalls++
+	return m.err
+}
+
+func (m *mockService) Unread(_ context.Context, _ string) (*model.UnreadTotal, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.unread, nil
+}
+
+func (m *mockService) ListConversations(_ context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.ConversationSummary, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.gotUserID = userID
+	m.gotLimit = limit
+	m.gotBefore = before
+	m.gotBeforeID = beforeID
 	return m.convs, nil
 }
 
@@ -131,6 +153,8 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	protected := sharedauth.AuthMiddleware("test-secret")
 	mux.Handle("POST /api/v1/conversations", protected(http.HandlerFunc(h.CreateConversation)))
 	mux.Handle("GET /api/v1/conversations", protected(http.HandlerFunc(h.ListConversations)))
+	mux.Handle("GET /api/v1/conversations/unread", protected(http.HandlerFunc(h.Unread)))
+	mux.Handle("POST /api/v1/conversations/{id}/read", protected(http.HandlerFunc(h.MarkRead)))
 	mux.Handle("POST /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.SendMessage)))
 	mux.Handle("GET /api/v1/conversations/{id}/messages", protected(http.HandlerFunc(h.ListMessages)))
 	mux.Handle("POST /api/v1/conversations/{id}/attachments", protected(http.HandlerFunc(h.UploadAttachment)))
@@ -467,5 +491,49 @@ func TestSendMessageKindErrorMapsTo400(t *testing.T) {
 	}
 	if body["code"] != string(sharederrors.ErrCodeInvalidInput) {
 		t.Fatalf("code = %q, want invalid_input", body["code"])
+	}
+}
+
+// TestUnreadRouteAnswersTheBadge: the nav polls this on every page, so the shape
+// matters as much as the number — a total plus the per-conversation breakdown.
+func TestUnreadRouteAnswersTheBadge(t *testing.T) {
+	svc := &mockService{unread: &model.UnreadTotal{
+		Total:          3,
+		ByConversation: map[string]int{"conv-1": 2, "conv-2": 1},
+	}}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodGet, "/api/v1/conversations/unread", "", true)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out model.UnreadTotal
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.Total != 3 || out.ByConversation["conv-1"] != 2 {
+		t.Fatalf("unread = %+v", out)
+	}
+}
+
+// TestMarkReadRouteClearsOneConversation: the answer is the count for THAT
+// conversation (zero), so a client can clear its badge without guessing.
+func TestMarkReadRouteClearsOneConversation(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	rec := doJSON(t, newMux(h), http.MethodPost, "/api/v1/conversations/conv-1/read", "", true)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]int
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out["unread_count"] != 0 {
+		t.Fatalf("unread_count = %d, want 0", out["unread_count"])
+	}
+	if svc.markReadCalls != 1 {
+		t.Fatalf("mark read called %d times, want 1", svc.markReadCalls)
 	}
 }

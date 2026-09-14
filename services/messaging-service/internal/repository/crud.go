@@ -50,9 +50,28 @@ func (r *PostgresRepository) GetConversation(ctx context.Context, id string) (*m
 // ListConversations returns the user's conversations (as buyer or seller),
 // newest first.
 func (r *PostgresRepository) ListConversations(ctx context.Context, userID string) ([]*model.Conversation, error) {
+	return r.listConversations(ctx, userID, 0, nil, "")
+}
+
+// ListConversationsPage is the same read with a page: newest first by
+// creation, keyset-paged on (created_at, id) so the cursor advances even when
+// two conversations share a timestamp (which bulk-created ones do).
+//
+// `limit` <= 0 means "all of them", which is what the WebSocket fan-out needs:
+// it subscribes to every conversation the caller is part of, and a page would
+// silently stop delivering live messages past the hundredth thread.
+func (r *PostgresRepository) ListConversationsPage(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error) {
+	return r.listConversations(ctx, userID, limit, before, beforeID)
+}
+
+func (r *PostgresRepository) listConversations(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT `+conversationCols+` FROM conversations
-		 WHERE buyer_id=$1 OR seller_id=$1 ORDER BY created_at DESC`, userID)
+		  WHERE (buyer_id=$1 OR seller_id=$1)
+		    AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::text))
+		  ORDER BY created_at DESC, id DESC
+		  LIMIT COALESCE(NULLIF($4, 0), 2147483647)`,
+		userID, before, beforeID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list conversations: %w", err)
 	}
@@ -64,6 +83,97 @@ func (r *PostgresRepository) ListConversations(ctx context.Context, userID strin
 			return nil, err
 		}
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// LastMessages returns the newest message of each conversation in ONE query.
+//
+// The service used to call LastMessage per conversation, which is N+1 round trips
+// for a screen that is opened constantly (a seller with 200 threads paid 201
+// queries for one page). DISTINCT ON is the natural "latest row per group" in
+// Postgres and rides idx_messages_conversation(conversation_id, created_at).
+func (r *PostgresRepository) LastMessages(ctx context.Context, conversationIDs []string) (map[string]*model.Message, error) {
+	out := map[string]*model.Message{}
+	if len(conversationIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+messageCols+`,
+		        NULL::text, NULL::text, NULL::text, NULL::jsonb, NULL::text, NULL::timestamptz
+		   FROM (
+		     SELECT DISTINCT ON (m.conversation_id) m.*
+		       FROM messages m
+		      WHERE m.conversation_id = ANY($1)
+		      ORDER BY m.conversation_id, m.created_at DESC, m.id DESC
+		   ) m
+		  ORDER BY m.created_at DESC`, conversationIDs)
+	if err != nil {
+		return nil, fmt.Errorf("last messages: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		if m != nil {
+			out[m.ConversationID] = m
+		}
+	}
+	return out, rows.Err()
+}
+
+// MarkRead records that a person has read a conversation up to `at`. It is
+// MONOTONIC: GREATEST keeps the later of the two markers, so a duplicate call, a
+// retry or a message that arrives out of order can never un-read something that
+// has already been read.
+func (r *PostgresRepository) MarkRead(ctx context.Context, conversationID, userID string, at time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (conversation_id, user_id)
+		 DO UPDATE SET last_read_at = GREATEST(conversation_reads.last_read_at, EXCLUDED.last_read_at)`,
+		conversationID, userID, at)
+	if err != nil {
+		return fmt.Errorf("mark read: %w", err)
+	}
+	return nil
+}
+
+// UnreadCounts returns, for every conversation the user is part of, how many of
+// the OTHER person's messages are newer than their read marker. A conversation
+// with no marker counts all of them — a badge on a thread you have never opened
+// should say so.
+//
+// One query rather than one per conversation: the nav polls this on every page,
+// and the two leading-column indexes (buyer_id, seller_id) plus
+// idx_messages_conversation(conversation_id, created_at) carry it.
+func (r *PostgresRepository) UnreadCounts(ctx context.Context, userID string) (map[string]int, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT c.id, count(m.id)
+		   FROM conversations c
+		   LEFT JOIN conversation_reads r
+		          ON r.conversation_id = c.id AND r.user_id = $1
+		   LEFT JOIN messages m
+		          ON m.conversation_id = c.id
+		         AND m.sender_id <> $1
+		         AND m.created_at > COALESCE(r.last_read_at, '-infinity'::timestamptz)
+		  WHERE c.buyer_id = $1 OR c.seller_id = $1
+		  GROUP BY c.id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("unread counts: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("scan unread count: %w", err)
+		}
+		out[id] = n
 	}
 	return out, rows.Err()
 }

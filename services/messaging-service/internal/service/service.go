@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
 	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
@@ -30,7 +31,11 @@ type Repository interface {
 	CreateConversation(ctx context.Context, c *model.Conversation) error
 	GetConversation(ctx context.Context, id string) (*model.Conversation, error)
 	ListConversations(ctx context.Context, userID string) ([]*model.Conversation, error)
+	ListConversationsPage(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error)
+	LastMessages(ctx context.Context, conversationIDs []string) (map[string]*model.Message, error)
 	IsParticipant(ctx context.Context, id, userID string) (bool, error)
+	MarkRead(ctx context.Context, conversationID, userID string, at time.Time) error
+	UnreadCounts(ctx context.Context, userID string) (map[string]int, error)
 	LastMessage(ctx context.Context, conversationID string) (*model.Message, error)
 	CreateMessage(ctx context.Context, m *model.Message) error
 	ListMessages(ctx context.Context, conversationID string, limit, offset int) ([]*model.Message, error)
@@ -101,20 +106,85 @@ func (s *Service) CreateConversation(ctx context.Context, listingID, buyerID, se
 
 // ListConversations returns the user's conversations (buyer or seller) with
 // their last message.
-func (s *Service) ListConversations(ctx context.Context, userID string) ([]*model.ConversationSummary, error) {
-	convs, err := s.repo.ListConversations(ctx, userID)
+// The conversation list's page. 50 is what fits on a phone screen twice over;
+// 200 is the ceiling a client may ask for, so one request cannot drag the whole
+// history of a long-running seller account through the gateway.
+const (
+	defaultConversationPage = 50
+	maxConversationPage     = 200
+)
+
+// ListConversations returns one page of the caller's conversations, newest
+// first, each with its last message and its unread count.
+//
+// Everything it needs is fetched in a fixed number of queries — the page, the
+// counts and the last messages (one each) — because this is the screen a seller
+// opens most: a per-conversation lookup made a 200-thread inbox cost 200 round
+// trips for one page of it.
+func (s *Service) ListConversations(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.ConversationSummary, error) {
+	if limit <= 0 || limit > maxConversationPage {
+		limit = defaultConversationPage
+	}
+	convs, err := s.repo.ListConversationsPage(ctx, userID, limit, before, beforeID)
+	if err != nil {
+		return nil, err
+	}
+	return s.summaries(ctx, userID, convs)
+}
+
+// summaries decorates conversations with their last message and unread count.
+func (s *Service) summaries(ctx context.Context, userID string, convs []*model.Conversation) ([]*model.ConversationSummary, error) {
+	ids := make([]string, 0, len(convs))
+	for _, c := range convs {
+		ids = append(ids, c.ID)
+	}
+	unread, err := s.repo.UnreadCounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	last, err := s.repo.LastMessages(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*model.ConversationSummary, 0, len(convs))
 	for _, c := range convs {
-		last, err := s.repo.LastMessage(ctx, c.ID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, &model.ConversationSummary{Conversation: *c, LastMessage: last})
+		out = append(out, &model.ConversationSummary{
+			Conversation: *c,
+			LastMessage:  last[c.ID],
+			UnreadCount:  unread[c.ID],
+		})
 	}
 	return out, nil
+}
+
+// MarkRead records that the caller has read a conversation. Participants only —
+// anybody else gets a not-found, never a 403, the same rule as every other read
+// in this service. Idempotent by construction: the marker only ever moves
+// forward.
+func (s *Service) MarkRead(ctx context.Context, userID, conversationID string) error {
+	ok, err := s.repo.IsParticipant(ctx, conversationID, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return sharederrors.ErrNotFound
+	}
+	return s.repo.MarkRead(ctx, conversationID, userID, time.Now().UTC())
+}
+
+// Unread is what the nav badge polls: one total, plus the per-conversation
+// breakdown so the messages page can render its list from the same answer if it
+// wants to.
+func (s *Service) Unread(ctx context.Context, userID string) (*model.UnreadTotal, error) {
+	counts, err := s.repo.UnreadCounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	return &model.UnreadTotal{Total: total, ByConversation: counts}, nil
 }
 
 // ListMessages returns a page of messages, but only to conversation
@@ -152,6 +222,12 @@ func (s *Service) ConversationIDs(ctx context.Context, userID string) ([]string,
 // text with no listing, a MessageKindSaleConfirmation message names the listing
 // the recipient is asked to confirm. See messageKindFor.
 func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text, attachmentID, kind string, listingID *string) (*model.Message, error) {
+	// Writing to a stranger is the other half of the abuse the verification gate
+	// exists for (publishing a listing is the first). Reading everything stays
+	// open to the account; only this write is refused, and the sentence says why.
+	if present, verified := sharedauth.VerifiedFromContext(ctx); present && !verified {
+		return nil, sharederrors.ErrForbidden("potvrdite e-poštu prije slanja poruka")
+	}
 	if text == "" || strings.TrimSpace(text) == "" {
 		return nil, sharederrors.ErrInvalidInput("text is required")
 	}

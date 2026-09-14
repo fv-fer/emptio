@@ -217,6 +217,41 @@ func TestRateLimiterPerIP(t *testing.T) {
 	}
 }
 
+// A second connection from the SAME address is the same client: the bucket is
+// keyed on the IP, not on "host:port". Keying it on RemoteAddr as-is gave every
+// new TCP connection a fresh bucket, and reloading a page (which reuses one
+// connection) drained that one while its neighbours stayed full.
+func TestRateLimiterSharesBucketAcrossPorts(t *testing.T) {
+	rl := sharedmiddleware.NewRateLimiter(60, 2)
+	h := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for i, addr := range []string{"10.0.0.1:40000", "10.0.0.1:40001"} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = addr
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("request %d from %s status = %d, want %d", i+1, addr, rr.Code, http.StatusOK)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "10.0.0.1:40002" // a third connection, same address
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("third connection status = %d, want %d", rr.Code, http.StatusTooManyRequests)
+	}
+	if got := rr.Header().Get("Retry-After"); got == "" {
+		t.Fatal("a 429 without Retry-After leaves the client guessing")
+	}
+	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("content type = %q, want application/json (the stack's error contract)", ct)
+	}
+}
+
 func TestMetricsCountsRequests(t *testing.T) {
 	var status int
 	h := sharedmiddleware.Metrics("test-svc")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
