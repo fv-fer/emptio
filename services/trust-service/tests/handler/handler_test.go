@@ -14,16 +14,21 @@ import (
 )
 
 type mockService struct {
-	score *model.Score
-	err   error
+	score    *model.Score
+	err      error
+	accepted []string
 }
 
 func (m *mockService) GetScore(_ context.Context, _ string) (*model.Score, error) {
 	return m.score, m.err
 }
 
-func (m *mockService) Suggest(_ context.Context, _, _ string) (string, float64, error) {
-	return "", 0, nil
+func (m *mockService) Suggest(_ context.Context, _, _ string) (model.Suggestion, error) {
+	return model.Suggestion{Source: model.SourceHeuristic}, nil
+}
+
+func (m *mockService) AcceptSuggestion(_ context.Context, mediaID string) {
+	m.accepted = append(m.accepted, mediaID)
 }
 
 func TestGetScoreOK(t *testing.T) {
@@ -93,15 +98,36 @@ type mockSuggestService struct {
 	conf       float64
 	err        error
 	gotMediaID string
+	// source/model/alternatives/path ride along in the response: the UI says
+	// where a suggestion came from, so the handler has to carry it.
+	source       string
+	model        string
+	alternatives []model.Alternative
+	path         string
+	accepted     []string
 }
 
 func (m *mockSuggestService) GetScore(_ context.Context, _ string) (*model.Score, error) {
 	return nil, sharederrors.ErrNotFound
 }
 
-func (m *mockSuggestService) Suggest(_ context.Context, _ string, mediaID string) (string, float64, error) {
+func (m *mockSuggestService) Suggest(_ context.Context, _ string, mediaID string) (model.Suggestion, error) {
 	m.gotMediaID = mediaID
-	return m.cat, m.conf, m.err
+	if m.err != nil {
+		return model.Suggestion{}, m.err
+	}
+	source := m.source
+	if source == "" {
+		source = model.SourceHeuristic
+	}
+	return model.Suggestion{
+		ID: mediaID, CategoryID: m.cat, Confidence: m.conf, Source: source,
+		Model: m.model, Alternatives: m.alternatives, Path: m.path,
+	}, nil
+}
+
+func (m *mockSuggestService) AcceptSuggestion(_ context.Context, mediaID string) {
+	m.accepted = append(m.accepted, mediaID)
 }
 
 func TestSuggestOK(t *testing.T) {
@@ -155,9 +181,71 @@ func TestSuggestNoMatch(t *testing.T) {
 	if !strings.Contains(rr.Body.String(), `"suggested_category":""`) {
 		t.Fatalf("body = %s", rr.Body.String())
 	}
+	// The source is always present, even for an empty answer: the UI must not
+	// attribute a keyword miss to a photograph.
+	if !strings.Contains(rr.Body.String(), `"source":"heuristic"`) {
+		t.Fatalf("body = %s", rr.Body.String())
+	}
 }
 
-func TestSuggestEmptyTitle(t *testing.T) {
+// TestSuggestReportsWhereTheAnswerCameFrom: "vision" is a claim about the
+// seller's photograph, so it has to survive the handler.
+func TestSuggestReportsWhereTheAnswerCameFrom(t *testing.T) {
+	svc := &mockSuggestService{
+		cat: "bicycles", conf: 0.82, source: model.SourceVision, model: "qwen2.5-vl-7b",
+		alternatives: []model.Alternative{{ID: "bicycle-parts", Score: 0.11}},
+		path:         "Sport, hobi i slobodno vrijeme > Bicikli",
+	}
+	h := handler.New(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest",
+		strings.NewReader(`{"title":"Trek Marlin 5","media_id":"med-1"}`))
+	rr := httptest.NewRecorder()
+	h.Suggest(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	var body struct {
+		ID           string              `json:"id"`
+		Category     string              `json:"suggested_category"`
+		Confidence   float64             `json:"confidence"`
+		Source       string              `json:"source"`
+		Model        string              `json:"model"`
+		Alternatives []model.Alternative `json:"alternatives"`
+		Path         string              `json:"path"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rr.Body.String())
+	}
+	if body.Source != model.SourceVision || body.Model != "qwen2.5-vl-7b" {
+		t.Fatalf("source/model = %q/%q", body.Source, body.Model)
+	}
+	if body.ID != "med-1" || len(body.Alternatives) != 1 || body.Path == "" {
+		t.Fatalf("body = %s", rr.Body.String())
+	}
+}
+
+// TestAcceptedSuggestionCountsWithoutAnswering: the counter endpoint is 204
+// whatever happens — a metric is never worth an error on a seller's screen.
+func TestAcceptedSuggestionCountsWithoutAnswering(t *testing.T) {
+	svc := &mockSuggestService{}
+	h := handler.New(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest/med-1/accepted", nil)
+	req.SetPathValue("id", "med-1")
+	rr := httptest.NewRecorder()
+	h.AcceptedSuggestion(rr, req)
+
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rr.Code)
+	}
+	if len(svc.accepted) != 1 || svc.accepted[0] != "med-1" {
+		t.Fatalf("accepted = %v", svc.accepted)
+	}
+}
+
+func TestSuggestWithoutATitleOrAPhoto(t *testing.T) {
 	h := handler.New(&mockSuggestService{})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest",
@@ -167,6 +255,26 @@ func TestSuggestEmptyTitle(t *testing.T) {
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rr.Code)
+	}
+}
+
+// TestSuggestWithAPhotoAndNoTitle: the wizard uploads the photo first and the
+// seller types the title second, so a photo-only request is the NORMAL one —
+// the model can look at pixels without any words.
+func TestSuggestWithAPhotoAndNoTitle(t *testing.T) {
+	svc := &mockSuggestService{cat: "bicycles", conf: 0.8, source: model.SourceVision}
+	h := handler.New(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/trust/suggest",
+		strings.NewReader(`{"title":"","media_id":"med-7"}`))
+	rr := httptest.NewRecorder()
+	h.Suggest(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rr.Code, rr.Body.String())
+	}
+	if svc.gotMediaID != "med-7" {
+		t.Fatalf("media id = %q", svc.gotMediaID)
 	}
 }
 

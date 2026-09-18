@@ -22,9 +22,12 @@ type mockRepo struct {
 	scoreByID map[string]*model.Score
 	recordErr error
 	medianErr error
-	hourlyErr error
-	upsertErr error
-	getErr    error
+	// The suggestion cache: recorded writes, and one optional canned answer.
+	cached           []model.SuggestionCache
+	cachedSuggestion *model.Suggestion
+	hourlyErr        error
+	upsertErr        error
+	getErr           error
 }
 
 func (m *mockRepo) RecordListing(_ context.Context, l model.Listing) error {
@@ -54,6 +57,26 @@ func (m *mockRepo) UpsertScore(_ context.Context, s model.Score) error {
 	cp := s
 	m.scoreByID[s.ListingID] = &cp
 	return nil
+}
+
+func (m *mockRepo) CacheSuggestion(_ context.Context, c model.SuggestionCache, _ []model.Alternative) error {
+	m.cached = append(m.cached, c)
+	return nil
+}
+
+func (m *mockRepo) CachedSuggestion(_ context.Context, mediaID, version string) (*model.Suggestion, error) {
+	if m.cachedSuggestion != nil && m.cachedSuggestion.ID == mediaID {
+		return m.cachedSuggestion, nil
+	}
+	_ = version
+	return nil, nil
+}
+
+func (m *mockRepo) SuggestionSource(_ context.Context, mediaID string) (string, error) {
+	if m.cachedSuggestion != nil && m.cachedSuggestion.ID == mediaID {
+		return m.cachedSuggestion.Source, nil
+	}
+	return "", nil
 }
 
 func (m *mockRepo) GetScore(_ context.Context, listingID string) (*model.Score, error) {
@@ -91,12 +114,12 @@ func (m *mockPub) PublishCategorySuggested(_ context.Context, evt model.TrustEve
 
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return service.New(repo, pub, scorer.New(), nil, logger, 5)
+	return service.New(repo, pub, scorer.New(), nil, logger, service.Options{ReportThreshold: 5})
 }
 
 func newSvcWithMedia(repo *mockRepo, pub *mockPub, media *fakeMediaFetcher) *service.Service {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return service.New(repo, pub, scorer.New(), media, logger, 5)
+	return service.New(repo, pub, scorer.New(), media, logger, service.Options{ReportThreshold: 5})
 }
 
 // fakeMediaFetcher records fetch calls and returns canned bytes.
@@ -244,24 +267,32 @@ func TestGetScoreNotFound(t *testing.T) {
 func TestSuggestUsesScorerRules(t *testing.T) {
 	svc := newSvc(&mockRepo{}, &mockPub{})
 
-	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "")
+	answer, err := svc.Suggest(context.Background(), "ikea sofa", "")
 	if err != nil {
 		t.Fatalf("Suggest: %v", err)
 	}
-	if cat != "furniture" || conf != 0.85 {
-		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", cat, conf)
+	if answer.CategoryID != "furniture" || answer.Confidence != 0.85 {
+		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", answer.CategoryID, answer.Confidence)
+	}
+	if answer.Source != model.SourceHeuristic {
+		t.Fatalf("source = %q, want heuristic", answer.Source)
 	}
 }
 
 func TestSuggestNoMatch(t *testing.T) {
 	svc := newSvc(&mockRepo{}, &mockPub{})
 
-	cat, conf, err := svc.Suggest(context.Background(), "miscellaneous box", "")
+	answer, err := svc.Suggest(context.Background(), "miscellaneous box", "")
 	if err != nil {
 		t.Fatalf("Suggest: %v", err)
 	}
-	if cat != "" || conf != 0 {
-		t.Fatalf("Suggest = (%q, %v), want empty", cat, conf)
+	if answer.CategoryID != "" || answer.Confidence != 0 {
+		t.Fatalf("Suggest = (%q, %v), want empty", answer.CategoryID, answer.Confidence)
+	}
+	// An empty answer is still an ANSWER, and it says where it came from: the
+	// UI must not attribute a keyword miss to a photograph.
+	if answer.Source != model.SourceHeuristic {
+		t.Fatalf("source = %q, want heuristic", answer.Source)
 	}
 }
 
@@ -269,17 +300,18 @@ func TestSuggestWithMediaFetchesAndAttaches(t *testing.T) {
 	media := &fakeMediaFetcher{data: []byte("webp-bytes"), ct: "image/webp"}
 	svc := newSvcWithMedia(&mockRepo{}, &mockPub{}, media)
 
-	// Heuristic rules ignore image bytes, but the fetch must run and the
-	// suggestion must still come from the title.
-	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "med-123")
+	// Without VISION_URL there is no model to send the bytes to, so the fetch
+	// does not happen at all — the media fetcher exists FOR vision, and a
+	// title-only suggestion has nothing to do with it.
+	answer, err := svc.Suggest(context.Background(), "ikea sofa", "med-123")
 	if err != nil {
 		t.Fatalf("Suggest: %v", err)
 	}
-	if len(media.gotIDs) != 1 || media.gotIDs[0] != "med-123" {
-		t.Fatalf("fetcher calls = %v, want [med-123]", media.gotIDs)
+	if len(media.gotIDs) != 0 {
+		t.Fatalf("fetcher calls = %v, want none without vision", media.gotIDs)
 	}
-	if cat != "furniture" || conf != 0.85 {
-		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", cat, conf)
+	if answer.CategoryID != "furniture" || answer.Confidence != 0.85 {
+		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", answer.CategoryID, answer.Confidence)
 	}
 }
 
@@ -288,12 +320,12 @@ func TestSuggestMediaFetchFailureFallsBack(t *testing.T) {
 	svc := newSvcWithMedia(&mockRepo{}, &mockPub{}, media)
 
 	// A fetch failure must NOT fail the request — name-only suggestion.
-	cat, conf, err := svc.Suggest(context.Background(), "ikea sofa", "med-404")
+	answer, err := svc.Suggest(context.Background(), "ikea sofa", "med-404")
 	if err != nil {
 		t.Fatalf("Suggest must not fail on fetch error, got %v", err)
 	}
-	if cat != "furniture" || conf != 0.85 {
-		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", cat, conf)
+	if answer.CategoryID != "furniture" || answer.Confidence != 0.85 {
+		t.Fatalf("Suggest = (%q, %v), want (furniture, 0.85)", answer.CategoryID, answer.Confidence)
 	}
 }
 
@@ -301,7 +333,7 @@ func TestSuggestWithoutMediaSkipsFetch(t *testing.T) {
 	media := &fakeMediaFetcher{}
 	svc := newSvcWithMedia(&mockRepo{}, &mockPub{}, media)
 
-	if _, _, err := svc.Suggest(context.Background(), "ikea sofa", ""); err != nil {
+	if _, err := svc.Suggest(context.Background(), "ikea sofa", ""); err != nil {
 		t.Fatalf("Suggest: %v", err)
 	}
 	if len(media.gotIDs) != 0 {

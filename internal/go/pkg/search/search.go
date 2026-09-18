@@ -46,6 +46,20 @@ type Filters struct {
 	// Sort is the Meilisearch sort expression list (e.g. ["views:desc"]).
 	// Empty means the engine's default ranking rules (relevance first).
 	Sort []string
+	// IDs restricts the query to specific listing ids (an IN filter), which is
+	// how "resolve these ids to cards" is answered without one request per id —
+	// the order of the result is the index's, so a caller that needs its own
+	// order re-sorts in Go (see ViewedCards).
+	IDs []string
+	// CreatedAfter filters to listings published after an instant (unix
+	// seconds), and is how a saved search's sweep asks "what is new since I
+	// last looked". 0 means no bound.
+	//
+	// created_at is a FILTERABLE attribute on every index (numeric, unix
+	// seconds) for exactly this: without it the sweep would have to fetch and
+	// sort a window and compare in Go, which silently misses listings whenever
+	// the window is smaller than the burst (see the plan's risk 4).
+	CreatedAfter int64
 	// Now is the reference instant (unix seconds) the visibility terms are
 	// compared against. 0 means "use this process's clock", which is only a
 	// convenience for callers that have no reason to pin it (tests do).
@@ -274,6 +288,16 @@ func BuildFilterFor(f Filters, allowedAttr []string) string {
 			quoted = append(quoted, fmt.Sprintf("%q", id))
 		}
 		parts = append(parts, "category_id IN ["+strings.Join(quoted, ", ")+"]")
+	}
+	if len(f.IDs) > 0 {
+		quoted := make([]string, 0, len(f.IDs))
+		for _, id := range f.IDs {
+			quoted = append(quoted, fmt.Sprintf("%q", id))
+		}
+		parts = append(parts, "id IN ["+strings.Join(quoted, ", ")+"]")
+	}
+	if f.CreatedAfter > 0 {
+		parts = append(parts, fmt.Sprintf("created_at > %d", f.CreatedAfter))
 	}
 	if f.PriceMin != nil {
 		parts = append(parts, fmt.Sprintf("price_cents >= %d", *f.PriceMin))

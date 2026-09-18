@@ -169,10 +169,11 @@ func (r *PostgresRepository) List(ctx context.Context, q model.BrowseQuery) ([]m
 		   AND ($1 = '' OR l.location_id = $1)
 		   AND ($2 = '' OR l.category_id = $2)
 		   AND ($6 = '' OR l.seller_id = $6)
+		   AND ($8::text[] IS NULL OR l.id = ANY($8))
 		   AND ($4::timestamptz IS NULL OR (l.created_at, l.id) < ($4, $5))
 		 ORDER BY l.created_at DESC, l.id DESC
 		 LIMIT $7`,
-		q.LocationID, q.CategoryID, q.Now, q.BeforeCreatedAt, q.BeforeID, q.SellerID, q.Limit)
+		q.LocationID, q.CategoryID, q.Now, q.BeforeCreatedAt, q.BeforeID, q.SellerID, q.Limit, idFilter(q.IDs))
 	if err != nil {
 		return nil, fmt.Errorf("list listings: %w", err)
 	}
@@ -187,6 +188,16 @@ func (r *PostgresRepository) List(ctx context.Context, q model.BrowseQuery) ([]m
 		out = append(out, *l)
 	}
 	return out, rows.Err()
+}
+
+// idFilter turns an id list into a value pgx can compare against a text[]:
+// nil (no filter) must stay NULL rather than an empty array, because "no ids
+// asked for" and "asked for nothing" are different questions.
+func idFilter(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
 }
 
 // ListBySeller returns every listing of one seller (all statuses, newest

@@ -26,10 +26,20 @@ func newTestRepo(t *testing.T) *repository.PostgresRepository {
 	_, _ = pool.Exec(ctx, `DELETE FROM user_category_views WHERE user_id LIKE 'test-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM user_location_views WHERE user_id LIKE 'test-%'`)
 	_, _ = pool.Exec(ctx, `DELETE FROM user_attr_views WHERE user_id LIKE 'test-%'`)
+	// Saved searches carry state a rerun must not inherit: alerts_today is a
+	// counter and the watermark decides whether a sweep would look at the row at
+	// all, so a leftover row turns a passing test red on its second run.
+	cleanSaved := func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM search_alert_sent WHERE saved_search_id IN
+			(SELECT id FROM saved_searches WHERE user_id LIKE 'test-%')`)
+		_, _ = pool.Exec(ctx, `DELETE FROM saved_searches WHERE user_id LIKE 'test-%'`)
+	}
+	cleanSaved()
 	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM user_category_views WHERE user_id LIKE 'test-%'`)
 		_, _ = pool.Exec(ctx, `DELETE FROM user_location_views WHERE user_id LIKE 'test-%'`)
 		_, _ = pool.Exec(ctx, `DELETE FROM user_attr_views WHERE user_id LIKE 'test-%'`)
+		cleanSaved()
 		pool.Close()
 	})
 

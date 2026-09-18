@@ -29,3 +29,8 @@ scrape_configs:
   - job_name: "trust-service"
     static_configs:
       - targets: ["trust-service:8080"]
+  # The 8th service. Its metrics are what the dashboard's category-suggestion
+  # row reads (suggestions/accepted by source, the vision model's health).
+  - job_name: "notification-service"
+    static_configs:
+      - targets: ["notification-service:8080"]

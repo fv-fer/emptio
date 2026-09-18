@@ -87,9 +87,18 @@ func toMap(evt model.TrustEvent) map[string]interface{} {
 	if reasons == nil {
 		reasons = []string{}
 	}
+	// source and model are the two additive fields at the END of the record.
+	// They are named here explicitly because a field left out of the payload
+	// does not error: Avro fills the schema default and every consumer silently
+	// sees "heuristic" for an answer that came from a photograph.
+	source := evt.Source
+	if source == "" {
+		source = model.SourceHeuristic
+	}
 	return map[string]interface{}{
 		"type": evt.Type, "listing_id": evt.ListingID, "score": evt.Score,
 		"reasons": reasons, "suggested_category": evt.SuggestedCategory,
 		"confidence": evt.Confidence, "created_at": evt.CreatedAt.Unix(),
+		"source": source, "model": evt.Model,
 	}
 }

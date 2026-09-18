@@ -980,3 +980,52 @@ func TestLocationByID(t *testing.T) {
 		t.Fatalf("expected nil for an unknown location, got %+v", missing)
 	}
 }
+
+// TestListByIDsIsABoundedLookup: ?ids= exists for the listing page's
+// "Nedavno pregledano" row, so it must return exactly those listings — and
+// still nothing that is not advertised to this viewer.
+func TestListByIDsIsABoundedLookup(t *testing.T) {
+	repo := newTestRepo(t)
+	cleanupTestListings(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+
+	first := newListing(suffix)
+	second := newListing(suffix + 1)
+	hidden := newListing(suffix + 2)
+	for _, l := range []*model.Listing{first, second, hidden} {
+		if err := repo.CreateListing(ctx, l); err != nil {
+			t.Fatalf("create %s: %v", l.ID, err)
+		}
+	}
+	if applied, err := repo.SetRemoved(ctx, hidden.ID); err != nil || !applied {
+		t.Fatalf("remove: %v (applied %v)", err, applied)
+	}
+
+	got, err := repo.List(ctx, model.BrowseQuery{IDs: []string{first.ID, second.ID}, Now: time.Now(), Limit: 100})
+	if err != nil {
+		t.Fatalf("list by ids: %v", err)
+	}
+	got = onlyTestRows(got)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 listings by id, got %d: %+v", len(got), got)
+	}
+
+	// A removed listing is not visible, even to somebody holding its id.
+	got, err = repo.List(ctx, model.BrowseQuery{IDs: []string{hidden.ID}, Now: time.Now(), Limit: 100})
+	if err != nil {
+		t.Fatalf("list removed by id: %v", err)
+	}
+	if len(onlyTestRows(got)) != 0 {
+		t.Fatal("a removed listing came back from an id lookup")
+	}
+
+	// No ids at all means no id filter (the ordinary board), not "nothing".
+	all, err := repo.List(ctx, model.BrowseQuery{Now: time.Now(), Limit: 100})
+	if err != nil {
+		t.Fatalf("list all: %v", err)
+	}
+	if len(onlyTestRows(all)) < 2 {
+		t.Fatalf("an empty id list filtered the board down to %d rows", len(onlyTestRows(all)))
+	}
+}

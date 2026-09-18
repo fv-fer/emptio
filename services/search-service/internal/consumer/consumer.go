@@ -60,7 +60,16 @@ type SearchClient interface {
 // hidden / hidden_until / visible_until are the visibility terms: every search
 // filters on them (search.BuildFilterFor emits them unconditionally), so an
 // index that does not declare them cannot answer a query at all.
-var baseFilterable = []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until"}
+// Two of these are not like the others:
+//
+//	id          the listing page's "Nedavno pregledano" row and "Slični oglasi"
+//	            resolve specific ids in one bounded query (an IN filter) rather
+//	            than one request per id — Meilisearch drops a document whose
+//	            FILTERED field is missing, so a field used in a filter has to be
+//	            declared here too.
+//	created_at  a saved search's sweep asks for "published after the last time I
+//	            looked", which is a numeric range filter and nothing else.
+var baseFilterable = []string{"id", "location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until", "created_at"}
 
 var sortable = []string{"price_cents", "created_at", "views"}
 

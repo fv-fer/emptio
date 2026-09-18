@@ -21,6 +21,13 @@ One dashboard for the whole platform: service health + HTTP traffic + Go runtime
 | Error Rate by Service | timeseries | `sum by (service)(rate(emptio_http_requests_total{status=~"5.."}[5m]))` | Which service is failing |
 | Goroutines by Service | timeseries | `sum by (job)(go_goroutines)` | Goroutine count per service |
 | Heap In Use by Service | timeseries | `sum by (job)(go_mem_heap_inuse_bytes)` | Memory usage per service |
+| Vision model up | stat | `trust_vision_up` | 1 = the model PC answers `/healthz`. Read it together with the next panel: OFF and DOWN both look like "no suggestions" |
+| Vision configured | stat | `trust_vision_configured` | 1 = `VISION_URL` is set. 0 means the feature is off and the title heuristic answers |
+| Suggestion acceptance (1h) | stat | `increase(trust_category_suggestions_accepted_total[1h]) / increase(trust_category_suggestions_total[1h])` | The share of suggestions a seller KEPT — the only honest measure of whether the model helps |
+| Suggestions by source | timeseries | `sum by (source)(rate(trust_category_suggestions_total[5m]))` | heuristic (title keywords) vs vision (the photograph) |
+| Accepted by source | timeseries | `sum by (source)(rate(trust_category_suggestions_accepted_total[5m]))` | Which suggester people actually keep |
+| Vision latency p50/p95 | timeseries | `histogram_quantile(0.5\|0.95, sum by (le)(rate(trust_vision_latency_seconds_bucket[5m])))` | The model's latency; a slow machine shows here before suggestions time out |
+| Vision calls by outcome | timeseries | `sum by (outcome)(rate(trust_vision_calls_total[5m]))` | ok / timeout / error / low_confidence / no_answer / unknown_category / cached — anything else means the heuristic answered |
 
 ## When to look
 
@@ -31,4 +38,5 @@ One dashboard for the whole platform: service health + HTTP traffic + Go runtime
 ## Notes
 
 - `job` labels come from the prometheus scrape config (compose service names); `service` labels come from `middleware.Metrics` (serverutil `ServiceName`). They match by convention.
+- **The vision panels are only meaningful with `VISION_URL` set** (see `vision/README.md`). With the feature off, `trust_vision_configured` is 0, `trust_vision_up` is 0, and every suggestion is a heuristic one — which is exactly what the first two panels are there to make obvious.
 - No alert rules, no Kafka/Postgres exporters — deliberately skipped per plan T7.1 (YAGNI; add `kafka-exporter` later if consumer lag needs tracking).

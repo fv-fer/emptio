@@ -111,7 +111,11 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 	// so this costs no round trip; an absent identity (an internal caller, a
 	// test) is not what the gate is about.
 	if present, verified := sharedauth.VerifiedFromContext(ctx); present && !verified {
-		return nil, sharederrors.ErrForbidden("potvrdite e-poštu prije objave oglasa")
+		// ErrEmailUnverified, not ErrForbidden: the claim rides in the access
+		// token, so a client whose token predates the confirmation can fix this
+		// itself by trading the token in — which it can only know to do if the
+		// refusal is distinguishable from every other 403.
+		return nil, sharederrors.ErrEmailUnverified("potvrdite e-poštu prije objave oglasa")
 	}
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
 		return nil, err

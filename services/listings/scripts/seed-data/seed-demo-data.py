@@ -7,6 +7,14 @@ the rest spread over other leaf categories.
 Attribute values are generated from each category's resolved schema served by
 the API itself, so required fields always validate.
 
+**Every seller's address is confirmed first.** Publishing is gated on a confirmed
+e-mail, and the gate is a claim inside the access token, so a seeded user has to
+do what a person does: read the verification letter and sign in again. The letter
+is read from Mailpit (`--mailpit`), because the token exists nowhere else — which
+is the point of the flow. A seller who is already confirmed costs one request, so
+re-running this is cheap. Without it every `POST /listings` answers 403
+"potvrdite e-poštu prije objave oglasa".
+
 Location is always a real `locations` row (a city, or one of its neighbourhoods
 40% of the time). On top of that, every listing exercises the pin ladder of
 docs/plans/listing-pins.md:
@@ -22,15 +30,16 @@ docs/plans/listing-pins.md:
                       coordinates
 
 Usage:
-    python3 services/listings/scripts/seed-data/seed-demo-data.py [--gateway URL] [--users N]
-        [--total N] [--cars-pct N] [--living-pct N] [--street-pct N] [--seller-pct N]
-        [--photos-max N] [--fast] [--dry-run]
+    python3 services/listings/scripts/seed-data/seed-demo-data.py [--gateway URL] [--mailpit URL]
+        [--users N] [--total N] [--cars-pct N] [--living-pct N] [--street-pct N]
+        [--seller-pct N] [--photos-max N] [--fast] [--dry-run]
 
-Defaults: gateway http://localhost:8080, 10 users, 50 listings split 30% cars /
-15% houses+apartments / 55% other categories. The gateway rate-limits at 100
-req/min burst 10; by default the script paces itself (~90 req/min) and retries
-on 429. --fast disables pacing (expect 429s). A server without the street
-lookup (404) disables street pins after one warning instead of failing the run.
+Defaults: gateway http://localhost:8080, inbox http://localhost:8025 (Mailpit),
+10 users, 50 listings split 30% cars / 15% houses+apartments / 55% other
+categories. The gateway rate-limits at 100 req/min burst 10; by default the
+script paces itself (~90 req/min) and retries on 429. --fast disables pacing
+(expect 429s). A server without the street lookup (404) disables street pins
+after one warning instead of failing the run.
 """
 
 import argparse
@@ -39,6 +48,7 @@ import io
 import json
 import math
 import random
+import re
 import struct
 import sys
 import time
@@ -48,6 +58,10 @@ import zlib
 from urllib.parse import quote
 
 PASSWORD = "demo-password-123"
+# Where the confirmation letters are read from: Mailpit, the development inbox
+# (`make up` starts it, the web UI is on :8025). A real deployment replaces this
+# with whatever holds the mail — see --mailpit.
+DEFAULT_MAILPIT = "http://localhost:8025"
 
 FIRST_NAMES = ["Ivan", "Ana", "Marko", "Petra", "Josip", "Marija", "Luka", "Nika", "Filip", "Ema"]
 LAST_NAMES = ["Horvat", "Kovačević", "Babić", "Marić", "Jurić", "Novak", "Vuković", "Blažević"]
@@ -293,9 +307,117 @@ def load_streets(c, location_id, cache, state):
     return streets
 
 
+# ── confirming the addresses ────────────────────────────────────────────────
+#
+# A seeded seller has to be able to publish, and publishing is gated on a
+# confirmed address (403 "potvrdite e-poštu prije objave oglasa"). The gate is a
+# CLAIM in the access token (`ev`), minted when the token is issued — so there
+# are two halves to getting past it, and both are unavoidable:
+#
+#   1. confirm the address, which means reading the letter that the platform
+#      actually sent. The token exists ONLY in that letter, so this reads
+#      Mailpit — the development inbox — the way a person reads their inbox;
+#   2. sign in AGAIN, because the token from registration was issued before the
+#      confirmation and still says `ev: false`. The web app does the same thing
+#      (refreshSession() after the verify page); scripts that skip it and hand-
+#      edit the database instead end up with a confirmed account and a token
+#      that does not know it.
+
+
+def mailpit_search(mailpit, email):
+    """The messages Mailpit holds for one address, newest first."""
+    try:
+        with urllib.request.urlopen(
+                f"{mailpit}/api/v1/search?query={quote('to:' + email)}", timeout=10) as r:
+            found = json.load(r).get("messages", [])
+    except urllib.error.URLError as e:
+        sys.exit(f"cannot read the inbox at {mailpit} ({e.reason}). The confirmation step "
+                 f"reads the real letter from there; `make up` starts Mailpit, and "
+                 f"--mailpit points this script at another one.")
+    return sorted(found, key=lambda m: m.get("Created", ""), reverse=True)
+
+
+def mailpit_body(mailpit, msg_id):
+    with urllib.request.urlopen(f"{mailpit}/api/v1/message/{msg_id}", timeout=10) as r:
+        m = json.load(r)
+    return (m.get("Text") or "") + (m.get("HTML") or "")
+
+
+def letter_tokens(mailpit, email, cache):
+    """The verify-email tokens this address's letters carry, newest first.
+
+    Newest first matters: issuing a new link retires the previous one, so the
+    last letter is the live one and the older ones are there only to be tried and
+    refused (they answer one sentence, and the next candidate gets its turn).
+
+    `cache` is message id → tokens, so polling for a letter that has not arrived
+    yet costs one request per pass instead of re-reading every letter each time.
+    """
+    tokens = []
+    for m in mailpit_search(mailpit, email):
+        mid = m["ID"]
+        if mid not in cache:
+            cache[mid] = re.findall(r"/verify-email\?token=([A-Za-z0-9_\-]+)", mailpit_body(mailpit, mid))
+        for hit in cache[mid]:
+            if hit not in tokens:
+                tokens.append(hit)
+    return tokens
+
+
+def sign_in(c, email):
+    res = c.request("POST", "/api/v1/auth/login", body={"email": email, "password": PASSWORD})
+    return res["tokens"]["access_token"]
+
+
+def ensure_confirmed(c, mailpit, email, token):
+    """Confirm `email` and return a token that carries the confirmation.
+
+    Idempotent: a seller who is already confirmed costs one request, which is
+    what makes re-running the seeder cheap.
+    """
+    if c.request("GET", "/api/v1/auth/me", token=token).get("email_verified"):
+        return token
+
+    # The letter from registration is usually already waiting. If none of the
+    # links it carries works (expired after a day, or spent by an interrupted
+    # run), ask for a fresh one and keep looking.
+    deadline, tried, cache, polls, asked = time.monotonic() + 30, set(), {}, 0, False
+    while time.monotonic() < deadline:
+        polls += 1
+        for candidate in letter_tokens(mailpit, email, cache):
+            if candidate in tried:
+                continue
+            tried.add(candidate)
+            try:
+                c.request("POST", "/api/v1/auth/verify-email", body={"token": candidate})
+                print(f"  user {email} confirmed the address — the gate is open")
+                return sign_in(c, email)
+            except RuntimeError as e:
+                if "400" not in str(e):
+                    raise
+        if polls == 10 and not asked:
+            # 409 is either "already confirmed" (the check below then returns) or
+            # "a link was just sent" — both are fine here, so neither is fatal.
+            try:
+                c.request("POST", "/api/v1/auth/verify-email/resend", token=token)
+            except RuntimeError as e:
+                if "409" not in str(e):
+                    raise
+            asked = True
+        if c.request("GET", "/api/v1/auth/me", token=token).get("email_verified"):
+            return sign_in(c, email)
+        time.sleep(0.5)
+
+    sys.exit(f"could not confirm {email}: no usable verification link in the inbox at "
+             f"{mailpit}. Is notification-service running (the letters are sent by it, "
+             f"not by auth-service)? `make logs` shows what happened to them.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gateway", default="http://localhost:8080")
+    ap.add_argument("--mailpit", default=DEFAULT_MAILPIT,
+                    help="where the confirmation letters are read from (default %(default)s)")
     ap.add_argument("--users", type=int, default=10)
     ap.add_argument("--total", type=int, default=50)
     ap.add_argument("--cars-pct", type=int, default=30)
@@ -339,17 +461,19 @@ def main():
         name = f"{FIRST_NAMES[(i - 1) % len(FIRST_NAMES)]} {LAST_NAMES[(i - 1) % len(LAST_NAMES)]}"
         account_type = "business" if i % 4 == 0 else "person"
         try:
-            res = c.request("POST", "/api/v1/auth/register", body={
+            c.request("POST", "/api/v1/auth/register", body={
                 "email": email, "password": PASSWORD, "name": name, "account_type": account_type,
             })
-            token = res["tokens"]["access_token"]
             print(f"  user {email} registered ({account_type})")
         except RuntimeError as e:
             if "409" not in str(e):
                 raise
-            res = c.request("POST", "/api/v1/auth/login", body={"email": email, "password": PASSWORD})
-            token = res["tokens"]["access_token"]
-            print(f"  user {email} already existed, logged in")
+            print(f"  user {email} already existed")
+
+        # Sign in rather than reuse the registration response: its token was
+        # issued before the address was confirmed, and confirming below has to
+        # end in a token that says so (see the note above ensure_confirmed).
+        token = ensure_confirmed(c, args.mailpit, email, sign_in(c, email))
         users.append({"email": email, "token": token})
 
     # Split: --cars-pct% cars, --living-pct% houses + apartments (half/half),

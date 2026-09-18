@@ -64,12 +64,19 @@ func (h *Handler) CreateConversation(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSONStatus(w, c, http.StatusCreated)
 }
 
-// ListConversations handles GET /api/v1/conversations: one page, newest first.
+// ListConversations handles GET /api/v1/conversations: one page, most recent
+// activity first.
 //
 // ?limit= caps the page (default 50, max 200) and
-// ?before_created_at=&before_id= walk to the next one — the keyset cursor the
+// ?before_activity_at=&before_id= walk to the next one — the keyset cursor the
 // listings browse already uses, so page 20 costs what page 1 costs and the order
 // cannot shift under the reader while they scroll.
+//
+// The cursor is the row's ACTIVITY time (its newest message, or its creation for
+// an empty thread), not its creation: the list is ordered by activity, so a
+// cursor on creation would skip conversations that were quiet at the top of the
+// previous page and then answered. `ConversationSummary.last_message_at` is that
+// value, which is what a client passes back.
 func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	q := r.URL.Query()
@@ -83,10 +90,10 @@ func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 	var before *time.Time
-	if raw := q.Get("before_created_at"); raw != "" {
+	if raw := q.Get("before_activity_at"); raw != "" {
 		at, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			httphelper.ErrorJSON(w, "invalid_input", "before_created_at must be an RFC3339 timestamp", http.StatusBadRequest)
+			httphelper.ErrorJSON(w, "invalid_input", "before_activity_at must be an RFC3339 timestamp", http.StatusBadRequest)
 			return
 		}
 		before = &at

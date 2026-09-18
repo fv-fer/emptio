@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1123,5 +1124,53 @@ func TestStreetsEndpointEmptyAndDefaultLimit(t *testing.T) {
 	}
 	if svc.gotLimit != 8 {
 		t.Fatalf("default limit = %d, want 8", svc.gotLimit)
+	}
+}
+
+// TestListByIDsKeepsTheCallerOrder: the ids come from a view history, so the
+// row shows most-recently-viewed first — the database's IN-list order would be
+// whatever the planner felt like.
+func TestListByIDsKeepsTheCallerOrder(t *testing.T) {
+	svc := &mockService{listings: []model.Listing{{ID: "c"}, {ID: "a"}, {ID: "b"}}}
+	h := handler.New(svc)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/listings", h.List)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/listings?ids=a,b,c", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if len(svc.gotBrowse.IDs) != 3 || svc.gotBrowse.IDs[0] != "a" {
+		t.Fatalf("ids = %v", svc.gotBrowse.IDs)
+	}
+	var out []model.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out) != 3 || out[0].ID != "a" || out[2].ID != "c" {
+		t.Fatalf("order = %v, want the order the caller asked for", out)
+	}
+}
+
+// TestListByIDsIsBounded: a public endpoint that walks the catalogue by id is a
+// public endpoint that dumps the catalogue.
+func TestListByIDsIsBounded(t *testing.T) {
+	svc := &mockService{}
+	h := handler.New(svc)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/listings", h.List)
+
+	ids := make([]string, 21)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("lst-%d", i)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/listings?ids="+strings.Join(ids, ","), nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for 21 ids", rec.Code)
+	}
+	if len(svc.gotBrowse.IDs) != 0 {
+		t.Fatal("an over-long id list reached the service")
 	}
 }

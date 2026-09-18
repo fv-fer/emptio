@@ -107,6 +107,26 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	// Viewed-history is personal → JWT.
 	mux.Handle("GET /api/v1/me/viewed", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.SearchServiceURL)))))
+	// "Slični oglasi" on a listing page: the same public search, keyed by id.
+	mux.Handle("GET /api/v1/search/similar", rl.Middleware(
+		newProxy(parseURL(cfg.SearchServiceURL))))
+	// "Remind me" and the search box's memory: the caller's own rows, JWT.
+	mux.Handle("GET /api/v1/me/saved-searches", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("POST /api/v1/me/saved-searches", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("PATCH /api/v1/me/saved-searches/{id}", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("DELETE /api/v1/me/saved-searches/{id}", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("GET /api/v1/me/recent-searches", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("POST /api/v1/me/recent-searches", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("DELETE /api/v1/me/recent-searches", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
+	mux.Handle("POST /api/v1/me/recent-searches/forget", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.SearchServiceURL)))))
 	mux.Handle("POST /api/v1/media", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.MediaServiceURL)))))
 	// Listing photos are public marketplace content: the media service serves
@@ -167,6 +187,29 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.TrustServiceURL))))))
 	mux.Handle("POST /api/v1/trust/suggest", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.TrustServiceURL)))))
+	// "I kept the suggestion": a counter, any-authenticated like the suggestion
+	// itself (it is the same person saying yes).
+	mux.Handle("POST /api/v1/trust/suggest/{id}/accepted", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.TrustServiceURL)))))
+
+	// Notifications: the settings a person owns are JWT-protected, and the
+	// unsubscribe route is public because the reader follows it from an inbox —
+	// the signed token in the query is the credential there (the same reason
+	// the WebSocket route below validates its own token).
+	mux.Handle("GET /api/v1/me/notification-prefs", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.NotificationServiceURL)))))
+	mux.Handle("PUT /api/v1/me/notification-prefs", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.NotificationServiceURL)))))
+	mux.Handle("GET /api/v1/me/devices", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.NotificationServiceURL)))))
+	mux.Handle("POST /api/v1/me/devices", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.NotificationServiceURL)))))
+	mux.Handle("DELETE /api/v1/me/devices/{token}", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.NotificationServiceURL)))))
+	mux.Handle("GET /api/v1/notifications/unsubscribe", rl.Middleware(
+		newProxy(parseURL(cfg.NotificationServiceURL))))
+	mux.Handle("POST /api/v1/notifications/unsubscribe", rl.Middleware(
+		newProxy(parseURL(cfg.NotificationServiceURL))))
 }
 
 // newProxy builds the reverse proxy for an upstream. Upstream services run
