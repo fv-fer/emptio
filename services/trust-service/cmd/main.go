@@ -11,18 +11,22 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
 	sharedstorage "github.com/fv-fer/emptio/internal/pkg/storage"
+	"github.com/fv-fer/emptio/services/trust-service/internal/catalog"
 	"github.com/fv-fer/emptio/services/trust-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/trust-service/internal/handler"
 	"github.com/fv-fer/emptio/services/trust-service/internal/mediafetch"
+	"github.com/fv-fer/emptio/services/trust-service/internal/metrics"
 	"github.com/fv-fer/emptio/services/trust-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/trust-service/internal/repository"
 	"github.com/fv-fer/emptio/services/trust-service/internal/scorer"
 	"github.com/fv-fer/emptio/services/trust-service/internal/service"
+	"github.com/fv-fer/emptio/services/trust-service/internal/vision"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -104,7 +108,27 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("storage client", "error", err)
 	}
 
-	svc := service.New(repo, pub, scorer.New(), media, logger, reportsThreshold(logger))
+	// The vision half of category suggestion. VISION_URL empty means the
+	// feature is off: vision.New returns nil, the service keeps answering from
+	// the title heuristic, and nothing else in this service changes. The model
+	// runs on the machine with the GPU (vision/ in this repo is that half).
+	visionClient := vision.New(cfg.VisionURL, cfg.VisionToken,
+		time.Duration(cfg.VisionTimeoutMS)*time.Millisecond)
+	metrics.SetVisionConfigured(visionClient != nil)
+	if visionClient != nil {
+		logger.Info("vision suggestion enabled", "url", cfg.VisionURL,
+			"timeout_ms", cfg.VisionTimeoutMS, "min_confidence", cfg.VisionMinConfidence)
+	} else {
+		logger.Info("vision suggestion disabled (VISION_URL is empty): the title heuristic answers")
+	}
+
+	svc := service.New(repo, pub, scorer.New(), media, logger, service.Options{
+		ReportThreshold: reportsThreshold(logger),
+		Vision:          visionAdapter{visionClient},
+		Catalog:         catalog.New(cfg.ListingsServiceURL),
+		MinConfidence:   cfg.VisionMinConfidence,
+		Observe:         metrics.Observe,
+	})
 	cons = consumer.New(logger, cfg.KafkaBrokers, dlqWriter, dlqSchemaID, svc)
 
 	// Second consumer: listings.reported → threshold → trust.flagged. Its
@@ -129,6 +153,41 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	h := handler.New(svc)
 	mux.HandleFunc("GET /api/v1/trust/listings/{id}", h.GetScore)
 	mux.HandleFunc("POST /api/v1/trust/suggest", h.Suggest)
+	// The seller kept the suggestion: the only honest measure of whether the
+	// model helps (a good suggestion that is ignored is worth nothing).
+	mux.HandleFunc("POST /api/v1/trust/suggest/{id}/accepted", h.AcceptedSuggestion)
+}
+
+// visionAdapter makes a possibly-nil *vision.Client satisfy service.Vision
+// without the service having to know about nil-pointer method sets.
+type visionAdapter struct{ c *vision.Client }
+
+func (v visionAdapter) Suggest(ctx context.Context, image []byte, contentType string, leaves []vision.Category) (vision.Result, error) {
+	if v.c == nil {
+		return vision.Result{}, errors.New("vision: not configured")
+	}
+	return v.c.Suggest(ctx, image, contentType, leaves)
+}
+
+// probeVision polls the model server's /healthz so "the model PC is off" shows
+// up on a dashboard instead of as a quiet drop in suggestions.
+func probeVision(ctx context.Context, c *vision.Client, logger *slog.Logger) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := c.Health(probeCtx)
+		cancel()
+		metrics.SetVisionUp(err == nil)
+		if err != nil {
+			logger.Warn("vision health probe failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // reportsThreshold reads REPORTS_THRESHOLD (default 5); malformed values fall
@@ -158,6 +217,11 @@ func startConsumer(ctx context.Context, cfg *sharedconfig.Config, logger *slog.L
 			logger.Error("report consumer stopped", "error", err)
 		}
 	}()
+	// The vision health probe starts here rather than in registerRoutes: the
+	// context that ends with the process lives here.
+	if c := vision.New(cfg.VisionURL, cfg.VisionToken, time.Duration(cfg.VisionTimeoutMS)*time.Millisecond); c != nil {
+		go probeVision(ctx, c, logger)
+	}
 	return nil
 }
 

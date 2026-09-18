@@ -33,6 +33,11 @@ type Service interface {
 	ResetPassword(ctx context.Context, token, password string) error
 	RequestEmailChange(ctx context.Context, userID, newEmail, password string) (*model.User, error)
 	ConfirmEmailChange(ctx context.Context, token string) (*model.User, error)
+	// Phone you can trust: ask for a code, then hand it back. The number becomes
+	// the account's only when the code comes back, which is why the request half
+	// returns nothing to store.
+	RequestPhoneCode(ctx context.Context, userID, phone string) error
+	VerifyPhoneCode(ctx context.Context, userID, phone, code string) (*model.User, error)
 }
 
 // Handler is the HTTP adapter for the auth service.
@@ -382,6 +387,61 @@ func (h *Handler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, err := h.svc.ConfirmEmailChange(r.Context(), req.Token)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	h.writeProfile(w, user)
+}
+
+// --- the phone code ----------------------------------------------------------
+//
+// Two differences from the e-mail flows above, and both are on purpose. These
+// routes are JWT-only: a code is asked for by somebody who is already signed in,
+// so there is no address to be an oracle about, and the number is not a lookup
+// key — the answer is the same whether or not it is on file. And the request
+// half is honest about its refusals (409 when the number is verified already or
+// the rate limit is spent), because the only caller is the account's owner.
+
+// RequestPhoneCode handles POST /api/v1/auth/phone/request (JWT): "text me a
+// code". It answers 202 — the code itself is in the message, never in the
+// response, and never in this service's log.
+func (h *Handler) RequestPhoneCode(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.authUserID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Phone string `json:"phone"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := h.svc.RequestPhoneCode(r.Context(), userID, req.Phone); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// VerifyPhoneCode handles POST /api/v1/auth/phone/verify (JWT). It answers with
+// the fresh profile, the same shape every settings write returns, so the page
+// can show the number as verified without a second request.
+func (h *Handler) VerifyPhoneCode(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.authUserID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Phone string `json:"phone"`
+		Code  string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
+		return
+	}
+	user, err := h.svc.VerifyPhoneCode(r.Context(), userID, req.Phone, req.Code)
 	if err != nil {
 		h.writeError(w, err)
 		return

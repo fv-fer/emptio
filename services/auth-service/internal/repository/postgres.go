@@ -106,27 +106,40 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_email TEXT`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0`,
-		// Accounts that predate verification are verified: they signed up when
-		// there was nothing to confirm, and deploying the gate without this would
-		// stop every existing user from publishing or messaging. One-time and
-		// idempotent (the WHERE clause is what makes it so).
-		`UPDATE users SET email_verified_at = created_at WHERE email_verified_at IS NULL`,
-		// One-time tokens for e-mail verification, password resets and address
-		// changes. The token itself is NEVER stored: token_hash is its SHA-256, so
-		// a leaked row cannot be turned into a working link.
+		// One-time tokens for e-mail verification, password resets, address
+		// changes and phone codes. The token itself is NEVER stored: token_hash
+		// is its SHA-256 — or, for a six-digit phone code, a bcrypt hash, because
+		// a million possibilities is nothing to brute-force a digest of.
 		`CREATE TABLE IF NOT EXISTS auth_tokens (
 			id         TEXT PRIMARY KEY,
 			user_id    TEXT NOT NULL,
-			purpose    TEXT NOT NULL CHECK (purpose IN ('verify_email','reset_password','change_email')),
+			purpose    TEXT NOT NULL CHECK (purpose IN ('verify_email','reset_password','change_email','verify_phone')),
 			token_hash TEXT NOT NULL UNIQUE,
-			email      TEXT NOT NULL,
+			email      TEXT NOT NULL DEFAULT '',
+			phone      TEXT NOT NULL DEFAULT '',
+			attempts   INT NOT NULL DEFAULT 0,
 			expires_at TIMESTAMPTZ NOT NULL,
 			used_at    TIMESTAMPTZ,
 			created_at TIMESTAMPTZ NOT NULL
 		)`,
+		// The set of purposes grows, and a table that already exists keeps the
+		// constraint it was created with — so the closed set is re-stated as a
+		// drop-then-add. A CHECK cannot be altered in place, which makes this the
+		// one DDL change in this schema that is not an ADD COLUMN.
+		`ALTER TABLE auth_tokens DROP CONSTRAINT IF EXISTS auth_tokens_purpose_check`,
+		`ALTER TABLE auth_tokens ADD CONSTRAINT auth_tokens_purpose_check
+			CHECK (purpose IN ('verify_email','reset_password','change_email','verify_phone'))`,
+		// A phone code's destination and its wrong-guess counter. Both are empty
+		// for the link flows, which is why the defaults are empty rather than
+		// NULL: one flow reads these columns and the others ignore them.
+		`ALTER TABLE auth_tokens ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE auth_tokens ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0`,
 		// Issuing a token invalidates the unused ones of the same purpose for that
 		// user, which needs this index; so does the per-address rate limit.
 		`CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose)`,
+		// The phone flow is rate-limited per NUMBER, not per account: the number
+		// is what costs money, and it is what an attacker would burn through.
+		`CREATE INDEX IF NOT EXISTS idx_auth_tokens_phone ON auth_tokens(phone, purpose)`,
 		`CREATE TABLE IF NOT EXISTS verified_sales (
 			seller_id TEXT NOT NULL,
 			buyer_id TEXT NOT NULL,

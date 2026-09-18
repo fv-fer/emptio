@@ -53,9 +53,16 @@ func (r *PostgresRepository) ListConversations(ctx context.Context, userID strin
 	return r.listConversations(ctx, userID, 0, nil, "")
 }
 
-// ListConversationsPage is the same read with a page: newest first by
-// creation, keyset-paged on (created_at, id) so the cursor advances even when
-// two conversations share a timestamp (which bulk-created ones do).
+// ListConversationsPage is the same read with a page: most RECENT ACTIVITY
+// first, keyset-paged on (activity, id) so the cursor advances even when two
+// conversations share a timestamp (which bulk-created ones do).
+//
+// Activity, not creation: a thread somebody created last week and answered this
+// morning belongs at the top, and ordering by `created_at` put it below every
+// conversation started since — the list was a history of first contacts rather
+// than a list of what is happening. An empty thread falls back to its own
+// creation time, which is also what makes the cursor comparable: the value the
+// next page is asked for is this same expression.
 //
 // `limit` <= 0 means "all of them", which is what the WebSocket fan-out needs:
 // it subscribes to every conversation the caller is part of, and a page would
@@ -66,10 +73,13 @@ func (r *PostgresRepository) ListConversationsPage(ctx context.Context, userID s
 
 func (r *PostgresRepository) listConversations(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]*model.Conversation, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+conversationCols+` FROM conversations
-		  WHERE (buyer_id=$1 OR seller_id=$1)
-		    AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::text))
-		  ORDER BY created_at DESC, id DESC
+		`SELECT `+conversationCols+` FROM conversations c
+		  LEFT JOIN LATERAL (
+		    SELECT max(m.created_at) AS at FROM messages m WHERE m.conversation_id = c.id
+		  ) act ON TRUE
+		  WHERE (c.buyer_id=$1 OR c.seller_id=$1)
+		    AND ($2::timestamptz IS NULL OR (COALESCE(act.at, c.created_at), c.id) < ($2::timestamptz, $3::text))
+		  ORDER BY COALESCE(act.at, c.created_at) DESC, c.id DESC
 		  LIMIT COALESCE(NULLIF($4, 0), 2147483647)`,
 		userID, before, beforeID, limit)
 	if err != nil {

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
@@ -173,6 +175,28 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		SellerID: q.Get("seller_id"),
 		Now:      time.Now(),
 	}
+	if raw := q.Get("ids"); raw != "" {
+		// Bounded on purpose: this is a public endpoint, and "give me these
+		// twenty" is a row on a listing page, not a way to walk the catalogue.
+		ids := []string{}
+		for _, id := range strings.Split(raw, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) > maxIDLookup {
+			httphelper.ErrorJSON(w, "invalid_input",
+				fmt.Sprintf("at most %d ids per request", maxIDLookup), http.StatusBadRequest)
+			return
+		}
+		bq.IDs = ids
+		// The response order of an IN list is the database's; the caller asked
+		// for specific ids (a view history, in order), so keep its order here
+		// rather than making every caller re-sort.
+		if bq.Limit < len(ids) {
+			bq.Limit = len(ids)
+		}
+	}
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
@@ -198,7 +222,29 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []model.Listing{}
 	}
+	if len(bq.IDs) > 0 {
+		list = orderByIDs(list, bq.IDs)
+	}
 	_ = httphelper.EncodeJSON(w, list)
+}
+
+// maxIDLookup bounds ?ids= — one row of cards, not a catalogue walk.
+const maxIDLookup = 20
+
+// orderByIDs returns the listings in the order the ids were given, leaving out
+// the ones that are gone (removed, or not visible to this viewer).
+func orderByIDs(list []model.Listing, ids []string) []model.Listing {
+	byID := make(map[string]model.Listing, len(list))
+	for _, l := range list {
+		byID[l.ID] = l
+	}
+	out := make([]model.Listing, 0, len(list))
+	for _, id := range ids {
+		if l, ok := byID[id]; ok {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // Update handles PATCH /api/v1/listings/{id}: a partial edit that a published

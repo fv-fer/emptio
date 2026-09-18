@@ -65,6 +65,25 @@ func PaymentEventSchema() *avro.RecordSchema       { return mustSchema("payment_
 func TrustEventSchema() *avro.RecordSchema         { return mustSchema("trust_event") }
 func TaxonomyEventSchema() *avro.RecordSchema      { return mustSchema("taxonomy_event") }
 
+// NotificationRequestedEventSchema is the one way anything asks for a letter,
+// a push or an SMS: a typed envelope (channel, template, address, when,
+// dedupe) around an untyped map of the letter's own fields, so a new letter
+// does not need a schema-registry change.
+func NotificationRequestedEventSchema() *avro.RecordSchema {
+	return mustSchema("notification_requested_event")
+}
+
+// SearchAlertMatchedEventSchema is a saved search's sweep result
+// (search-service -> notification-service): the listings found in one window,
+// batched, so three new matches are one letter and not three.
+//
+// The name matches its topic: there is no notifications.sent event, because the
+// delivery log already holds one row per attempt and nothing consumed the
+// topic.
+func SearchAlertMatchedEventSchema() *avro.RecordSchema {
+	return mustSchema("search_alert_matched_event")
+}
+
 func mustSchema(name string) *avro.RecordSchema {
 	s, err := ParseSchema(name)
 	if err != nil {

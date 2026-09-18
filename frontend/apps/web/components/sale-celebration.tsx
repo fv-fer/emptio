@@ -26,7 +26,13 @@ export function SaleCelebration({ sale }: { sale: ConfirmedSale | null }) {
   );
 }
 
-/** A dozen pieces of paper, CSS-only and reduced-motion aware. */
+/** A dozen pieces of paper, CSS-only and reduced-motion aware.
+ *
+ * They launch from the bottom of the page and pop up to the top (see
+ * `confetti-pop`): the seller is looking at the listing row that just went
+ * "prodano", which is up there, and paper that only falls from above never
+ * crosses their eye. The spread, the height and the delay all vary per piece, so
+ * fourteen of them do not travel as one block. */
 function Confetti() {
   const pieces = Array.from({ length: 14 }, (_, i) => i);
   const colors = ["var(--sun)", "var(--accent)", "var(--sky)", "var(--sun-deep)"];
@@ -39,8 +45,10 @@ function Confetti() {
           style={{
             left: `${(i * 7 + 4) % 100}%`,
             background: colors[i % colors.length],
-            animationDelay: `${(i % 5) * 0.12}s`,
-            ["--drift" as string]: `${((i % 4) - 1.5) * 40}px`,
+            animationDelay: `${(i % 5) * 0.09}s`,
+            // Wider than before on purpose: the pieces now travel the height of
+            // the page, and a narrow fan reads as a line rather than a burst.
+            ["--drift" as string]: `${((i % 4) - 1.5) * 90}px`,
           }}
         />
       ))}

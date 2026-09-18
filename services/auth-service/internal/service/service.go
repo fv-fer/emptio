@@ -48,6 +48,13 @@ type Repository interface {
 	TokenByHash(ctx context.Context, hash string) (*model.AuthToken, error)
 	ConsumeToken(ctx context.Context, id string) (bool, error)
 	CountTokensSince(ctx context.Context, email, purpose string, since time.Time) (int, error)
+	// The phone-code flow: a bcrypt hash cannot be looked up, so the live code is
+	// found by (user, number), failures are counted in SQL, the rate limit is per
+	// NUMBER, and verification writes the number and its timestamp together.
+	LivePhoneToken(ctx context.Context, userID, phone string) (*model.AuthToken, error)
+	FailPhoneToken(ctx context.Context, id string) (int, error)
+	CountPhoneCodesSince(ctx context.Context, phone string, since time.Time) (int, error)
+	MarkPhoneVerified(ctx context.Context, userID, phone string) (*model.User, error)
 	MarkEmailVerified(ctx context.Context, userID string) (*model.User, error)
 	SetPasswordHash(ctx context.Context, userID, hash string) (*model.User, error)
 	SetPendingEmail(ctx context.Context, userID, email string) (*model.User, error)
@@ -86,14 +93,22 @@ type Deps struct {
 	AdminEmails string
 }
 
-// Notifier sends the transactional letters (verification, reset, address
-// change). It is an interface so the service tests can assert on what was sent
-// without a mail server.
+// Notifier asks the notification service to send the transactional letters
+// (verification, reset, address change). It is an interface so the service
+// tests can assert on what was requested without a Kafka broker — and so the
+// decision about WHICH letter somebody gets stays in this service, where the
+// tokens and their purposes live.
+//
+// The userID travels with every letter: it is what the delivery log is keyed
+// by, and what makes "what did we send this person" a question with an answer.
 type Notifier interface {
-	VerifyEmail(ctx context.Context, to, name, token string) error
-	ResetPassword(ctx context.Context, to, name, token string) error
-	ChangeEmail(ctx context.Context, to, name, token string) error
-	WrongProvider(ctx context.Context, to, name, provider string) error
+	VerifyEmail(ctx context.Context, userID, to, name, token string) error
+	ResetPassword(ctx context.Context, userID, to, name, token string) error
+	ChangeEmail(ctx context.Context, userID, to, name, token string) error
+	WrongProvider(ctx context.Context, userID, to, name, provider string) error
+	// VerifyPhone sends a 6-digit code by SMS. It is a code rather than a link
+	// because the message arrives on the device it is proving.
+	VerifyPhone(ctx context.Context, userID, to, name, code string) error
 }
 
 type Service struct {
@@ -790,7 +805,7 @@ func (s *Service) sendVerification(ctx context.Context, u *model.User) {
 	if s.notifier == nil {
 		return
 	}
-	if err := s.notifier.VerifyEmail(ctx, u.Email, u.Name, token); err != nil {
+	if err := s.notifier.VerifyEmail(ctx, u.ID, u.Email, u.Name, token); err != nil {
 		s.logger.Error("send verification letter", "user_id", u.ID, "error", err)
 	}
 }
@@ -875,13 +890,13 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 		if u.GoogleID == "" {
 			provider = "Facebook"
 		}
-		return s.notifier.WrongProvider(ctx, u.Email, u.Name, provider)
+		return s.notifier.WrongProvider(ctx, u.ID, u.Email, u.Name, provider)
 	}
 	token, err := s.issueToken(ctx, u.ID, model.TokenPurposeResetPassword, u.Email, resetTokenTTL)
 	if err != nil {
 		return err
 	}
-	return s.notifier.ResetPassword(ctx, u.Email, u.Name, token)
+	return s.notifier.ResetPassword(ctx, u.ID, u.Email, u.Name, token)
 }
 
 // ResetPassword sets a new password from a mailed link and bumps token_version,
@@ -957,7 +972,7 @@ func (s *Service) RequestEmailChange(ctx context.Context, userID, newEmail, pass
 		return nil, sharederrors.ErrNotFound
 	}
 	if s.notifier != nil {
-		if err := s.notifier.ChangeEmail(ctx, newEmail, u.Name, token); err != nil {
+		if err := s.notifier.ChangeEmail(ctx, u.ID, newEmail, u.Name, token); err != nil {
 			s.logger.Error("send change-address letter", "user_id", u.ID, "error", err)
 		}
 	}

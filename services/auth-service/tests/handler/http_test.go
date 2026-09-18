@@ -48,6 +48,15 @@ type mockService struct {
 	// fail the call it is exercising without disturbing the others.
 	emailErr error
 
+	// The phone flow: what the request half was asked to send to, and what the
+	// verify half was handed.
+	phoneErr      error
+	phoneReqTo    string
+	phoneVerTo    string
+	gotCode       string
+	phoneReqCalls int
+	phoneVerCalls int
+
 	updateUser *model.User
 	updateErr  error
 	gotName    *string
@@ -157,6 +166,21 @@ func (m *mockService) ConfirmEmailChange(_ context.Context, token string) (*mode
 	return m.meUser, nil
 }
 
+func (m *mockService) RequestPhoneCode(_ context.Context, _, phone string) error {
+	m.phoneReqCalls++
+	m.phoneReqTo = phone
+	return m.phoneErr
+}
+
+func (m *mockService) VerifyPhoneCode(_ context.Context, _, phone, code string) (*model.User, error) {
+	m.phoneVerCalls++
+	m.phoneVerTo, m.gotCode = phone, code
+	if m.phoneErr != nil {
+		return nil, m.phoneErr
+	}
+	return m.meUser, nil
+}
+
 func (m *mockService) GetSellerProfile(_ context.Context, id string) (model.SellerProfile, error) {
 	m.gotSellerID = id
 	return m.seller, m.sellerErr
@@ -192,6 +216,10 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("POST /api/v1/auth/password", authMw(http.HandlerFunc(h.ChangePassword)))
 	mux.Handle("POST /api/v1/auth/providers/{provider}/link", authMw(http.HandlerFunc(h.LinkProvider)))
 	mux.Handle("DELETE /api/v1/auth/providers/{provider}", authMw(http.HandlerFunc(h.UnlinkProvider)))
+	// The phone code is JWT-only, unlike the e-mail links: it is asked for by
+	// somebody who is already signed in.
+	mux.Handle("POST /api/v1/auth/phone/request", authMw(http.HandlerFunc(h.RequestPhoneCode)))
+	mux.Handle("POST /api/v1/auth/phone/verify", authMw(http.HandlerFunc(h.VerifyPhoneCode)))
 	return mux
 }
 
@@ -916,4 +944,99 @@ func TestEmailChangeRequestIs202AndConfirmsLater(t *testing.T) {
 func ptrTime() *time.Time {
 	now := time.Now().UTC()
 	return &now
+}
+
+// --- the phone code ----------------------------------------------------------
+
+// TestRequestPhoneCodeAcceptsAndTakesTheNumberFromTheBody: 202 with no body —
+// the code travels in an SMS, and nothing about it belongs in an HTTP response.
+func TestRequestPhoneCodeAcceptsAndTakesTheNumberFromTheBody(t *testing.T) {
+	svc := &mockService{}
+	rec := doAuthedRequest(t, handler.New(svc), http.MethodPost,
+		"/api/v1/auth/phone/request", `{"phone":"+385 91 234 5678"}`)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body=%s", rec.Code, rec.Body.String())
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != "" {
+		t.Fatalf("body = %q, want none: the code is in the message, not here", body)
+	}
+	if svc.phoneReqTo != "+385 91 234 5678" {
+		t.Fatalf("phone = %q, want what was typed (normalizing is the service's job)", svc.phoneReqTo)
+	}
+}
+
+// TestVerifyPhoneCodeReturnsTheVerifiedProfile: the same shape every settings
+// write returns, so the page needs no second request to show the badge.
+func TestVerifyPhoneCodeReturnsTheVerifiedProfile(t *testing.T) {
+	verified := ptrTime()
+	svc := &mockService{meUser: &model.User{
+		ID: "u-1", Email: "ana@example.com", Phone: "+385912345678", PhoneVerifiedAt: verified,
+	}}
+	rec := doAuthedRequest(t, handler.New(svc), http.MethodPost,
+		"/api/v1/auth/phone/verify", `{"phone":"+385912345678","code":"483920"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.phoneVerTo != "+385912345678" || svc.gotCode != "483920" {
+		t.Fatalf("service got (%q, %q)", svc.phoneVerTo, svc.gotCode)
+	}
+	var out model.Profile
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !out.PhoneVerified || out.Phone != "+385912345678" {
+		t.Fatalf("profile = %+v, want the number verified", out)
+	}
+}
+
+// TestThePhoneCodeSurfacesTheRefusal: "already verified" and "one message a
+// minute" are written in Croatian so the settings card can show them verbatim,
+// and a wrong code is a 400 with one sentence.
+func TestThePhoneCodeSurfacesTheRefusal(t *testing.T) {
+	conflict := &mockService{phoneErr: sharederrors.ErrConflictMsg("kod je već poslan — provjerite poruke")}
+	rec := doAuthedRequest(t, handler.New(conflict), http.MethodPost,
+		"/api/v1/auth/phone/request", `{"phone":"+385912345678"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "provjerite poruke") {
+		t.Fatalf("body = %s, want the service's sentence", rec.Body.String())
+	}
+
+	wrong := &mockService{phoneErr: sharederrors.ErrInvalidInput("kod nije ispravan ili je istekao")}
+	rec = doAuthedRequest(t, handler.New(wrong), http.MethodPost,
+		"/api/v1/auth/phone/verify", `{"phone":"+385912345678","code":"000000"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+// TestThePhoneCodeNeedsASession: unlike the e-mail links, these two routes are
+// JWT-only — a code is asked for by somebody who is already signed in.
+func TestThePhoneCodeNeedsASession(t *testing.T) {
+	h := handler.New(&mockService{})
+	for _, tc := range []struct{ path, body string }{
+		{"/api/v1/auth/phone/request", `{"phone":"+385912345678"}`},
+		{"/api/v1/auth/phone/verify", `{"phone":"+385912345678","code":"123456"}`},
+	} {
+		rec := doRequest(t, h, http.MethodPost, tc.path, tc.body)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s without a session: status = %d, want 401", tc.path, rec.Code)
+		}
+	}
+}
+
+// TestAMalformedBodyIsRejectedBeforeTheService: a request that cannot be parsed
+// must not reach the business logic (or spend an SMS).
+func TestAMalformedBodyIsRejectedBeforeTheService(t *testing.T) {
+	svc := &mockService{}
+	rec := doAuthedRequest(t, handler.New(svc), http.MethodPost, "/api/v1/auth/phone/request", `{"phone":`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if svc.phoneReqCalls != 0 {
+		t.Fatal("a malformed body reached the service")
+	}
 }

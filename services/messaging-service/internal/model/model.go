@@ -17,6 +17,12 @@ type Conversation struct {
 type ConversationSummary struct {
 	Conversation
 	LastMessage *Message `json:"last_message,omitempty"`
+	// LastMessageAt is when the thread last MOVED: the newest message, or the
+	// conversation's own creation for one nobody has written in yet. It is the
+	// list's sort key, the pagination cursor AND the timestamp on the row — all
+	// three have to be the same value, or paging skips conversations that were
+	// quiet when the previous page was read and have been answered since.
+	LastMessageAt time.Time `json:"last_message_at"`
 	// UnreadCount is how many messages in this conversation the CALLER has not
 	// read: the other person's messages, newer than the caller's read marker. 0
 	// when they have read everything (and for a conversation nobody wrote in).

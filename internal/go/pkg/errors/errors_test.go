@@ -1,8 +1,10 @@
 package errors_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
@@ -34,5 +36,31 @@ func TestErrInvalidInputIsConstructor(t *testing.T) {
 	}
 	if errors.Is(err, sharederrors.ErrInvalidInput("other")) {
 		t.Fatal("ErrInvalidInput must not be a sentinel")
+	}
+}
+
+// TestEmailUnverifiedIsItsOwnCode: the web client acts on this code (it trades
+// its access token in and retries the same call), so it must not collapse into
+// the generic forbidden — and it must stay a 403, because the caller is
+// authenticated and the action is theirs once the address is confirmed.
+func TestEmailUnverifiedIsItsOwnCode(t *testing.T) {
+	err := sharederrors.ErrEmailUnverified("potvrdite e-poštu prije slanja poruka")
+	if err.Code != sharederrors.ErrCodeEmailUnverified {
+		t.Fatalf("code = %q, want %q", err.Code, sharederrors.ErrCodeEmailUnverified)
+	}
+	if err.Code == sharederrors.ErrCodeForbidden {
+		t.Fatal("the verification gate must not reuse the generic forbidden code")
+	}
+	if err.HTTPStatus() != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", err.HTTPStatus())
+	}
+	// The status survives a round trip through JSON, which is how the client
+	// reads the code back.
+	body, jsonErr := json.Marshal(err)
+	if jsonErr != nil {
+		t.Fatalf("marshal: %v", jsonErr)
+	}
+	if !strings.Contains(string(body), `"code":"email_unverified"`) {
+		t.Fatalf("json = %s", body)
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"sort"
 	"strconv"
 	"time"
 )
@@ -35,6 +36,11 @@ type Message struct {
 	Subject string
 	Text    string
 	HTML    string
+	// Headers are extra headers, written after the standard ones. They exist
+	// for List-Unsubscribe and its one-click companion, which Gmail and Yahoo
+	// require of bulk senders — but this package does not know what they mean,
+	// only that a header name is a token and a value is one line.
+	Headers map[string]string
 }
 
 // Sender is what the services depend on. One method, so a vendor adapter or a
@@ -204,6 +210,16 @@ func buildMessage(cfg Config, m Message) ([]byte, error) {
 	fmt.Fprintf(&buf, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&buf, "Message-ID: <%d.%s>\r\n", time.Now().UnixNano(), cfg.From)
 	buf.WriteString("MIME-Version: 1.0\r\n")
+	// Extra headers, in a fixed order so a test (and a mail archive) sees the
+	// same bytes twice. The name is checked as a token and the value goes
+	// through encodeHeader for the same reason every other value does: a
+	// newline in a header is a header injection, not an encoding detail.
+	for _, name := range sortedKeys(m.Headers) {
+		if !headerToken(name) {
+			return nil, fmt.Errorf("mail: invalid header name %q", name)
+		}
+		fmt.Fprintf(&buf, "%s: %s\r\n", name, encodeHeader(m.Headers[name]))
+	}
 
 	if m.HTML == "" {
 		buf.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
@@ -271,4 +287,35 @@ func headerSafe(v string) bool {
 		}
 	}
 	return true
+}
+
+// headerToken reports whether a header NAME is an RFC 5322 field name: one or
+// more printable ASCII characters that are not a colon or a space. Q-encoding
+// cannot rescue a bad name (there is no encoded-word form for one), so a name
+// that fails this is an error rather than something to escape.
+func headerToken(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c <= 0x20 || c >= 0x7f || c == ':' {
+			return false
+		}
+	}
+	return true
+}
+
+// sortedKeys returns the map's keys in a stable order (Go randomises map
+// iteration, and a letter's bytes should not shuffle for no reason).
+func sortedKeys(headers map[string]string) []string {
+	if len(headers) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(headers))
+	for k := range headers {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

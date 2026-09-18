@@ -422,7 +422,9 @@ func TestEnsureIndexConfiguresAttributes(t *testing.T) {
 	if ms.ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ms.ensureCalls)
 	}
-	wantFilterable := []string{"location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until"}
+	// created_at is filterable as well as sortable (the sweep's window) and id
+	// is filterable because the listing page's rows resolve ids in one query.
+	wantFilterable := []string{"id", "location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until", "created_at"}
 	if len(ms.filterable) != len(wantFilterable) {
 		t.Fatalf("filterable = %v, want %v", ms.filterable, wantFilterable)
 	}

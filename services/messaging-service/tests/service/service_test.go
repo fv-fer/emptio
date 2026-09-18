@@ -8,12 +8,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
 	"github.com/fv-fer/emptio/services/messaging-service/internal/model"
@@ -846,5 +848,42 @@ func TestListConversationsBatchesItsReads(t *testing.T) {
 	}
 	if repo.gotConvLimit != 200 {
 		t.Fatalf("limit = %d, want 200", repo.gotConvLimit)
+	}
+}
+
+// TestSendingNeedsAConfirmedAddress is the gate on writing to a stranger, and it
+// asserts the CODE rather than the sentence: the web client reads
+// `email_unverified` to decide that this refusal has a move (trade the access
+// token in and try once more, because the claim lives in the token). Matching on
+// the Croatian message would break the first time somebody rewords it.
+func TestSendingNeedsAConfirmedAddress(t *testing.T) {
+	svc := newSvc(&mockRepo{isParticipant: true}, &mockPub{}, &mockRedis{}, &mockStorage{}, &mockProcessor{})
+
+	// An identity that has not confirmed its address: the same request a signed-in
+	// person makes, with `ev` false.
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	ctx := sharedauth.WithUser(req, &sharedauth.User{
+		ID: "user-1", Role: sharedauth.RoleUser, AccountType: sharedauth.AccountTypePerson, EmailVerified: false,
+	}).Context()
+
+	_, err := svc.SendMessage(ctx, "user-1", "conv-1", "hello", "", "", nil)
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) {
+		t.Fatalf("want an AppError, got %v", err)
+	}
+	if appErr.Code != sharederrors.ErrCodeEmailUnverified {
+		t.Fatalf("code = %q, want %q — the client retries on that code", appErr.Code, sharederrors.ErrCodeEmailUnverified)
+	}
+	if appErr.HTTPStatus() != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", appErr.HTTPStatus())
+	}
+
+	// The same call with the claim set goes through: the gate is the claim, not
+	// the endpoint.
+	verified := sharedauth.WithUser(httptest.NewRequest(http.MethodPost, "/", nil), &sharedauth.User{
+		ID: "user-1", Role: sharedauth.RoleUser, AccountType: sharedauth.AccountTypePerson, EmailVerified: true,
+	}).Context()
+	if _, err := svc.SendMessage(verified, "user-1", "conv-1", "hello", "", "", nil); err != nil {
+		t.Fatalf("a confirmed address must be able to send: %v", err)
 	}
 }

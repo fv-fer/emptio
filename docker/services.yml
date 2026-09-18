@@ -20,20 +20,10 @@ services:
       KAFKA_BROKERS: redpanda:9092
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
-      # Transactional e-mail. In development this is Mailpit (see
-      # docker/infrastructure.yml); in production it is any SMTP provider. A
-      # deployment that sets neither ends up with a mailer that refuses loudly
-      # instead of silently dropping letters.
-      MAIL_HOST: ${MAIL_HOST:-mailpit}
-      MAIL_PORT: ${MAIL_PORT:-1025}
-      MAIL_USER: ${MAIL_USER:-}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      MAIL_FROM: ${MAIL_FROM:-no-reply@emptio.local}
-      # Empty by default: the letters use BRAND_NAME unless a deployment sends
-      # under a different display name.
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+      # The letters no longer leave from here: auth-service mints the token,
+      # builds the link and publishes notifications.requested. MAIL_* and the
+      # templates live in notification-service now.
       BRAND_NAME: ${BRAND_NAME:-emptio}
-      MAIL_TLS: ${MAIL_TLS:-none}
       # Where the links in those letters point: the browser's address for the web
       # app, not the compose-internal one.
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
@@ -92,6 +82,7 @@ services:
       MEDIA_SERVICE_URL: http://media-service:8080
       MESSAGING_SERVICE_URL: http://messaging-service:8080
       TRUST_SERVICE_URL: http://trust-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
     ports:
       - "8080:8080"
     depends_on:
@@ -230,6 +221,16 @@ services:
       SCHEMA_REGISTRY_URL: http://redpanda:8081
       MEILI_URL: http://meilisearch:7700
       MEILI_API_KEY: emptio
+      # Where the links in an alert letter point, and where the saved search's
+      # "vidi sve" goes.
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      # Saved-search alerts. The sweep is what turns "Obavijesti me" into a
+      # letter: 0 turns the feature off. Quiet hours are decided in
+      # Europe/Zagreb (the tz database is embedded in the binary, so the
+      # container needs no tzdata package).
+      SEARCH_ALERT_INTERVAL: ${SEARCH_ALERT_INTERVAL:-5m}
+      SEARCH_ALERT_QUIET_HOURS: ${SEARCH_ALERT_QUIET_HOURS:-22-7}
+      SEARCH_ALERT_TIMEZONE: ${SEARCH_ALERT_TIMEZONE:-Europe/Zagreb}
     ports:
       - "8093:8080"
     depends_on:
@@ -307,6 +308,23 @@ services:
       # Report count at/above which listings.reported escalates to
       # trust.flagged (default 5).
       REPORTS_THRESHOLD: ${REPORTS_THRESHOLD:-5}
+      # Where the leaf categories come from (the suggested category has to be a
+      # real one). This is the same service the gateway proxies to.
+      LISTINGS_SERVICE_URL: http://listings:8080
+      # The local model, on whatever machine has the GPU. VISION_URL empty means
+      # the feature is OFF and the title heuristic answers — which is the normal
+      # case, and the reason nothing here is required. See vision/ for the half
+      # that runs there (`python3 server.py --backend hf ...`).
+      VISION_URL: ${VISION_URL:-}
+      VISION_TOKEN: ${VISION_TOKEN:-}
+      VISION_TIMEOUT_MS: ${VISION_TIMEOUT_MS:-2500}
+      VISION_MIN_CONFIDENCE: ${VISION_MIN_CONFIDENCE:-0.55}
+    # The model usually runs on the HOST (the machine with the GPU), so
+    # host.docker.internal has to resolve from inside this container — on Linux
+    # that needs the gateway mapping, which docker only adds on Docker Desktop.
+    # VISION_URL=http://host.docker.internal:8000 is then the address to use.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8097:8080"
     depends_on:
@@ -315,6 +333,79 @@ services:
       redpanda:
         condition: service_healthy
       minio:
+        condition: service_healthy
+
+  # Everything the platform sends: letters, push, and (later) SMS. It owns the
+  # templates, the channels, the delivery log and the preferences, and it is the
+  # only service that speaks SMTP — auth-service publishes a request instead
+  # (docs/plans/notifications-saved-searches-and-vision.md §1).
+  notification-service:
+    build:
+      context: ..
+      dockerfile: services/notification-service/Dockerfile
+    environment:
+      LISTEN_ADDR: :8080
+      DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/notifications?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # Transactional e-mail. In development this is Mailpit (see
+      # docker/infrastructure.yml); in production it is any SMTP provider. A
+      # deployment that sets neither ends up with a mailer that refuses loudly
+      # instead of silently dropping letters.
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@emptio.local}
+      # Empty by default: the letters use BRAND_NAME unless a deployment sends
+      # under a different display name.
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+      MAIL_TLS: ${MAIL_TLS:-none}
+      BRAND_NAME: ${BRAND_NAME:-emptio}
+      # Where the links in those letters point: the browser's address for the
+      # web app (listing links, the search link).
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      # The public address of the GATEWAY — a different origin from APP_BASE_URL
+      # in every deployment. The unsubscribe link points at a page the API
+      # serves, so building it from the site's origin produced
+      # http://localhost:3000/api/v1/notifications/unsubscribe: a 404 from the
+      # web app for the reader trying to stop the letters.
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:8080}
+      # Signs the one-click unsubscribe links. Empty falls back to JWT_SECRET
+      # (with a warning): rotating JWT_SECRET then invalidates the unsubscribe
+      # links already sitting in people's inboxes, which is why it is its own
+      # setting.
+      UNSUBSCRIBE_SECRET: ${UNSUBSCRIBE_SECRET:-}
+      # Expo push. Empty EXPO_ACCESS_TOKEN is normal for a public project.
+      EXPO_PUSH_URL: ${EXPO_PUSH_URL:-https://exp.host/--/api/v2/push/send}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      # Alerts per person per day per channel, retries per message, and how
+      # long the delivery log is kept.
+      NOTIFICATION_DAILY_CAP: ${NOTIFICATION_DAILY_CAP:-20}
+      NOTIFICATION_ATTEMPTS: ${NOTIFICATION_ATTEMPTS:-3}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-90}
+      # SMS. Empty SMS_URL is the default and means phone verification is off:
+      # the sms channel then refuses loudly, which is what a deployment with no
+      # gateway should look like. In development SMS_URL points at the simulator
+      # on the host (bin/smsdev, `make sms-dev`), which speaks the same contract
+      # a real gateway does — see internal/channels/sms.go.
+      SMS_URL: ${SMS_URL:-}
+      SMS_TOKEN: ${SMS_TOKEN:-}
+      SMS_FROM: ${SMS_FROM:-}
+      SMS_TIMEOUT_MS: ${SMS_TIMEOUT_MS:-5000}
+    # An SMS gateway usually lives outside compose, and the development
+    # simulator runs on the host, so host.docker.internal has to resolve from
+    # inside this container — on Linux that needs the gateway mapping, which
+    # docker only adds on Docker Desktop (same as trust-service's vision model).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8096:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy
 
   # Web client (Next.js, frontend/apps/web) — http://localhost:3000.

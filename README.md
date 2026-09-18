@@ -1,6 +1,6 @@
 # emptio
 
-A classified marketplace backend: 7 Go microservices
+A classified marketplace backend: 8 Go microservices
 behind a thin REST gateway, communicating over Kafka (Avro, Confluent wire
 format), with per-service Postgres databases, Meilisearch, Redis, MinIO, and a
 rule-based trust/abuse layer. Built bottom-up — one verified vertical slice at
@@ -38,16 +38,30 @@ a time, no stubs.
 | search-service | 8093 | Consumes `listings.*` → Meilisearch; filters + geo + per-category attr indexes |
 | media-service | 8094 | Multipart upload → FFmpeg WebP thumb/web/hd (and 720p/30s mp4 for video) → MinIO |
 | messaging-service | 8095 | Buyer↔seller chat: REST + WebSocket, Redis pub/sub fanout, attachments |
-| trust-service | 8097 | Fraud score + live category suggestion (`trust.flagged`, `trust.category_suggested`) |
+| trust-service | 8097 | Fraud score + live category suggestion (`trust.flagged`, `trust.category_suggested`) — the heuristic always, plus a local vision model when `VISION_URL` is set (`vision/`) |
+| notification-service | 8096 | Every letter, push and SMS: templates, channels, delivery log, preferences, saved-search alerts, phone-verification codes, one-click unsubscribe. `notifications.requested` in; the delivery log is the record of what happened |
 
 Infrastructure: postgres :5432, redpanda (Kafka :9092, schema registry :8081, Console :8082),
 redis :6379, minio :9000 (console :9001), meilisearch :7700, prometheus :9090, grafana :3001,
-mailpit (:1025 SMTP, inbox at :8025 — the development mail server).
+mailpit (:1025 SMTP, inbox at :8025 — the development mail server). Two development
+stand-ins run on the HOST instead of in compose, because each one replaces a third
+party: `make sms-dev` (:4001 API, :4000 web inbox) for SMS, and `vision/server.py`
+for the optional category model.
+
+**The mail server is the inbox for everything this platform sends.** auth-service no
+longer speaks SMTP at all: it mints the token, builds the link and publishes
+`notifications.requested`; notification-service renders the letter from
+`internal/templates/<purpose>/` and sends it. Nothing reaches a real inbox in
+development — the letters are in Mailpit, and `bin/scratch/verify_email.py` (the
+30-check harness) reads them from there. **An SMS is the same shape with a different
+channel**: `bin/scratch/verify_phone.py` asks for a verification code, reads it out
+of the SMS simulator's inbox, hands it back, and checks the account ends up with a
+verified number (`make sms-dev` first).
 
 ## Repo layout
 
 ```
-services/            # 7 Go services, each with its own go.mod + tests/
+services/            # 8 Go services, each with its own go.mod + tests/
 internal/go/         # shared module (module github.com/fv-fer/emptio/internal)
   pkg/{avro,config,logging,health,middleware,httphelper,errors,dbutil,idgen,
        serverutil,auth,kafka,redis,storage,search,media}/
@@ -55,6 +69,8 @@ schemas/             # canonical *.avsc event schemas (single source of truth)
 seed/                # encrypted seed data: categories/attributes + locations + per-category brand/model catalogs (*.enc, AES-256-GCM — see seed/README.md)
 docker/              # compose fragments: infrastructure.yml · services.yml · monitoring.yml
 monitoring/          # prometheus.yml + grafana provisioning + emptio-overview dashboard
+vision/              # the model-side half of category suggestion: the HTTP server that
+                     # runs on the machine with the GPU (deliberately NOT in compose)
 docs/plans/          # implementation plan + deep-dive design docs
 ```
 
@@ -104,6 +120,16 @@ comma/space-separated lists. Key entries:
 | `GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID/SECRET` | empty | OAuth audience validation (recommended for prod) |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_FACEBOOK_APP_ID` | empty | The same client ids, for the BROWSER — baked into the web bundle at build time (`make up`). Empty = the sign-in buttons render disabled and say why |
 | `LISTINGS_SWEEP_INTERVAL` | `60s` | How often the listings daemon expires what is due. `0` disables it (drive the same pass with `make sweep`) |
+| `MAIL_*` / `APP_BASE_URL` | Mailpit / `http://localhost:3000` | The letters: SMTP transport and where their links point. Read by notification-service |
+| `UNSUBSCRIBE_SECRET` | falls back to `JWT_SECRET` | Signs the one-click unsubscribe links. Rotating it invalidates the links already in inboxes, which is why it is its own setting |
+| `NOTIFICATION_DAILY_CAP` / `NOTIFICATION_ATTEMPTS` / `NOTIFICATION_RETENTION_DAYS` | `20` / `3` / `90` | Alerts per person per channel per day, sends per message before the DLQ, and how long the delivery log is kept |
+| `EXPO_PUSH_URL` / `EXPO_ACCESS_TOKEN` | Expo's push service / empty | Push transport. A public project needs no token |
+| `SMS_URL` | empty (feature off) | The SMS gateway, `POST`ed `{"to","from","body"}`. Empty = the `sms` channel refuses loudly, so phone verification is off and nothing else changes. `make sms-dev` then `SMS_URL=http://host.docker.internal:4001/v1/messages` is the development setup |
+| `SMS_TOKEN` / `SMS_FROM` / `SMS_TIMEOUT_MS` | empty / `BRAND_NAME` / `5000` | Bearer token, the sender ID a recipient sees (most providers cap it at 11 characters), and how long one attempt gets |
+| `SEARCH_ALERT_INTERVAL` | `5m` | How often saved searches are swept. `0` disables alerts (the searches themselves keep working) |
+| `SEARCH_ALERT_QUIET_HOURS` / `SEARCH_ALERT_TIMEZONE` | `22-7` / `Europe/Zagreb` | When no alert is published. The tz database is embedded in the binary, so the container needs no tzdata |
+| `VISION_URL` | empty (feature off) | The local model server (`vision/`). Empty = the title heuristic answers |
+| `VISION_TOKEN` / `VISION_TIMEOUT_MS` / `VISION_MIN_CONFIDENCE` | empty / `2500` / `0.55` | The model's shared secret, how long to wait for it, and the bar its answer must clear to beat the heuristic |
 
 ## Make targets
 
@@ -124,6 +150,7 @@ comma/space-separated lists. Key entries:
 | `test-repo` | Repository tests against real postgres (`TEST_DATABASE_URL`) |
 | `build` | `docker compose build` |
 | `tidy` / `gen-schemas` | Module housekeeping / regenerate Avro schemas from `schemas/` |
+| `sms-dev` | Run the local SMS simulator on the host (web inbox :4000, API :4001) — the Mailpit of SMS. Installs `@relay-works/sms-dev` into the gitignored `bin/` on first use |
 
 ## Listing lifecycle (expiry, pause, moderation)
 
@@ -209,10 +236,47 @@ mark verified, so the account is verified by construction.
   Addresses are stored lower-cased and looked up the same way (`normalizeEmail`);
   rows written before that are lowered at boot, and a pair differing only in case
   is skipped for a human to resolve rather than merged by a migration.
-- Letters go out over SMTP, configured by `MAIL_*` and `APP_BASE_URL`. In
-  development that is Mailpit (`make up`, then open http://localhost:8025); in
-  production it is any provider. `MAIL_HOST` empty means "not configured", and the
-  mailer then **refuses loudly** instead of silently dropping letters.
+- Letters are **files**, not Go string literals:
+  `services/notification-service/internal/templates/<purpose>/{subject.txt,body.txt,body.html}`
+  (plus an optional `push.txt` for the notification-drawer line), embedded and
+  rendered by `templates.Render`. A wording fix is a text edit.
+- They go out over SMTP from **notification-service**, configured by `MAIL_*` and
+  `APP_BASE_URL`. In development that is Mailpit (`make up`, then open
+  http://localhost:8025); in production it is any provider. `MAIL_HOST` empty means
+  "not configured", and the mailer then **refuses loudly** instead of silently
+  dropping letters. auth-service publishes a request and never touches SMTP.
+
+### The phone number
+
+A number can be proved too, and by the same split: **auth-service owns the process,
+notification-service owns the message.** Save the number on
+`/account/settings` and press *Potvrdi broj*:
+
+- `POST /api/v1/auth/phone/request` (JWT) sends a **6-digit code by SMS**. It is
+  stored as a **bcrypt** hash — a million possibilities is nothing to brute-force a
+  digest of — it lives **10 minutes**, and it is bound to the number it was sent to:
+  the digits the person types only become `users.phone` when they come back.
+- `POST /api/v1/auth/phone/verify` (JWT) checks it and answers with the fresh
+  profile, `phone_verified` included. The code is spent once; **five wrong guesses
+  burn it**; a wrong, an expired and an already-spent code get the SAME sentence, so
+  a guesser learns nothing from the refusal. Asking again retires the previous code.
+- The **per-number** limits (one message a minute, five an hour) are checked before
+  anything is minted: this endpoint spends money, and an unthrottled "send me a code"
+  is how somebody else's SMS account becomes an attacker's revenue.
+- Editing the number **clears the verification**. A verified badge always belongs to
+  the number that was verified, so re-saving the same number keeps it and a new one
+  loses it until that number is proved too.
+- The SMS itself is rendered from `templates/verify_phone/body.txt` and handed to
+  `SMS_URL` by notification-service — see `make sms-dev` and `SMS_*` above. With no
+  gateway configured the channel refuses loudly and **nothing else changes**: a
+  verified phone gates no feature today, so a deployment without SMS loses a badge,
+  not a capability.
+- Every letter is **deduplicated before it is sent**: the request's `dedupe_key`
+  (for the auth letters, the token's hash) is claimed in `notification_log` with a
+  UNIQUE index, so a redelivered Kafka message — the normal case after a consumer
+  restart, because consumers are at-least-once — cannot mail a second letter. The
+  same log is the delivery record: one row per attempt with its outcome, pruned
+  after 90 days.
 
 The **product's name lives in exactly two places** — `BRAND_NAME` in
 `frontend/packages/i18n/src/index.ts` for everything the browser renders, and the
@@ -237,10 +301,22 @@ the moderation route) and feed trust-service's fraud score as `listings.reported
 The chat carries a per-person read marker (`conversation_reads`), so:
 
 ```
-GET  /api/v1/conversations?limit=&before_created_at=&before_id=   # one page, newest first
+GET  /api/v1/conversations?limit=&before_activity_at=&before_id=  # one page, newest ACTIVITY first
 GET  /api/v1/conversations/unread                                 # {"total":2,"by_conversation":{…}}
 POST /api/v1/conversations/{id}/read                              # monotonic, participants only
 ```
+
+The list is ordered by **recent activity**, not by creation: a thread started
+last week and answered this morning belongs at the top, and ordering by
+`created_at` made the list a history of first contacts. The keyset cursor is that
+same activity time — `last_message_at` on each row, which the server computes as
+the newest message or the thread's own creation for one nobody has written in —
+because a cursor on creation would skip conversations that were quiet at the top
+of the previous page and have been answered since. Client-side, a message
+arriving in a thread you are **not** reading moves that row to the top on the
+spot (with the row's snippet, its time and a +1 on its unread pill), animated
+with FLIP so the move is visible rather than teleporting; the socket stays open
+for every conversation, so nothing needs a refresh.
 
 The nav badge polls the unread total and puts it in the tab title
 (`(2) Poruke · emptio`); a thread is marked read only while the tab is visible, and
@@ -248,14 +324,88 @@ a message that arrives while it is open is marked as it lands. The list itself i
 one query for the page, one for the counts and one for the last messages — it used
 to be a lookup per conversation.
 
+## Saved searches ("Obavijesti me"), recent searches, and the listing-page rows
+
+A search can be saved from `/search` with one button (only when something is
+filtered or a query is present), and the account page lists them. Saving is
+idempotent — the same query plus the same filters converges on one row, keyed by
+a `fingerprint` — and capped at ten per person.
+
+Matching is a **sweep in search-service**, not a fan-out on `listings.created`:
+every `SEARCH_ALERT_INTERVAL` (default 5m, `0` = off) each due reminder asks the
+index for listings published after its own watermark (`created_at > last_checked_at`,
+which is why `created_at` is a filterable attribute). Three new listings in one
+window are ONE letter with three cards; the same window is never mailed twice
+(`search_alert_sent`); a reminder set now never mails the backlog, because its
+watermark starts at the moment it was set. Nothing is published between 22:00 and
+07:00 Europe/Zagreb — a listing published at 03:00 is reported by the 07:00 sweep.
+
+Two timestamps, and the difference matters: `last_checked_at` is the WINDOW and
+`last_alerted_at` is the RATE LIMIT (one letter per search per five minutes).
+Serving both with one column made a brand-new reminder wait the full five minutes
+before its first look, which silently skipped the listings it was set to watch.
+
+The letter carries `List-Unsubscribe` + `List-Unsubscribe-Post: One-Click` with a
+signed token (HMAC of user+kind, stored hashed), and the public route behind it
+turns the kind off without a sign-in. Preferences are per (kind, channel), with a
+daily cap of 20 per channel per person in notification-service on top of the
+sweep's own five-per-search ceiling.
+
+Recent searches ride in the same panel under both search boxes: a Redis list per
+signed-in user (last 8, `recent_searches:{user}`, 90-day TTL) and `localStorage`
+for everybody else — an anonymous visitor's typing is never uploaded.
+
+The listing page grows two rows: **Slični oglasi** (the same leaf category, ±40 %
+price band, falling back to the root category when the leaf is thin, hidden below
+four hits) and **Nedavno pregledano** (one bounded id lookup, never one request
+per card). Both are hidden on an expired, suspended or removed listing, both load
+**up to twelve** cards, and both are a **slider showing four at a time** (two on a
+phone) rather than a wrapping grid — twelve cards in a grid were three rows of
+postage stamps, and the row stopped being a row. The arrows appear only on the
+side there is still something to see, so a row of four looks finished.
+
+The account page's **Obavijesti me za** (formerly "Moje pretrage") lists the
+reminders somebody set: each row is the search's name — which reopens it — and a
+single **Obriši**. Pausing a reminder lives where the reminder was created, in the
+results page's "Obavijesti me" → *Uredi* popover, and a row paused there still
+says *Pauzirano* on the account page.
+
+## The local vision model (optional)
+
+`POST /api/v1/trust/suggest` answers with a category, a confidence and a `source`
+(`heuristic` — title keywords — or `vision` — a model looked at the photograph).
+Vision is **optional infrastructure**: `VISION_URL` empty means the client is nil,
+the feature is off and the heuristic answers exactly as it did before.
+
+The model half lives in `vision/` and runs on whatever machine has the GPU:
+
+```bash
+python3 vision/server.py --backend stub                    # no model, proves the link
+python3 vision/server.py --backend hf --model Qwen/Qwen2.5-VL-7B-Instruct --quantize --warmup
+```
+
+and the platform side is four settings (`VISION_URL`, `VISION_TOKEN`,
+`VISION_TIMEOUT_MS`, `VISION_MIN_CONFIDENCE`). Vision wins only when it is
+confident and names a category that exists in the leaf list sent with the request
+(a model that invents an id is discarded); everything else — a timeout, a 503 from
+a busy GPU, an unreachable machine — is a heuristic answer, never an error a
+seller sees. Answers are cached per `(media_id, taxonomy_version)` in the trust
+database, so two photos of the same item cost one model call. The Grafana
+dashboard has the panels (`trust_vision_up`, suggestions/accepted by source,
+latency p50/p95); see `monitoring/grafana/dashboards/README.md`.
+
 ## Monitoring
 
 Prometheus scrapes `/metrics` from every service (auto-registered by
 `serverutil.Run`): Go runtime gauges, `emptio_http_requests_total{service,method,status}`
 HTTP counters, and per-service domain counters (e.g. the listings sweeper's
-`emptio_listings_expired_total` / `emptio_listings_resumed_total`). One Grafana dashboard, `emptio overview` (admin/admin):
+`emptio_listings_expired_total` / `emptio_listings_resumed_total`, and
+trust-service's suggestion/vision counters). One Grafana dashboard, `emptio overview` (admin/admin):
 Services Up, request rate, error rate (5xx), per-service request/error rates,
-goroutines, heap usage. Provisioned as code in `monitoring/` — edit files,
+goroutines, heap usage — plus the category-suggestion row: how many suggestions
+came from a photograph, how many a seller KEPT, the model's latency p50/p95, and
+whether the model machine is up (`trust_vision_up`, read together with
+`trust_vision_configured`, because OFF and DOWN look identical otherwise). Provisioned as code in `monitoring/` — edit files,
 `docker compose restart prometheus grafana`.
 
 ## Events
@@ -265,8 +415,13 @@ in Confluent wire format. Canonical schemas live in `schemas/*.avsc` (edit
 there, run `make gen-schemas`). Topics: `listings.created/updated/status_changed`,
 `users.created/updated`, `media.processed`, `messages.created`, `trust.flagged`,
 `trust.category_suggested`, `taxonomy.changed`, `sales.confirmed` (a buyer
-confirmed a sale; auth-service turns it into the verified-sale record), plus
-per-service DLQs. `listings.reported` carries the reason and the reporter's note —
+confirmed a sale; auth-service turns it into the verified-sale record),
+`notifications.requested` (anything that wants a message sent),
+`search_alert_matched` (a saved search's sweep result), plus per-service DLQs.
+There is deliberately no `notifications.sent`: the delivery log holds one row per
+attempt with the status, the attempt count, the provider's id and the reason,
+nothing consumed the topic, and a log row can be read back by whoever asks what
+happened. `listings.reported` carries the reason and the reporter's note —
 and, like every event field, it has to be named in the publisher: a field left out
 does not error, Avro fills the schema default and the consumer silently sees the
 default instead of the value.
@@ -300,7 +455,12 @@ without `TEST_DATABASE_URL`).
 ## Docs
 
 - `AGENTS.md` — conventions, architecture decisions, pitfalls (read before touching code)
-- `docs/plans/2026-08-05-marketplace-infrastructure.md` — full implementation plan (phases 0–7)
+- `docs/plans/` — working design documents, one per piece of work. They are kept
+  out of git deliberately (the directory is not tracked), and each one carries a
+  status line: it is deleted once the work it describes is in the code.
+  `listing-pins.md` (P3+ still open), the self-hosted map stack
+  (`maps.md`, `maps-selfhost.md`, `maps-mobile-parity.md`), and the current plan,
+  `notifications-saved-searches-and-vision.md`
 - `infrastructure.md` — target architecture
 
 ## Production migration path (deferred, not promised)

@@ -7,6 +7,9 @@ import type { AttributeField, Category, Listing, LocationNode } from "@emptio/ap
 import { hrefFor, mapHref } from "@/lib/search-params";
 import { ListingCard } from "@/components/listing-card";
 import { SearchFilters } from "@/components/search-filters";
+import { RemindMe } from "@/components/remind-me";
+import { RecordSearch } from "@/components/record-search";
+import { hasFilters } from "@/lib/search-filters";
 import {
   FILTERS_REMOVE_ARIA, MAP_VIEW, NEXT_PAGE, NO_MATCHES, PREVIOUS_PAGE, FILTERS_HEADING,
   SORT_LABEL, SORT_OPTIONS, VIEW_TOGGLE_GRID, VIEW_TOGGLE_LIST,
@@ -32,11 +35,14 @@ interface Props {
   current: Record<string, string>;
   chips: Chip[];
   heading: React.ReactNode;
+  /** The generated name for a saved search ("bicikl · Bicikli · Zagreb"),
+   *  built by the page that has the taxonomy loaded. */
+  searchName: string;
 }
 
 const VIEW_KEY = "emptio.searchView";
 
-export function SearchView({ q, categoryId, activeName, total, items, pageNum, hasMore, categories, attrDefs, cities, counties, current, chips, heading }: Props) {
+export function SearchView({ q, categoryId, activeName, total, items, pageNum, hasMore, categories, attrDefs, cities, counties, current, chips, heading, searchName }: Props) {
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [view, setView] = useState<"grid" | "list">("grid");
@@ -53,8 +59,15 @@ export function SearchView({ q, categoryId, activeName, total, items, pageNum, h
 
   // NOTE: hrefFor is built from the `current` params prop, not
   // window.location — the Next/Prev buttons render during SSR.
+  // "Obavijesti me" belongs to a search somebody actually made. An empty
+  // /search (no query, no filters) has nothing to be reminded about — and the
+  // service refuses it as well, which is the same rule stated twice on purpose.
+  const canRemind = hasFilters(current) || q.trim() !== "";
+
   return (
     <div className="search-layout">
+      {/* Records this search for the box's memory (submitted = asked for). */}
+      <RecordSearch q={q} current={current} label={searchName} />
       <aside>
         <SearchFilters
           q={q}
@@ -124,6 +137,7 @@ export function SearchView({ q, categoryId, activeName, total, items, pageNum, h
               </select>
               <svg className="sort-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
             </label>
+            {canRemind ? <RemindMe q={q} current={current} name={searchName} /> : null}
             <button className="btn btn-secondary btn-filter-toggle" style={{ minHeight: 42 }} onClick={() => setSheetOpen(true)}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M7 12h10M10 17h4" /></svg>
               {FILTERS_HEADING}

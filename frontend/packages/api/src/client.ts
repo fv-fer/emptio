@@ -1,8 +1,10 @@
 import type {
-  AttributeField, AuthUser, Category, ChatAttachment, ConfirmedSale,
+  AttributeField, AuthUser, Category, CategorySuggestion, ChatAttachment, ConfirmedSale,
   Conversation, DurationOption, Listing, ListingEdit, ListingReport,
   ListingState, ListingWrite, LocationNode, MediaAsset, Message, ReportReason,
-  RecommendationPage, RecommendationQuery, RemovalQuota, SearchQuery,
+  NotificationChannel, NotificationKind, NotificationPref,
+  RecommendationPage, RecommendationQuery, RemovalQuota, SavedSearch,
+  RecentSearch, SearchFilters, SearchQuery,
   SellerProfile, Street, Tokens, UnreadTotal, VehicleEngine, VehicleManufacturer,
   VehicleModel,
 } from "./types";
@@ -23,7 +25,14 @@ type Query = Record<string, string | number | boolean | undefined>;
  *  field a published listing no longer accepts), and that sentence is written
  *  by the service, in Croatian, precisely so the UI can show it verbatim. */
 export class ApiError extends Error {
-  constructor(message: string, readonly status?: number, readonly serverMessage?: string) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly serverMessage?: string,
+    /** The service's stable error code ("forbidden", "email_unverified", …).
+     *  The code is the contract; serverMessage is the sentence for a person. */
+    readonly serverCode?: string,
+  ) {
     super(message);
     this.name = "ApiError";
   }
@@ -31,15 +40,24 @@ export class ApiError extends Error {
 
 /** Pull `{"code","message"}` out of an error body; undefined when the body is
  *  not the service error contract (a proxy error page, an empty 502, …). */
-function serverMessageOf(raw: string): string | undefined {
-  if (!raw) return undefined;
+function errorBodyOf(raw: string): { code?: string; message?: string } {
+  if (!raw) return {};
   try {
-    const parsed = JSON.parse(raw) as { message?: unknown };
-    return typeof parsed.message === "string" && parsed.message ? parsed.message : undefined;
+    const parsed = JSON.parse(raw) as { code?: unknown; message?: unknown };
+    return {
+      code: typeof parsed.code === "string" && parsed.code ? parsed.code : undefined,
+      message: typeof parsed.message === "string" && parsed.message ? parsed.message : undefined,
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
+
+/** The one code that means "confirm your e-mail first" (see ErrCodeEmailUnverified
+ *  in internal/go/pkg/errors). It is a 403 like any other, and the difference
+ *  matters: this one is answered by trading the access token in, because the
+ *  verified-address claim lives IN the token. */
+const EMAIL_UNVERIFIED = "email_unverified";
 
 /** How many times a refused read is repeated, and how long it waits in between.
  *  The waits grow, and the gateway's own `Retry-After` wins when it sent one;
@@ -79,6 +97,23 @@ export class GatewayClient {
     if (res.status === 401 && init?.retry !== false && (await this.opts.refresh?.())) {
       return this.request<T>(path, { ...init, retry: false });
     }
+    // "Confirm your e-mail before doing that" is the ONE 403 with a move: the
+    // verified-address claim travels in the access token, so an account that
+    // confirmed its address after this token was minted keeps being refused
+    // until the token is traded in. Doing it here — rather than asking the person
+    // to sign out and back in, which is what this used to require — means the
+    // send (or the publish) simply works the first time after they have clicked
+    // the link, wherever they clicked it.
+    //
+    // The body is read through a CLONE so the error path below still has it, and
+    // the retry happens exactly once: if the claim is genuinely still false, the
+    // second refusal is the answer, and it carries the sentence to show.
+    if (res.status === 403 && init?.retry !== false && this.opts.refresh) {
+      const peek = await res.clone().text().catch(() => "");
+      if (errorBodyOf(peek).code === EMAIL_UNVERIFIED && (await this.opts.refresh())) {
+        return this.request<T>(path, { ...init, retry: false });
+      }
+    }
     // 429 is the gateway's per-IP limiter, and a page load IS a burst of reads
     // from one address — the badge, the thread, the ad it is about, the seller's
     // card — so one of them can be refused while its neighbours go through. A
@@ -94,10 +129,12 @@ export class GatewayClient {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
+      const { code, message } = errorBodyOf(body);
       throw new ApiError(
         "gateway " + res.status + " on " + path + (body ? ": " + body.slice(0, 200) : ""),
         res.status,
-        serverMessageOf(body),
+        message,
+        code,
       );
     }
     if (res.status === 204) return undefined as T;
@@ -365,13 +402,17 @@ export class GatewayClient {
   }
 
   // ── messaging ── messaging-service (+ WS)
-  /** One page of conversations, newest first. `before` is the keyset cursor from
-   *  the previous page (a conversation's created_at + id), so paging to the tenth
-   *  page costs what the first costs. */
-  conversations(before?: { createdAt: string; id: string }, limit = 50) {
+  /** One page of conversations, most recent activity first. `before` is the
+   *  keyset cursor from the previous page — a conversation's `last_message_at`
+   *  (its newest message, or its creation when nobody has written) plus its id,
+   *  so paging to the tenth page costs what the first costs. The cursor is that
+   *  ACTIVITY time and not the creation time, because that is what the list is
+   *  ordered by: a cursor on creation would skip threads that were quiet at the
+   *  top of the previous page and got answered since. */
+  conversations(before?: { activityAt: string; id: string }, limit = 50) {
     const params = new URLSearchParams({ limit: String(limit) });
     if (before) {
-      params.set("before_created_at", before.createdAt);
+      params.set("before_activity_at", before.activityAt);
       params.set("before_id", before.id);
     }
     return this.request<Conversation[]>("/api/v1/conversations?" + params.toString());
@@ -464,6 +505,26 @@ export class GatewayClient {
     });
   }
 
+  /** Ask for a 6-digit code by SMS. Authenticated: the number is one the caller
+   *  claims, and it only becomes the account's when the code comes back.
+   *  Answers 202 — the code is in the message, never in this response — and 409
+   *  when the number is already verified or a code was sent in the last minute
+   *  (every one of these is a paid message). */
+  requestPhoneCode(phone: string) {
+    return this.request<void>("/api/v1/auth/phone/request", {
+      method: "POST", body: JSON.stringify({ phone }),
+    });
+  }
+
+  /** Hand the code back. Answers with the fresh profile — the number and its
+   *  verified flag — so the page needs no second request. Five wrong codes burn
+   *  it, and it is dead after ten minutes. */
+  verifyPhoneCode(phone: string, code: string) {
+    return this.request<AuthUser>("/api/v1/auth/phone/verify", {
+      method: "POST", body: JSON.stringify({ phone, code }),
+    });
+  }
+
   /** Set a new password from the mailed link. Does not sign the person in: they
    *  sign in with the new password, which is how they get a token that carries
    *  the new token version. */
@@ -512,6 +573,133 @@ export class GatewayClient {
    *  it to admins). The rows quote the people who filed them. */
   listingReports(id: string) {
     return this.request<ListingReport[]>("/api/v1/listings/" + id + "/reports");
+  }
+
+  // ── notifications (notification-service) ──
+
+  /** Registers an Expo push token for this account. Called on sign-in by the
+   *  mobile app; a token that moves to another account is re-pointed, because
+   *  on a shared phone the last person to sign in owns the buzzing. */
+  registerDevice(token: string, platform: "ios" | "android") {
+    return this.request<{ token: string; platform: string }>("/api/v1/me/devices", {
+      method: "POST",
+      body: JSON.stringify({ token, platform }),
+    });
+  }
+
+  /** Forgets a token (sign-out, or a phone somebody sold). */
+  deleteDevice(token: string) {
+    return this.request<void>("/api/v1/me/devices/" + encodeURIComponent(token), { method: "DELETE" });
+  }
+
+  devices() {
+    return this.request<{ devices: { token: string; platform: string; last_seen: string }[] }>("/api/v1/me/devices")
+      .then((r) => r.devices ?? []);
+  }
+
+  /** The switches. An absent (kind, channel) is ENABLED — a person who has
+   *  never opened the settings page wants their alerts. */
+  notificationPrefs() {
+    return this.request<{ prefs: NotificationPref[] }>("/api/v1/me/notification-prefs")
+      .then((r) => r.prefs ?? []);
+  }
+
+  /** Turns one kind on or off. Transactional e-mail (kind "auth") has no
+   *  switch, and the service refuses the attempt with a 400. */
+  setNotificationPref(body: { kind: NotificationKind; channel: NotificationChannel; enabled: boolean }) {
+    return this.request<{ prefs: NotificationPref[] }>("/api/v1/me/notification-prefs", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }).then((r) => r.prefs ?? []);
+  }
+
+  // ── the sell wizard's category suggestion (trust-service) ──
+
+  /** Asks for a category suggestion while the seller is still filling the
+   *  form: the title (a keyword match) plus, when a photo is uploaded, the
+   *  photo itself. Never blocks anything — the answer is a suggestion. */
+  suggestCategory(title: string, mediaId?: string) {
+    return this.request<CategorySuggestion>("/api/v1/trust/suggest", {
+      method: "POST",
+      body: JSON.stringify({ title, media_id: mediaId ?? "" }),
+    });
+  }
+
+  /** "I kept the suggestion" — the counter that says whether the model helps.
+   *  Fire and forget: a metric is never worth an error on a seller's screen. */
+  acceptSuggestion(id: string) {
+    return this.request<void>("/api/v1/trust/suggest/" + encodeURIComponent(id) + "/accepted", { method: "POST" });
+  }
+
+  // ── saved searches, the search box's memory, and the listing-page rows ──
+  // (search-service: internal/handler/http.go)
+
+  /** The user's "remind me" searches, newest first. */
+  savedSearches() {
+    return this.request<{ searches: SavedSearch[] }>("/api/v1/me/saved-searches").then((r) => r.searches ?? []);
+  }
+
+  /** Saves the search somebody is looking at. Idempotent by (query, filters):
+   *  pressing "remind me" twice converges on one row. 409 means the cap. */
+  saveSearch(body: { name: string; q: string; filters: SearchFilters }) {
+    return this.request<SavedSearch>("/api/v1/me/saved-searches", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** Renames and/or pauses one. Omitted keys are left alone. */
+  updateSavedSearch(id: string, body: { name?: string; alerts_paused?: boolean }) {
+    return this.request<SavedSearch>("/api/v1/me/saved-searches/" + encodeURIComponent(id), {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteSavedSearch(id: string) {
+    return this.request<void>("/api/v1/me/saved-searches/" + encodeURIComponent(id), { method: "DELETE" });
+  }
+
+  /** The searches this person typed, newest first (empty for an anonymous
+   *  visitor — their list lives in localStorage and is never sent anywhere). */
+  recentSearches() {
+    return this.request<{ searches: RecentSearch[] }>("/api/v1/me/recent-searches").then((r) => r.searches ?? []);
+  }
+
+  recordRecentSearch(body: { q: string; filters: SearchFilters; label: string }) {
+    return this.request<void>("/api/v1/me/recent-searches", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** Forgets ONE entry ("×" in the panel). The whole search travels back
+   *  rather than a hash, so the client never reproduces the server's
+   *  fingerprint — it sends exactly what it was given. */
+  forgetRecentSearch(body: { q: string; filters: SearchFilters }) {
+    return this.request<void>("/api/v1/me/recent-searches/forget", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  clearRecentSearches() {
+    return this.request<void>("/api/v1/me/recent-searches", { method: "DELETE" });
+  }
+
+  /** Listings like this one (same leaf category, ±40 % price), excluding it.
+   *  An empty list means "no row": the server answers with nothing for a single
+   *  hit, because one card is a stray rather than a carousel. */
+  similarListings(id: string, limit = 12) {
+    return this.request<{ items: Listing[] }>("/api/v1/search/similar" + GatewayClient.qs({ id, limit }))
+      .then((r) => r.items ?? []);
+  }
+
+  /** The recently viewed listings as CARDS, in view order — one bounded index
+   *  query instead of a request per id. */
+  viewedFull(limit = 12) {
+    return this.request<{ items: Listing[] }>("/api/v1/me/viewed" + GatewayClient.qs({ full: 1, limit }))
+      .then((r) => r.items ?? []);
+  }
+
+  /** Cards for specific ids (public). Used for the recently-viewed row of a
+   *  visitor who is not signed in: the ids are their own, kept in this browser,
+   *  and the cards come from the public browse endpoint. */
+  listingsByIds(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve<Listing[]>([]);
+    return this.request<{ listings: Listing[] }>("/api/v1/listings" + GatewayClient.qs({ ids: ids.join(",") }))
+      .then((r) => r.listings ?? []);
   }
 }
 

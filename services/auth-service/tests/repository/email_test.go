@@ -214,32 +214,34 @@ func TestEmailVerificationAndPasswordWrites(t *testing.T) {
 	}
 }
 
-// TestExistingAccountsWereBackfilledAsVerified is the migration this feature
-// cannot land without: every account that predates verification is verified, or
-// the gate would stop every existing user from publishing and messaging.
-func TestExistingAccountsWereBackfilledAsVerified(t *testing.T) {
-	repo, pool := newTestRepo(t), tokenPool(t)
+// TestBootingDoesNotVerifyAnybody pins the thing that is easy to reintroduce.
+// initSchema runs on EVERY start (dbutil.InitSchema executes the whole slice),
+// so anything in it has to be safe to run again — and "mark the unverified as
+// verified" is not, however idempotent its WHERE clause looks. An account that
+// had never confirmed its address used to be confirmed by the next restart of
+// this service, which dissolved the gate it belongs to; this test fails if that
+// comes back.
+func TestBootingDoesNotVerifyAnybody(t *testing.T) {
+	pool := tokenPool(t) // the raw pool: the row has to exist BEFORE the schema runs
 	ctx := context.Background()
-	email := fmt.Sprintf("test-email-backfill-%d@example.com", time.Now().UnixNano())
-	// A row inserted the way the pre-verification schema left it: no value at all.
+	email := fmt.Sprintf("test-unverified-%d@example.com", time.Now().UnixNano())
+	// A row the way an unconfirmed e-mail signup leaves it.
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO users (id, email, name, account_type, created_at) VALUES ($1, $2, 'Old', 'person', NOW() - INTERVAL '90 days')`,
-		"test-email-backfill", email); err != nil {
+		`INSERT INTO users (id, email, name, account_type, created_at, email_verified_at)
+		 VALUES ($1, $2, 'Old', 'person', NOW() - INTERVAL '90 days', NULL)
+		 ON CONFLICT (id) DO UPDATE SET email_verified_at = NULL`,
+		"test-unverified-boot", email); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	if _, err := pool.Exec(ctx,
-		`UPDATE users SET email_verified_at = created_at WHERE id = 'test-email-backfill' AND email_verified_at IS NULL`); err != nil {
-		t.Fatalf("backfill: %v", err)
-	}
-	u, err := repo.GetUserByID(ctx, "test-email-backfill")
+
+	repo := newTestRepo(t) // ← this boots the schema, which is what is under test
+
+	u, err := repo.GetUserByID(ctx, "test-unverified-boot")
 	if err != nil || u == nil {
 		t.Fatalf("get: %v (%v)", u, err)
 	}
-	if !u.EmailVerified() {
-		t.Fatal("an account that predates verification must count as verified")
-	}
-	if u.EmailVerifiedAt.Sub(u.CreatedAt) > time.Second {
-		t.Fatal("the backfill sets the confirmation to when the account was created")
+	if u.EmailVerified() {
+		t.Fatal("booting verified an account that never confirmed its address")
 	}
 }
 

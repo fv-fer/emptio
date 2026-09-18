@@ -9,10 +9,18 @@ import { ApiError } from "@emptio/api";
 import { AUTH_EVENT, NAME_KEY, clearTokens, sessionValid } from "@/lib/auth";
 import { gwClient } from "@/lib/gateway";
 import {
-  BRAND_NAME, NAV_ACCOUNT_ARIA_LABEL, NAV_MESSAGES, NAV_SELL,
-  SEARCH_ARIA_LABEL, SEARCH_PLACEHOLDER, SIGN_IN,
-  TAB_ACCOUNT, TAB_CHATS, TAB_HOME, TAB_SEARCH, TAB_SELL,
+  BRAND_NAME,
+  NAV_ACCOUNT_ARIA_LABEL,
+  NAV_MESSAGES,
+  NAV_SELL,
+  SIGN_IN,
+  TAB_ACCOUNT,
+  TAB_CHATS,
+  TAB_HOME,
+  TAB_SEARCH,
+  TAB_SELL,
 } from "@emptio/i18n";
+import { NavSearch } from "@/components/nav-search";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -120,10 +128,10 @@ export function TopNav() {
             <BrandMark />
             {BRAND_NAME}<em>.</em>
           </Link>
-          <form className="nav-search" action="/search" role="search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input type="search" name="q" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_ARIA_LABEL} />
-          </form>
+          {/* The box and its recent-search panel (components/nav-search.tsx).
+              It is still a form that submits `?q=`; the panel only replaces the
+              value when somebody picks a row. */}
+          <NavSearch />
           <nav className="nav-links">
             <Link href={signedIn ? "/messages" : "/auth"} className="nav-item hide-m" aria-current={signedIn ? current("/messages") : undefined}>
               {NAV_MESSAGES}

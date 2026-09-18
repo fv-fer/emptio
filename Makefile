@@ -1,8 +1,8 @@
 COMPOSE := docker compose
 SERVICES := $(wildcard services/*/.)
-TOPICS := listings.created listings.updated listings.status_changed listings.reported sales.confirmed user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq auth-service-dlq
+TOPICS := listings.created listings.updated listings.status_changed listings.reported sales.confirmed user.viewed users.created users.updated media.processed messages.created payments.escrow_created payments.escrow_settled payments.payout_completed trust.flagged trust.category_suggested taxonomy.changed notifications.requested search_alert_matched search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq auth-service-dlq notification-service-dlq notification-service-alerts-dlq notification-service-users-dlq
 
-.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas build run maps maps-assets
+.PHONY: up down ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas sms-dev build run maps maps-assets
 
 up: maps-assets ## start all infra + services (incl. the map tiles), then create databases + topics
 	$(COMPOSE) up -d --wait --build
@@ -33,7 +33,7 @@ topics: ## create Kafka topics (idempotent, 3 partitions, auto-create is off)
 	done
 
 db: ## create per-service databases (idempotent)
-	@for db in auth listings media messaging payments search trust; do \
+	@for db in auth listings media messaging payments search trust notifications; do \
 		docker compose exec -T postgres psql -U emptio -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$db'" | grep -q 1 \
 			|| docker compose exec -T postgres psql -U emptio -d postgres -c "CREATE DATABASE $$db"; \
 	done
@@ -119,8 +119,21 @@ tidy:
 
 gen-schemas: ## copy canonical schemas into the shared avro package
 	mkdir -p internal/go/pkg/avro/schemas
+# Clear first: `//go:embed schemas/*.avsc` would otherwise keep embedding a copy
+# of a schema that was renamed or deleted in schemas/.
+	rm -f internal/go/pkg/avro/schemas/*.avsc
 	cp schemas/*.avsc internal/go/pkg/avro/schemas/
 	@echo "Schemas synced to internal/go/pkg/avro/schemas/"
+
+sms-dev: ## run the local SMS simulator (host; web inbox :4000, API :4001)
+# The Mailpit of SMS. It runs on the HOST rather than in compose for the same
+# reason the vision model does: it stands in for a third-party service, and the
+# point of it is that the code path through a real HTTP gateway is exercised.
+# Installed into bin/ (gitignored) with a cache inside the repo, because the
+# user-level npm cache is not always writable.
+	@test -d bin/smsdev/node_modules || npm install --prefix bin/smsdev \
+		--cache bin/npm-cache --no-audit --no-fund @relay-works/sms-dev
+	node bin/smsdev/node_modules/@relay-works/sms-dev/dist/cli.js start
 
 build:
 	$(COMPOSE) build

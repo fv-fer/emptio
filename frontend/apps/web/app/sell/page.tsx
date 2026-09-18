@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { AttributeField, Category, DurationOption, Listing, ListingCondition, LocationNode, PinSource, Street, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
+import type { AttributeField, Category, CategorySuggestion, DurationOption, Listing, ListingCondition, LocationNode, PinSource, Street, VehicleEngine, VehicleManufacturer, VehicleModel } from "@emptio/api";
 import { ApiError } from "@emptio/api";
 import { price as formatPrice } from "@emptio/api";
 import { radiusKmFor } from "@emptio/geo";
@@ -31,6 +31,7 @@ import {
   SELL_PIN_STATE_APPROX, SELL_REQUIRED_LEGEND, SELL_REVIEW_HINT,
   SELL_STREET_NO_MATCH, SELL_STREET_SUGGEST_ARIA, SELL_STREET_SUGGEST_HINT,
   SELL_REVIEW_TITLE, SELL_STEPS,
+  SELL_SUGGEST_LABEL, SELL_SUGGEST_FROM_PHOTO, SELL_SUGGEST_CHANGE, SELL_SUGGEST_DISMISS,
   daysLabel, DURATION_COMING_SOON, DURATION_FREE, DURATION_HEADING,
   DURATION_LABEL_UNLIMITED, REVIEW_DURATION_LABEL,
   SELL_TITLE_ERROR, SELL_TITLE_HINT, SELL_TITLE_LABEL, SELL_TITLE_PLACEHOLDER,
@@ -84,6 +85,25 @@ interface Photo { id: string; url?: string; status: "uploading" | "ready" | "fai
 
 export default function SellPage() {
   const [step, setStep] = useState(0);
+
+  // ── the category suggestion (docs/plans/…-and-vision.md §5) ──────────────
+  // Asked for ONCE per wizard, in the background, as soon as there is a photo
+  // and a title: the model on the other machine is a suggestion machine, and
+  // nothing here waits for it. `manualPick` is the rule that it PRE-SELECTS and
+  // never overrides — once somebody chooses a category by hand, the chip is
+  // gone for this session.
+  const [suggestion, setSuggestion] = useState<CategorySuggestion | null>(null);
+  // The answer, readable from the effect below without depending on state (a
+  // dependency on `suggestion` would re-run the effect on every render).
+  const suggestionRef = useRef<CategorySuggestion | null>(null);
+  // "" (nothing asked), "photo-only" (the first ask went out before a title
+  // existed) or "with-title" (asked with the words too). The middle state is
+  // what allows exactly one more ask.
+  const suggestAsked = useRef<"" | "photo-only" | "with-title">("");
+  const categorySuggestSeq = useRef(0);
+  const manualPick = useRef(false);
+  const suggestionApplied = useRef(false);
+  const suggestionAccepted = useRef(false);
   const [title, setTitle] = useState("");
   const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState("");
@@ -345,8 +365,10 @@ export default function SellPage() {
   /** Whether the category opens into deeper levels. */
   const hasKids = (c: Category) => childrenOf(c.id).length > 0;
 
-  /** Drills one level down (or picks, for a leaf). */
+  /** Drills one level down (or picks, for a leaf). Every call here is a
+   *  person's own move, which is what retires the suggestion chip. */
   function open(cat: Category) {
+    manualPick.current = true;
     if (hasKids(cat)) {
       setPath([]); // leaving the current branch clears the pick
       setBrowse((b) => [...b, cat]);
@@ -373,23 +395,96 @@ export default function SellPage() {
    *  attribute grid renders, so nothing shifts once it is on screen), then
    *  the attribute schema. */
   async function selectLeaf(cat: Category) {
+    await selectChain([...browse, cat]);
+  }
+
+  /** The same, for a whole chain — which is what a SUGGESTION is: a leaf whose
+   *  ancestors have to be put back on the breadcrumbs. */
+  async function selectChain(chain: Category[]) {
+    const leaf = chain[chain.length - 1];
+    if (!leaf) return;
     const seq = ++reqSeq.current;
     resetVehicle();
-    setPath([...browse, cat]);
+    setBrowse(chain.slice(0, -1));
+    setPath(chain);
     setAttrValues({});
-    await loadVehicleMakes(cat.id, seq);
+    await loadVehicleMakes(leaf.id, seq);
     try {
-      const defs = await gw.categoryAttributes(cat.id);
+      const defs = await gw.categoryAttributes(leaf.id);
       if (seq === reqSeq.current) setAttrs(defs);
     } catch {
       if (seq === reqSeq.current) setAttrs([]);
     }
   }
 
+  /** The ancestry of a category id, from the flat list the page already has. */
+  function chainFor(id: string): Category[] {
+    const byId = new Map(cats.map((c) => [c.id, c]));
+    const chain: Category[] = [];
+    for (let cur = byId.get(id); cur; cur = cur.parent_id ? byId.get(cur.parent_id) : undefined) {
+      chain.unshift(cur);
+      if (chain.length > 8) break; // a cycle in the data: stop
+    }
+    return chain;
+  }
+
   // When the drill moves to another level, pin the picker to the viewport.
   useEffect(() => {
     if (step === 1) catPanel.current?.scrollIntoView({ block: "start" });
   }, [step, browse]);
+
+  /** Asks for a category suggestion as soon as there is anything to ask about:
+   *  a photo (the model looks at it) or a title (the keywords).
+   *
+   *  At most twice per wizard — the first ask may go out before the seller has
+   *  typed a title, and the words deserve one more chance once they exist. Both
+   *  asks are cheap: with a photo, the second is answered from the server's
+   *  (media, taxonomy) cache. Never blocking, and its failure is silence: the
+   *  model PC is allowed to be off, and a seller must not see anything about
+   *  it. */
+  useEffect(() => {
+    const photo = photos.find((p) => p.status === "ready") ?? null;
+    const words = title.trim();
+    if (!photo && !words) return;
+    if (!cats.length) return;
+    const already = suggestAsked.current;
+    // At most one retry, and only to add a title the first ask did not have —
+    // and only when that first ask had nothing to say. A confident answer about
+    // the photo is already the answer.
+    if (already && !(already === "photo-only" && words && !suggestionRef.current)) return;
+    suggestAsked.current = words ? "with-title" : "photo-only";
+    const seq = ++categorySuggestSeq.current;
+    gw.suggestCategory(words, photo?.id)
+      .then((answer) => {
+        if (seq !== categorySuggestSeq.current || !answer.suggested_category) return;
+        suggestionRef.current = answer;
+        setSuggestion(answer);
+      })
+      .catch(() => { /* no suggestion this time — the picker is right there */ });
+  }, [photos, title, cats.length, gw]);
+
+  /** The suggestion PRE-SELECTS, once, and only when the person has not chosen
+   *  anything: a suggestion that overrides a choice is a bug, not a feature. */
+  useEffect(() => {
+    if (step !== 1 || !suggestion || suggestionApplied.current || manualPick.current) return;
+    if (path.length > 0) return;
+    const chain = chainFor(suggestion.suggested_category);
+    if (chain.length === 0) {
+      // An id that is not in the taxonomy this page loaded (a category removed
+      // between the suggestion and now): show nothing rather than invent one.
+      setSuggestion(null);
+      return;
+    }
+    suggestionApplied.current = true;
+    void selectChain(chain);
+  }, [step, suggestion, path.length, cats]);
+
+  /** "Promijeni": dismiss it and start over, by hand. */
+  function dismissSuggestion() {
+    setSuggestion(null);
+    setPath([]);
+    setBrowse([]);
+  }
 
   /** County pick resets the city/neighbourhood chain below it. */
   function pickCounty(id: string) {
@@ -773,6 +868,24 @@ export default function SellPage() {
           <h3 style={{ marginBottom: 2 }}>{SELL_PICK_CATEGORY_TITLE}</h3>
           <p className="hint" style={{ margin: "0 0 16px" }}>{SELL_PICK_CATEGORY_HINT}</p>
 
+          {/* The suggestion, when there is one. It is a chip and not a dialog:
+              the picker below is already showing the answer, and this only
+              explains WHY it is filled in — which is the honest thing to do
+              when a photograph was involved. */}
+          {suggestion && !manualPick.current && suggestionApplied.current && path.length > 0 ? (
+            <div className="cat-suggest" role="status">
+              <span className="cat-suggest-star" aria-hidden="true">✨</span>
+              <span className="cat-suggest-text">
+                {SELL_SUGGEST_LABEL}: <strong>{path[path.length - 1].name}</strong>
+                {suggestion.source === "vision" ? <span className="meta"> · {SELL_SUGGEST_FROM_PHOTO}</span> : null}
+              </span>
+              <button type="button" className="change-link" onClick={dismissSuggestion}>{SELL_SUGGEST_CHANGE}</button>
+              <button type="button" className="change-link cat-suggest-dismiss" onClick={() => { setSuggestion(null); manualPick.current = true; }}>
+                {SELL_SUGGEST_DISMISS}
+              </button>
+            </div>
+          ) : null}
+
           {(browse.length > 0 || path.length > 0) && (
             <div className="crumbs" aria-live="polite">
               {(path.length > 0 ? path : browse).map((c, i, chain) => (
@@ -1079,7 +1192,23 @@ export default function SellPage() {
           {GATES[step] ? (canContinue ? "" : GATES[step]) : ""}
         </p>
         {step < 4 ? (
-          <button type="button" className="btn btn-primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>{CONTINUE_BUTTON}</button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!canContinue}
+            onClick={() => {
+              // Leaving the category step with the suggested category still
+              // chosen is "I kept it" — the one signal that says whether the
+              // model helps. Reported once, and its failure is silent.
+              if (step === 1 && suggestion && suggestion.id && suggestionApplied.current &&
+                  !manualPick.current && !suggestionAccepted.current &&
+                  path[path.length - 1]?.id === suggestion.suggested_category) {
+                suggestionAccepted.current = true;
+                gw.acceptSuggestion(suggestion.id).catch(() => undefined);
+              }
+              setStep(step + 1);
+            }}
+          >{CONTINUE_BUTTON}</button>
         ) : (
           <button type="button" className="btn btn-primary" disabled={!canContinue || publishing} onClick={() => void publish()}>
             {publishing ? PUBLISHING_STATUS : PUBLISH_AD_BUTTON}

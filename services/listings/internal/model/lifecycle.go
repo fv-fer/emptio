@@ -192,8 +192,14 @@ type BrowseQuery struct {
 	// page reads. It is not a privilege: the same visibility rule applies, so it
 	// only ever returns listings that are advertised to anybody.
 	SellerID string
-	Limit    int
-	Now      time.Time
+	// IDs narrows the board to specific listings — how the listing page's
+	// "Nedavno pregledano" row resolves the ids an anonymous browser kept into
+	// cards, in one request instead of one per id. Bounded by the handler (20);
+	// the visibility rule still applies, so an id for a listing nobody may see
+	// simply comes back missing.
+	IDs   []string
+	Limit int
+	Now   time.Time
 	// BeforeCreatedAt / BeforeID are the cursor. A nil BeforeCreatedAt means
 	// "first page".
 	BeforeCreatedAt *time.Time

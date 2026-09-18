@@ -1,0 +1,6 @@
+{{/* SMS: keep this copy ASCII-only and short. Croatian diacritics (č, ć, ž, š, đ)
+     force the whole message into UCS-2, where a segment is 70 characters instead
+     of 160 — so one č can turn one message into two. Phrase it so no diacritic is
+     needed rather than misspelling the word. */}}
+{{.Brand}}: kod za potvrdu broja je {{.Code}}
+Vrijedi 10 minuta. Ako niste vi, zanemarite ovu poruku.

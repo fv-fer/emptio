@@ -257,7 +257,14 @@ func (r *PostgresRepository) UpdateProfile(ctx context.Context, id string, name,
 	}
 	if phone != nil {
 		args = append(args, nilString(*phone))
-		sets = append(sets, fmt.Sprintf("phone = $%d", len(args)))
+		// Setting the number and retiring its verification are one statement, and
+		// the comparison reads the OLD row (every SET expression sees the row as
+		// it was): saving a DIFFERENT number clears phone_verified_at, re-saving
+		// the same one keeps it. Without this, editing the phone on the settings
+		// page would leave a "verified" badge on a number nobody ever confirmed.
+		sets = append(sets,
+			fmt.Sprintf("phone = $%d", len(args)),
+			fmt.Sprintf("phone_verified_at = CASE WHEN phone IS DISTINCT FROM $%d THEN NULL ELSE phone_verified_at END", len(args)))
 	}
 	if showPhone != nil {
 		args = append(args, *showPhone)
@@ -322,18 +329,24 @@ func (r *PostgresRepository) ClearProviderLink(ctx context.Context, id, provider
 	return r.scanUserBy(ctx, query, id)
 }
 
-// --- e-mail verification, password resets and address changes ---------------
+// --- e-mail verification, password resets, address changes and phone codes ---
 //
 // The token table holds hashes, never tokens. Everything below works on a hash,
 // so nothing in this service can print a working link by accident.
+//
+// The phone code is the one flow that cannot be looked up by its hash: a bcrypt
+// hash carries its own salt, so the same six digits hash differently every time.
+// That row is found by (user, phone, purpose) instead, and the code is compared
+// against the stored hash.
 
 // tokenColumns keeps the read paths in step with the table, like userColumns.
-const tokenColumns = `id, user_id, purpose, token_hash, email, expires_at, used_at, created_at`
+const tokenColumns = `id, user_id, purpose, token_hash, email, phone, attempts, expires_at, used_at, created_at`
 
 func scanToken(row pgx.Row) (*model.AuthToken, error) {
 	var t model.AuthToken
 	var usedAt *time.Time
-	err := row.Scan(&t.ID, &t.UserID, &t.Purpose, &t.TokenHash, &t.Email, &t.ExpiresAt, &usedAt, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.UserID, &t.Purpose, &t.TokenHash, &t.Email, &t.Phone, &t.Attempts,
+		&t.ExpiresAt, &usedAt, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -346,7 +359,8 @@ func scanToken(row pgx.Row) (*model.AuthToken, error) {
 
 // CreateToken stores a new one-time token, first invalidating the unused tokens
 // of the same purpose for that user: "send it again" must not leave two live
-// links in two inboxes.
+// links in two inboxes — or two live codes for one number, which would make the
+// one the person read first stop working.
 func (r *PostgresRepository) CreateToken(ctx context.Context, t *model.AuthToken) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -360,8 +374,9 @@ func (r *PostgresRepository) CreateToken(ctx context.Context, t *model.AuthToken
 		return fmt.Errorf("invalidate tokens: %w", err)
 	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO auth_tokens (`+tokenColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		t.ID, t.UserID, t.Purpose, t.TokenHash, t.Email, t.ExpiresAt, t.UsedAt, t.CreatedAt); err != nil {
+		`INSERT INTO auth_tokens (`+tokenColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		t.ID, t.UserID, t.Purpose, t.TokenHash, t.Email, t.Phone, t.Attempts,
+		t.ExpiresAt, t.UsedAt, t.CreatedAt); err != nil {
 		return fmt.Errorf("insert token: %w", err)
 	}
 	return tx.Commit(ctx)
@@ -371,6 +386,55 @@ func (r *PostgresRepository) CreateToken(ctx context.Context, t *model.AuthToken
 // an expired or already-used one means (one sentence, always).
 func (r *PostgresRepository) TokenByHash(ctx context.Context, hash string) (*model.AuthToken, error) {
 	return scanToken(r.pool.QueryRow(ctx, `SELECT `+tokenColumns+` FROM auth_tokens WHERE token_hash = $1`, hash))
+}
+
+// LivePhoneToken returns the newest code still in play for one (user, number):
+// unused and unexpired, or nothing. It is the lookup the phone flow needs in
+// place of a hash lookup — see the note at the top of this section.
+func (r *PostgresRepository) LivePhoneToken(ctx context.Context, userID, phone string) (*model.AuthToken, error) {
+	return scanToken(r.pool.QueryRow(ctx,
+		`SELECT `+tokenColumns+` FROM auth_tokens
+		  WHERE user_id = $1 AND phone = $2 AND purpose = $3
+		    AND used_at IS NULL AND expires_at > NOW()
+		  ORDER BY created_at DESC LIMIT 1`,
+		userID, phone, model.TokenPurposeVerifyPhone))
+}
+
+// FailPhoneToken counts one wrong guess and reports the new total. The
+// increment is in SQL because two guesses racing in two requests must not both
+// read the same number: the caller burns the code when the count reaches its
+// limit, and a lost update would hand out a free guess.
+func (r *PostgresRepository) FailPhoneToken(ctx context.Context, id string) (int, error) {
+	var attempts int
+	if err := r.pool.QueryRow(ctx,
+		`UPDATE auth_tokens SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts`,
+		id).Scan(&attempts); err != nil {
+		return 0, fmt.Errorf("count failed attempt: %w", err)
+	}
+	return attempts, nil
+}
+
+// CountPhoneCodesSince counts recent codes for one NUMBER, which is the rate
+// limit that matters: the number is what costs money and what an attacker would
+// use as a free SMS pump.
+func (r *PostgresRepository) CountPhoneCodesSince(ctx context.Context, phone string, since time.Time) (int, error) {
+	var n int
+	if err := r.pool.QueryRow(ctx,
+		`SELECT count(*) FROM auth_tokens
+		  WHERE phone = $1 AND purpose = $2 AND created_at >= $3`,
+		phone, model.TokenPurposeVerifyPhone, since).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count phone codes: %w", err)
+	}
+	return n, nil
+}
+
+// MarkPhoneVerified makes the verified number the account's number. Both halves
+// are one statement on purpose: a phone that is stored but not verified, or
+// verified but not stored, is a state nothing else in the platform expects.
+func (r *PostgresRepository) MarkPhoneVerified(ctx context.Context, userID, phone string) (*model.User, error) {
+	return r.scanUserBy(ctx,
+		`UPDATE users SET phone = $2, phone_verified_at = NOW()
+		  WHERE id = $1 RETURNING `+userColumns, userID, phone)
 }
 
 // ConsumeToken marks a token used, but only if it is still unused — the UPDATE

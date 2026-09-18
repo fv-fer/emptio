@@ -8,6 +8,7 @@ import { MessageSeller } from "@/components/message-seller";
 import { RecordView } from "@/components/record-view";
 import { AttrIcon } from "@/components/attr-icon";
 import { ListingLocationMap } from "@/components/listing-location-map";
+import { ListingRows } from "@/components/listing-rows";
 import { ListingStateBanner } from "@/components/listing-state-banner";
 import { OwnerListingBar } from "@/components/owner-listing-bar";
 import { ReportListing } from "@/components/report-listing-dialog";
@@ -136,6 +137,15 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <p className="meta" style={{ fontSize: 11.5 }}>{SAFETY_NOTE}</p>
         </aside>
       </div>
+
+      {/* Two rows under the listing: what else looks like this, and what this
+          reader has already looked at. They are part of a LIVE listing page, so
+          an expired, suspended or removed one shows neither — the page is a
+          notice then, not a shop window. A sold listing keeps them: it is still
+          readable during its grace window, and its neighbours are still useful. */}
+      {state === "active" || state === "sold" ? (
+        <ListingRows listingId={l.id} categoryId={l.category_id} />
+      ) : null}
 
       {/* Reporting lives at the very bottom of the page, under the location
           card: it is the last thing here, and it should read that way. In the

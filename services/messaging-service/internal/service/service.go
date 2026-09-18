@@ -149,12 +149,24 @@ func (s *Service) summaries(ctx context.Context, userID string, convs []*model.C
 	out := make([]*model.ConversationSummary, 0, len(convs))
 	for _, c := range convs {
 		out = append(out, &model.ConversationSummary{
-			Conversation: *c,
-			LastMessage:  last[c.ID],
-			UnreadCount:  unread[c.ID],
+			Conversation:  *c,
+			LastMessage:   last[c.ID],
+			LastMessageAt: activityAt(c, last[c.ID]),
+			UnreadCount:   unread[c.ID],
 		})
 	}
 	return out, nil
+}
+
+// activityAt is when a conversation last moved — the same expression the list is
+// ordered and paged by (see the repository), computed from the row instead of
+// taken from SQL so the two cannot drift: a thread nobody wrote in moved when it
+// was created.
+func activityAt(c *model.Conversation, last *model.Message) time.Time {
+	if last != nil {
+		return last.CreatedAt
+	}
+	return c.CreatedAt
 }
 
 // MarkRead records that the caller has read a conversation. Participants only —
@@ -225,8 +237,12 @@ func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text,
 	// Writing to a stranger is the other half of the abuse the verification gate
 	// exists for (publishing a listing is the first). Reading everything stays
 	// open to the account; only this write is refused, and the sentence says why.
+	//
+	// Its own error code, not a plain 403: the client that gets this one has a
+	// move (trade the token in — the claim rides in it — and send again), and it
+	// has to be able to tell this refusal from "that conversation is not yours".
 	if present, verified := sharedauth.VerifiedFromContext(ctx); present && !verified {
-		return nil, sharederrors.ErrForbidden("potvrdite e-poštu prije slanja poruka")
+		return nil, sharederrors.ErrEmailUnverified("potvrdite e-poštu prije slanja poruka")
 	}
 	if text == "" || strings.TrimSpace(text) == "" {
 		return nil, sharederrors.ErrInvalidInput("text is required")

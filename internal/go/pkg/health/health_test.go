@@ -81,3 +81,75 @@ func TestMetricsHandlerEmitsRequestCounters(t *testing.T) {
 		t.Errorf("missing svc-b GET 404 counter: %s", body)
 	}
 }
+
+// TestLabelledCountersGaugesAndHistograms: these three types are the contract
+// the Grafana panels read, so their exact text format is pinned here. A metric
+// that stops being exported is a panel that silently goes blank.
+func TestLabelledCountersGaugesAndHistograms(t *testing.T) {
+	// Registered at package scope in a real service; here the names are ones no
+	// other test uses, because the registry is process-wide and permanent.
+	vector := sharedhealth.NewCounterVec("emptio_test_calls_total", "Calls by outcome.", "outcome")
+	gauge := sharedhealth.NewGauge("emptio_test_up", "1 when up.")
+	hist := sharedhealth.NewHistogram("emptio_test_seconds", "How long.", []float64{0.5, 1})
+
+	vector.Add("ok", 2)
+	vector.Add("timeout", 1)
+	// A second increment must add to the same label, not replace it.
+	vector.Add("ok", 3)
+	gauge.Set(1)
+	hist.Observe(0.25)
+	hist.Observe(2)
+
+	body := renderMetrics(t)
+	for _, want := range []string{
+		`emptio_test_calls_total{outcome="ok"} 5`,
+		`emptio_test_calls_total{outcome="timeout"} 1`,
+		"# TYPE emptio_test_calls_total counter",
+		"emptio_test_up 1",
+		"# TYPE emptio_test_up gauge",
+		`emptio_test_seconds_bucket{le="0.5"} 1`,
+		`emptio_test_seconds_bucket{le="1"} 1`,
+		`emptio_test_seconds_bucket{le="+Inf"} 2`,
+		"emptio_test_seconds_sum 2.25",
+		"emptio_test_seconds_count 2",
+		"# TYPE emptio_test_seconds histogram",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("metrics are missing %q:\n%s", want, body)
+		}
+	}
+
+	// A label with no samples must not be invented, and an empty family must
+	// not be exported at all: `metric{} 0` lines make a panel look like it has
+	// data when it has none.
+	if vector.Value("error") != 0 {
+		t.Fatalf("an unrecorded label = %d, want 0", vector.Value("error"))
+	}
+	empty := sharedhealth.NewCounterVec("emptio_test_empty_total", "Never incremented.", "kind")
+	if strings.Contains(renderMetrics(t), "emptio_test_empty_total{") {
+		t.Fatal("an empty counter family was exported")
+	}
+	_ = empty
+}
+
+// TestGaugeGoesDown: a gauge is the only one of the three that may decrease,
+// which is what makes it right for a health probe.
+func TestGaugeGoesDown(t *testing.T) {
+	g := sharedhealth.NewGauge("emptio_test_probe", "1 when the probe answers.")
+	g.Set(1)
+	if !strings.Contains(renderMetrics(t), "emptio_test_probe 1") {
+		t.Fatal("the gauge did not go up")
+	}
+	g.Set(0)
+	if !strings.Contains(renderMetrics(t), "emptio_test_probe 0") {
+		t.Fatal("the gauge did not go down — a gauge that only counts up is a counter")
+	}
+}
+
+// renderMetrics runs the handler and returns its body.
+func renderMetrics(t *testing.T) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	sharedhealth.MetricsHandler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	return rec.Body.String()
+}
