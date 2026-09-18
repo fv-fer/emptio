@@ -80,6 +80,11 @@ type mockRepo struct {
 	lastPending   string
 	lastPassword  string
 	emailVerified int
+
+	// The phone code: the number the verification wrote, and how many times it
+	// was asked to.
+	verifiedPhone string
+	phoneVerified int
 }
 
 func (m *mockRepo) CreateUser(_ context.Context, u *model.User) error {
@@ -187,6 +192,55 @@ func (m *mockRepo) CountTokensSince(_ context.Context, email, purpose string, si
 		}
 	}
 	return n, nil
+}
+
+// LivePhoneToken answers the newest live code for one (user, number), like the
+// SQL does — a bcrypt hash cannot be looked up, so this is how the phone flow
+// finds its row.
+func (m *mockRepo) LivePhoneToken(_ context.Context, userID, phone string) (*model.AuthToken, error) {
+	for i := len(m.tokens) - 1; i >= 0; i-- {
+		t := m.tokens[i]
+		if t.UserID == userID && t.Phone == phone && t.Purpose == model.TokenPurposeVerifyPhone &&
+			t.UsedAt == nil && t.ExpiresAt.After(time.Now().UTC()) {
+			cp := *t
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepo) FailPhoneToken(_ context.Context, id string) (int, error) {
+	for i, t := range m.tokens {
+		if t.ID == id {
+			m.tokens[i].Attempts++
+			return m.tokens[i].Attempts, nil
+		}
+	}
+	return 0, nil
+}
+
+func (m *mockRepo) CountPhoneCodesSince(_ context.Context, phone string, since time.Time) (int, error) {
+	n := 0
+	for _, t := range m.tokens {
+		if t.Phone == phone && t.Purpose == model.TokenPurposeVerifyPhone && !t.CreatedAt.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (m *mockRepo) MarkPhoneVerified(_ context.Context, _, phone string) (*model.User, error) {
+	if m.writeUserErr != nil {
+		return nil, m.writeUserErr
+	}
+	m.phoneVerified++
+	m.verifiedPhone = phone
+	if u := m.writeUser; u != nil {
+		now := time.Now().UTC()
+		u.Phone = phone
+		u.PhoneVerifiedAt = &now
+	}
+	return m.writeUser, nil
 }
 
 func (m *mockRepo) MarkEmailVerified(_ context.Context, _ string) (*model.User, error) {
@@ -321,36 +375,43 @@ func newSvcWithNotifier(repo *mockRepo, pub *mockPub, n service.Notifier) *servi
 	})
 }
 
-// mockNotifier records what would have been mailed, and the tokens, which is the
-// only place they exist in a test.
+// mockNotifier records what the notification service would have been asked to
+// send, and the tokens, which is the only place they exist in a test.
 type mockNotifier struct {
 	verifyTo, verifyToken []string
 	resetTo, resetToken   []string
 	changeTo, changeToken []string
 	providerTo            []string
+	phoneTo, phoneCode    []string
 	err                   error
 }
 
-func (m *mockNotifier) VerifyEmail(_ context.Context, to, _, token string) error {
+func (m *mockNotifier) VerifyEmail(_ context.Context, _, to, _, token string) error {
 	m.verifyTo = append(m.verifyTo, to)
 	m.verifyToken = append(m.verifyToken, token)
 	return m.err
 }
 
-func (m *mockNotifier) ResetPassword(_ context.Context, to, _, token string) error {
+func (m *mockNotifier) ResetPassword(_ context.Context, _, to, _, token string) error {
 	m.resetTo = append(m.resetTo, to)
 	m.resetToken = append(m.resetToken, token)
 	return m.err
 }
 
-func (m *mockNotifier) ChangeEmail(_ context.Context, to, _, token string) error {
+func (m *mockNotifier) ChangeEmail(_ context.Context, _, to, _, token string) error {
 	m.changeTo = append(m.changeTo, to)
 	m.changeToken = append(m.changeToken, token)
 	return m.err
 }
 
-func (m *mockNotifier) WrongProvider(_ context.Context, to, _, _ string) error {
+func (m *mockNotifier) WrongProvider(_ context.Context, _, to, _, _ string) error {
 	m.providerTo = append(m.providerTo, to)
+	return m.err
+}
+
+func (m *mockNotifier) VerifyPhone(_ context.Context, _, to, _, code string) error {
+	m.phoneTo = append(m.phoneTo, to)
+	m.phoneCode = append(m.phoneCode, code)
 	return m.err
 }
 
@@ -1817,5 +1878,279 @@ func TestRegisterAndForgotUseTheSameCanonicalForm(t *testing.T) {
 	}
 	if len(n.resetTo) != 1 {
 		t.Fatalf("letters = %v, want one — a lookup that misses sends nothing", n.resetTo)
+	}
+}
+
+// --- the phone code ----------------------------------------------------------
+//
+// The phone flow is the one place in this service where the secret is six
+// digits rather than 256 bits, so the tests below are about the things that
+// make six digits enough: the hash is slow, the code dies quickly, five wrong
+// guesses burn it, and the number it proves is the number that gets stored.
+
+// phoneUser is an account with a session but no verified number.
+func phoneUser() *model.User {
+	return &model.User{
+		ID: "u-1", Email: "ana@example.com", Name: "Ana", PasswordHash: "x",
+		Phone: "+385911111111", CreatedAt: time.Now().UTC(),
+	}
+}
+
+func newPhoneSvc(t *testing.T, u *model.User, n service.Notifier) (*mockRepo, *mockPub, *service.Service) {
+	t.Helper()
+	repo := &mockRepo{userByID: u, writeUser: u}
+	pub := &mockPub{}
+	return repo, pub, newSvcWithNotifier(repo, pub, n)
+}
+
+// TestRequestPhoneCodeSendsSixDigitsAndStoresOnlyTheirBcryptHash: the code is
+// drawn, sent, and never kept — what is stored must not be a plain digest of a
+// million-possibility secret.
+func TestRequestPhoneCodeSendsSixDigitsAndStoresOnlyTheirBcryptHash(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{}
+	repo, _, svc := newPhoneSvc(t, u, n)
+
+	if err := svc.RequestPhoneCode(context.Background(), u.ID, "+385 91 234 5678"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	if len(n.phoneTo) != 1 || n.phoneTo[0] != "+385912345678" {
+		t.Fatalf("the code went to %v, want the NORMALIZED number", n.phoneTo)
+	}
+	code := n.phoneCode[0]
+	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+		t.Fatalf("code = %q, want six digits", code)
+	}
+	// The number is NOT the account's yet: proving it is what makes it theirs.
+	if u.Phone != "+385911111111" {
+		t.Fatalf("phone = %q — the number must not be stored before it is proved", u.Phone)
+	}
+	if u.PhoneVerifiedAt != nil {
+		t.Fatal("asking for a code must not verify anything")
+	}
+
+	if len(repo.tokens) != 1 {
+		t.Fatalf("tokens = %d, want 1", len(repo.tokens))
+	}
+	stored := repo.tokens[0]
+	if stored.TokenHash == code {
+		t.Fatal("the code is in the database in plaintext")
+	}
+	sum := sha256.Sum256([]byte(code))
+	if stored.TokenHash == hex.EncodeToString(sum[:]) {
+		t.Fatal("a SHA-256 of a six-digit code is reversible in under a second; it must be bcrypt")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(stored.TokenHash), []byte(code)); err != nil {
+		t.Fatalf("the stored hash does not match the code that was sent: %v", err)
+	}
+	if stored.Purpose != model.TokenPurposeVerifyPhone || stored.Phone != "+385912345678" {
+		t.Fatalf("token = %+v", stored)
+	}
+	if stored.Email != "" {
+		t.Fatalf("email = %q, want empty for a phone code", stored.Email)
+	}
+	if d := time.Until(stored.ExpiresAt); d > 10*time.Minute || d < 9*time.Minute {
+		t.Fatalf("the code lives %v, want ten minutes", d)
+	}
+}
+
+// TestTheCodeMakesTheNumberTheAccountsOwn: verification writes the number AND
+// its timestamp, publishes users.updated, and the code cannot be replayed.
+func TestTheCodeMakesTheNumberTheAccountsOwn(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{}
+	repo, pub, svc := newPhoneSvc(t, u, n)
+	ctx := context.Background()
+
+	if err := svc.RequestPhoneCode(ctx, u.ID, "+385912345678"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	code := n.phoneCode[0]
+
+	got, err := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", code)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if !got.PhoneVerified() || got.Phone != "+385912345678" {
+		t.Fatalf("user = %+v, want the number stored and verified", got)
+	}
+	if repo.phoneVerified != 1 || repo.verifiedPhone != "+385912345678" {
+		t.Fatalf("MarkPhoneVerified calls = %d for %q", repo.phoneVerified, repo.verifiedPhone)
+	}
+	if len(pub.updated) != 1 {
+		t.Fatalf("users.updated published %d times, want 1: the account changed", len(pub.updated))
+	}
+	// The same code again: it was spent once.
+	if _, err := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", code); err == nil {
+		t.Fatal("a spent code must not work twice")
+	}
+}
+
+// TestFiveWrongCodesBurnIt: six digits with unlimited guesses is not a secret.
+func TestFiveWrongCodesBurnIt(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{}
+	_, _, svc := newPhoneSvc(t, u, n)
+	ctx := context.Background()
+
+	if err := svc.RequestPhoneCode(ctx, u.ID, "+385912345678"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	code := n.phoneCode[0]
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	for i := 1; i <= 5; i++ {
+		if _, err := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", wrong); err == nil {
+			t.Fatalf("attempt %d with a wrong code succeeded", i)
+		}
+	}
+	// The sixth attempt is refused even with the RIGHT code: the fifth failure
+	// burned it, and the person has to ask for another message.
+	if _, err := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", code); err == nil {
+		t.Fatal("the code survived five wrong guesses")
+	}
+	if u.PhoneVerifiedAt != nil {
+		t.Fatal("nothing may be verified after five wrong codes")
+	}
+}
+
+// TestAskingForAnotherCodeRetiresTheFirst: two live codes for one number would
+// mean the message the person read first stops working.
+func TestAskingForAnotherCodeRetiresTheFirst(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{}
+	repo, _, svc := newPhoneSvc(t, u, n)
+	ctx := context.Background()
+
+	if err := svc.RequestPhoneCode(ctx, u.ID, "+385912345678"); err != nil {
+		t.Fatalf("first request: %v", err)
+	}
+	first := n.phoneCode[0]
+	// Backdate the stored code so the per-minute limit does not refuse the second
+	// request: that limit is about spending money, not about what is being tested.
+	repo.tokens[0].CreatedAt = time.Now().UTC().Add(-2 * time.Minute)
+	if err := svc.RequestPhoneCode(ctx, u.ID, "+385912345678"); err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	second := n.phoneCode[1]
+	if first == second {
+		t.Skip("the two codes collided by chance; the assertions below need them to differ")
+	}
+
+	if _, err := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", first); err == nil {
+		t.Fatal("the retired code still works")
+	}
+	if _, err := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", second); err != nil {
+		t.Fatalf("the newest code must be the one that works: %v", err)
+	}
+}
+
+// TestAnExpiredOrUnknownCodeIsTheSameSentence: expired, never asked for, and
+// already spent are one answer, because telling them apart tells a guesser which
+// guess was closest.
+func TestAnExpiredOrUnknownCodeIsTheSameSentence(t *testing.T) {
+	u := phoneUser()
+	repo := &mockRepo{userByID: u, writeUser: u, tokens: []*model.AuthToken{{
+		ID: "t-1", UserID: u.ID, Purpose: model.TokenPurposeVerifyPhone, Phone: "+385912345678",
+		TokenHash: "$2a$10$abcdefghijklmnopqrstuv", // never matches anything
+		ExpiresAt: time.Now().UTC().Add(-time.Minute), CreatedAt: time.Now().UTC().Add(-11 * time.Minute),
+	}}}
+	svc := newSvcWithNotifier(repo, &mockPub{}, &mockNotifier{})
+	ctx := context.Background()
+
+	_, expired := svc.VerifyPhoneCode(ctx, u.ID, "+385912345678", "123456")
+	_, unknown := svc.VerifyPhoneCode(ctx, u.ID, "+385999999999", "123456")
+	if expired == nil || unknown == nil {
+		t.Fatalf("expired = %v, unknown = %v", expired, unknown)
+	}
+	if expired.Error() != unknown.Error() {
+		t.Fatalf("the two refusals differ: %q vs %q", expired, unknown)
+	}
+}
+
+// TestTheSameNumberCannotBePumpedForMessages: this endpoint spends money, so a
+// second request inside the minute is refused — and sends nothing.
+func TestTheSameNumberCannotBePumpedForMessages(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{}
+	_, _, svc := newPhoneSvc(t, u, n)
+	ctx := context.Background()
+
+	if err := svc.RequestPhoneCode(ctx, u.ID, "+385912345678"); err != nil {
+		t.Fatalf("first request: %v", err)
+	}
+	err := svc.RequestPhoneCode(ctx, u.ID, "+385912345678")
+	if err == nil {
+		t.Fatal("a second message inside the minute must be refused")
+	}
+	if len(n.phoneTo) != 1 {
+		t.Fatalf("messages = %d, want 1: a refused request must cost nothing", len(n.phoneTo))
+	}
+	var appErr *sharederrors.AppError
+	if !errors.As(err, &appErr) || appErr.HTTPStatus() != 409 {
+		t.Fatalf("err = %v, want a 409 the page can show", err)
+	}
+}
+
+// TestAnAlreadyVerifiedNumberIsAConflict: nothing to prove, and no message sent.
+func TestAnAlreadyVerifiedNumberIsAConflict(t *testing.T) {
+	verified := time.Now().UTC()
+	u := phoneUser()
+	u.Phone = "+385912345678"
+	u.PhoneVerifiedAt = &verified
+	n := &mockNotifier{}
+	_, _, svc := newPhoneSvc(t, u, n)
+
+	err := svc.RequestPhoneCode(context.Background(), u.ID, "+385 91 234 5678")
+	if err == nil {
+		t.Fatal("asking to verify an already-verified number is a conflict")
+	}
+	if len(n.phoneTo) != 0 {
+		t.Fatalf("messages = %d, want 0", len(n.phoneTo))
+	}
+	// A DIFFERENT number on the same account is a normal request.
+	if err := svc.RequestPhoneCode(context.Background(), u.ID, "+385919999999"); err != nil {
+		t.Fatalf("a new number must be verifiable: %v", err)
+	}
+}
+
+// TestAnUnusableNumberIsRefusedBeforeAnythingIsSent: normalization is the
+// domain rule, and a number that cannot be dialled must not cost a message.
+func TestAnUnusableNumberIsRefusedBeforeAnythingIsSent(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{}
+	repo, _, svc := newPhoneSvc(t, u, n)
+
+	for _, bad := range []string{"", "091 234 5678", "not a number", "+385 91 234 56789012345"} {
+		if err := svc.RequestPhoneCode(context.Background(), u.ID, bad); err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
+	}
+	if len(n.phoneTo) != 0 || len(repo.tokens) != 0 {
+		t.Fatal("nothing may be minted or sent for a number that cannot be dialled")
+	}
+}
+
+// TestAFailedSendIsReported: a code that was never delivered must not look like
+// a success, or the person waits for a message that does not exist.
+func TestAFailedSendIsReported(t *testing.T) {
+	u := phoneUser()
+	n := &mockNotifier{err: errors.New("gateway is down")}
+	_, _, svc := newPhoneSvc(t, u, n)
+
+	if err := svc.RequestPhoneCode(context.Background(), u.ID, "+385912345678"); err == nil {
+		t.Fatal("a failed send must be an error")
+	}
+}
+
+// TestAVerifyWithoutASessionIsNotFound: the handler gates on the JWT, and the
+// service still refuses an account it cannot find rather than writing to nobody.
+func TestAVerifyWithoutASessionIsNotFound(t *testing.T) {
+	repo := &mockRepo{}
+	svc := newSvcWithNotifier(repo, &mockPub{}, &mockNotifier{})
+	if _, err := svc.VerifyPhoneCode(context.Background(), "ghost", "+385912345678", "123456"); err == nil {
+		t.Fatal("an unknown account must be a 404, not a silent success")
 	}
 }

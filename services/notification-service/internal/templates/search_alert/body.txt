@@ -1,0 +1,15 @@
+Bok{{if .Name}} {{.Name}}{{end}},
+
+{{newListings .Total}} odgovara vašoj pretrazi "{{.SearchName}}".
+{{if .Listings}}
+{{range .Listings}}{{.Title}} · {{price .PriceCents}}{{if .LocationName}} · {{.LocationName}}{{end}}
+  {{.URL}}
+{{end}}{{end}}{{if gt .Total (len .Listings)}}Prikazujemo {{len .Listings}} od {{.Total}} novih oglasa.
+{{end}}
+Sve rezultate otvorite ovdje:
+{{.SearchURL}}
+
+Želite li prestati primati ove obavijesti? Odjavite se jednim klikom:
+{{.UnsubscribeLink}}
+
+{{.Brand}}

@@ -1,0 +1,59 @@
+{{- /*
+  The page a person lands on from the one-click unsubscribe link in an alert.
+
+  It is NOT a letter and does not go through layout.html: that shell is built the
+  way e-mail clients require (tables, inline styles, no <style> block, because
+  most clients strip it), and this is read by a browser, which allows everything
+  the shell has to avoid. What it DOES share with the letters is the rule that
+  puts it in this package at all: the FILES decide what a page says, the code
+  decides only which one to show. The handler passes an outcome, never a sentence.
+
+  The colours are the app's own (frontend/apps/web/lib/brand.ts), as hex, and
+  both schemes are here for the same reason the letters carry both: somebody who
+  reads mail in dark mode clicks this link from that same dark inbox, and a white
+  page at 2 a.m. is a page that looks broken.
+
+  The outcome is also what decides whether the page reads as good news ($ok), so
+  the handler passes no boolean it would have to keep in step with the copy.
+  Every outcome has its own sentence: falling through to the last branch is how
+  "I turned your alerts off" would turn into "something went wrong", and a test
+  fails if two outcomes say the same thing.
+*/ -}}
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Obavijesti · {{.Brand}}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin:0; background:#F4F6FA; color:#171F2E;
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width:34rem; margin:12vh auto; padding:2rem; background:#FFFFFF;
+         border:1px solid #E4E9F2; border-radius:18px; }
+  h1 { font-size:1.25rem; margin:0 0 .75rem; letter-spacing:-.01em; }
+  p { line-height:1.55; margin:0 0 1rem; color:#171F2E; }
+  .ok { color:#1B6B45; font-weight:600; }
+  a { color:#0C72CB; }
+  .sig { color:#5C646F; font-size:.9rem; margin:0; }
+  @media (prefers-color-scheme: dark) {
+    body { background:#0F1218; color:#EEF1F6; }
+    main { background:#191E27; border-color:#2A3240; }
+    p { color:#EEF1F6; }
+    .ok { color:#6FCF97; }
+    a { color:#6FAEF0; }
+    .sig { color:#A6B0C0; }
+  }
+</style>
+</head>
+<body>
+{{- $ok := or (eq .Outcome "off-alerts") (eq .Outcome "off-all")}}
+<main>
+  <h1>{{if $ok}}Obavijesti isključene{{else}}Poveznica nije važeća{{end}}</h1>
+  <p class="{{if $ok}}ok{{end}}">{{if eq .Outcome "off-alerts"}}Više nećete primati obavijesti o novim oglasima.{{else if eq .Outcome "off-all"}}Obavijesti su isključene.{{else if eq .Outcome "expired"}}Poveznica više nije važeća.{{else if eq .Outcome "invalid"}}Poveznica nije ispravna.{{else}}Nešto je pošlo po zlu. Pokušajte ponovno.{{end}}</p>
+  <p>Postavke možete promijeniti u <a href="{{.AccountURL}}">svom računu</a>.</p>
+  <p class="sig">— {{.Brand}}</p>
+</main>
+</body>
+</html>

@@ -12,7 +12,16 @@ const (
 	ErrCodeNotFound     Code = "not_found"
 	ErrCodeConflict     Code = "conflict"
 	ErrCodeForbidden    Code = "forbidden"
-	ErrCodeInternal     Code = "internal"
+	// ErrCodeEmailUnverified is the verification gate (publishing a listing,
+	// sending a message) as a code of its own. It is a 403 like any other, but
+	// it is the ONE refusal a client can fix by itself: the address may have
+	// been confirmed since the access token was minted, and the token is what
+	// carries the `ev` claim — so the answer is to trade the token in and try
+	// the same call again, which is exactly what the web client does when it
+	// sees this code. The message text is Croatian and may be reworded; a
+	// client must never have to match on it.
+	ErrCodeEmailUnverified Code = "email_unverified"
+	ErrCodeInternal        Code = "internal"
 )
 
 type AppError struct {
@@ -35,6 +44,8 @@ func (e *AppError) HTTPStatus() int {
 		return http.StatusNotFound
 	case ErrCodeConflict:
 		return http.StatusConflict
+	case ErrCodeForbidden, ErrCodeEmailUnverified:
+		return http.StatusForbidden
 	default:
 		return http.StatusInternalServerError
 	}
@@ -59,6 +70,15 @@ func ErrConflictMsg(msg string) *AppError {
 // stay 404s, because those must not confirm that an id exists.
 func ErrForbidden(msg string) *AppError {
 	return &AppError{Code: ErrCodeForbidden, Message: msg, Status: http.StatusForbidden}
+}
+
+// ErrEmailUnverified is the gate for the two writes that reach a stranger: you
+// cannot publish a listing, and you cannot message a seller, until the address
+// you signed up with has been confirmed. It is knowingly a separate code from
+// ErrForbidden (see ErrCodeEmailUnverified) — same status, different meaning to
+// a client.
+func ErrEmailUnverified(msg string) *AppError {
+	return &AppError{Code: ErrCodeEmailUnverified, Message: msg, Status: http.StatusForbidden}
 }
 
 var ErrNotFound = &AppError{Code: ErrCodeNotFound, Message: "not found"}

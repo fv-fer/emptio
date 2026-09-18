@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Subject}}</title>
+<!--
+  Every letter is this shell with a different "content" block, and the shell is
+  built the way e-mail clients require rather than the way a browser allows:
+  tables instead of flexbox (Outlook has no layout engine), one column, and all
+  styling inline, because most clients strip <style>. The block below is the
+  exception, kept small and additive: clients that honour it get comfortable
+  type on a phone and a dark theme, and clients that ignore it lose nothing.
+
+  The colours are the app's own, as hex — the web app's palette lives in
+  frontend/apps/web/lib/brand.ts, and these are the same values (a letter cannot
+  use oklch, and an inbox cannot read a stylesheet).
+-->
+<style>
+  @media (max-width:600px) {
+    .card { padding: 26px 22px !important; }
+    .h1 { font-size: 21px !important; }
+    .shell { width: 100% !important; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .page { background: #0F1218 !important; }
+    .card { background: #191E27 !important; border-color: #2A3240 !important; }
+    .ink { color: #EEF1F6 !important; }
+    .soft { color: #A6B0C0 !important; }
+    .note { background: #211D12 !important; border-color: #4A3F1E !important; }
+    /* A panel is a box INSIDE the card (the new address in change_email). It has
+       no children of its own to carry a class, so if its background is not
+       recoloured here, the text inside keeps the dark theme's light colour while
+       the box stays light — invisible text, which is exactly what happened. */
+    .panel { background: #12161E !important; border-color: #2A3240 !important; }
+    .note-ink { color: #E8D9A8 !important; }
+    .fallback { color: #8FA6C4 !important; }
+    .accent { color: #6FAEF0 !important; }
+  }
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#F4F6FA;">
+<!-- The line an inbox shows next to the subject, hidden in the letter itself. -->
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#F4F6FA;font-size:1px;">{{block "preheader" .}}{{end}}</div>
+
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F4F6FA;">
+  <tr>
+    <td align="center" style="padding:30px 14px 40px;">
+
+      <table role="presentation" class="shell" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;">
+
+        <tr>
+          <td style="padding:0 4px 16px;">
+            <span class="ink" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:19px;font-weight:700;letter-spacing:-.01em;color:#171F2E;">{{.Brand}}<span class="accent" style="color:#0C72CB;">.</span></span>
+          </td>
+        </tr>
+
+        <tr>
+          <td class="card" style="background:#FFFFFF;border:1px solid #E4E9F2;border-radius:18px;padding:34px 36px;">
+            {{template "content" .}}
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:18px 6px 0;">
+            <p class="soft" style="margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.7;color:#5C646F;">
+              Ovu poruku šalje {{.Brand}}. Ako ne znate zašto ste je dobili, odgovorite
+              na nju i pomoći ćemo vam.
+            </p>
+          </td>
+        </tr>
+
+      </table>
+
+    </td>
+  </tr>
+</table>
+</body>
+</html>

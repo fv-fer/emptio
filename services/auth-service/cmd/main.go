@@ -11,11 +11,9 @@ import (
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
-	sharedmail "github.com/fv-fer/emptio/internal/pkg/mail"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
 	"github.com/fv-fer/emptio/services/auth-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/auth-service/internal/handler"
-	"github.com/fv-fer/emptio/services/auth-service/internal/notify"
 	"github.com/fv-fer/emptio/services/auth-service/internal/oauth"
 	"github.com/fv-fer/emptio/services/auth-service/internal/publisher"
 	"github.com/fv-fer/emptio/services/auth-service/internal/repository"
@@ -35,24 +33,18 @@ var (
 // Makefile's TOPICS already creates it (topics are not auto-created).
 const authServiceDLQTopic = "auth-service-dlq"
 
-// brandName is the name a recipient sees in the letters and in the From line.
-// It comes from configuration (BRAND_NAME) rather than from a constant because
-// the product's name is a deployment decision — see
+// brandName is the name the letters are signed with. It comes from
+// configuration (BRAND_NAME) rather than from a constant because the product's
+// name is a deployment decision — see
 // docs/plans/reporting-unread-email-and-brand.md §5, and note that the web app
 // keeps the same value in frontend/packages/i18n (BRAND_NAME). It defaults to the
 // project's name until that decision lands.
+//
+// The name travels to notification-service inside each request, so the letters
+// this service asks for say what this deployment says. The From display name
+// (MAIL_FROM_NAME) belongs to notification-service, which is the service that
+// actually speaks SMTP now.
 func brandName() string { return sharedconfig.Getenv("BRAND_NAME", "emptio") }
-
-// mailFromName is what the recipient's client shows next to the address: the
-// explicit MAIL_FROM_NAME when a deployment sets one, the brand otherwise. A
-// second hardcoded name here would be exactly the sort of thing that survives a
-// rename in one place and not the other.
-func mailFromName(configured, brand string) string {
-	if configured != "" {
-		return configured
-	}
-	return brand
-}
 
 func main() {
 	err := serverutil.Run(serverutil.Options{
@@ -102,19 +94,10 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	}
 	pub = p
 
-	// Transactional e-mail: SMTP (Mailpit in development), with the links the
-	// letters carry pointing at APP_BASE_URL. An unconfigured MAIL_HOST makes
-	// every send fail loudly rather than look like it worked.
-	mailer := sharedmail.New(sharedmail.Config{
-		Host:     cfg.MailHost,
-		Port:     cfg.MailPort,
-		User:     cfg.MailUser,
-		Password: cfg.MailPassword,
-		From:     cfg.MailFrom,
-		FromName: mailFromName(cfg.MailFromName, brandName()),
-		TLS:      cfg.MailTLS,
-	}, logger)
-
+	// Transactional e-mail is no longer sent from here: this service mints the
+	// token, builds the link, and publishes notifications.requested. The
+	// rendering, the SMTP transport, the retries and the delivery log live in
+	// notification-service (docs/plans/notifications-saved-searches-and-vision.md §1).
 	svc := service.New(service.Deps{
 		Repo: repo,
 		Pub:  pub,
@@ -123,7 +106,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 			FacebookAppID:     sharedconfig.Getenv("FACEBOOK_APP_ID", ""),
 			FacebookAppSecret: sharedconfig.Getenv("FACEBOOK_APP_SECRET", ""),
 		}),
-		Notifier:    notify.New(mailer, brandName(), cfg.AppBaseURL, logger),
+		// Notifier publishes the letter request; it takes the brand (what the
+		// signature says) and APP_BASE_URL (where the links point).
+		Notifier:    publisher.NewNotifier(pub, brandName(), cfg.AppBaseURL, logger),
 		Logger:      logger,
 		JWTSecret:   cfg.JWTSecret,
 		AdminEmails: sharedconfig.Getenv("ADMIN_EMAILS", ""),
@@ -180,6 +165,13 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("POST /api/v1/auth/password", authMw(http.HandlerFunc(h.ChangePassword)))
 	mux.Handle("POST /api/v1/auth/verify-email/resend", authMw(http.HandlerFunc(h.ResendVerification)))
 	mux.Handle("PATCH /api/v1/auth/email", authMw(http.HandlerFunc(h.RequestEmailChange)))
+	// The phone code is JWT-only, unlike the e-mail flows: a code is asked for by
+	// somebody who is already signed in, and there is no address here to be an
+	// oracle about. The verification PROCESS lives in this service — the code, its
+	// hash, its lifetime and its attempt limit; the SMS that carries it belongs to
+	// notification-service, like every other message.
+	mux.Handle("POST /api/v1/auth/phone/request", authMw(http.HandlerFunc(h.RequestPhoneCode)))
+	mux.Handle("POST /api/v1/auth/phone/verify", authMw(http.HandlerFunc(h.VerifyPhoneCode)))
 	mux.Handle("POST /api/v1/auth/providers/{provider}/link", authMw(http.HandlerFunc(h.LinkProvider)))
 	mux.Handle("DELETE /api/v1/auth/providers/{provider}", authMw(http.HandlerFunc(h.UnlinkProvider)))
 }

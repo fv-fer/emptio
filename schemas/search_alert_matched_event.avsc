@@ -1,0 +1,24 @@
+{
+  "type": "record",
+  "name": "SearchAlertMatchedEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "search_id", "type": "string"},
+    {"name": "user_id", "type": "string"},
+    {"name": "title", "type": "string"},
+    {"name": "query_url", "type": "string", "default": ""},
+    {"name": "listings", "type": {"type": "array", "items": {
+      "type": "record",
+      "name": "AlertListing",
+      "fields": [
+        {"name": "id", "type": "string"},
+        {"name": "title", "type": "string"},
+        {"name": "price_cents", "type": "long"},
+        {"name": "image_url", "type": "string", "default": ""},
+        {"name": "location_name", "type": "string", "default": ""}
+      ]}}},
+    {"name": "total", "type": "int"},
+    {"name": "window_start", "type": "long", "default": 0},
+    {"name": "created_at", "type": "long"}
+  ]
+}
