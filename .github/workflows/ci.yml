@@ -44,6 +44,13 @@ jobs:
             test_cmd: go test ./tests/... -count=1
           - module: services/messaging-service
             test_cmd: go test ./tests/... -count=1
+          # The list is explicit rather than a glob: a new service that is not
+          # added here is a module CI never builds, and the check that would
+          # have caught it is the one that is missing. (notification-service
+          # was absent from this list for exactly that reason while it was
+          # being written.)
+          - module: services/notification-service
+            test_cmd: go test ./tests/... -count=1
           - module: services/trust-service
             test_cmd: go test ./tests/... -count=1
     steps:
