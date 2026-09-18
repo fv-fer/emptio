@@ -1,7 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { ApiError } from "@emptio/api";
 import type { ChatAttachment, Conversation, Listing, Message } from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import { currentUserId, getTokens } from "@/lib/auth";
@@ -182,7 +183,7 @@ function MessagesInner() {
   const [convs, setConvs] = useState<Conversation[]>([]);
   // A cursor for the next page, or undefined when the last page came back short
   // (which is how a keyset list knows it has reached the end).
-  const [more, setMore] = useState<{ createdAt: string; id: string } | undefined>();
+  const [more, setMore] = useState<{ activityAt: string; id: string } | undefined>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
@@ -191,6 +192,7 @@ function MessagesInner() {
   const [listing, setListing] = useState<Listing | null>(null);
   const [live, setLive] = useState(false);
   const [historyFailed, setHistoryFailed] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const gw = useRef(gwClient());
@@ -265,10 +267,14 @@ function MessagesInner() {
   /** The next page starts after the LAST row of this one. Undefined when the
    *  page came back short: there is nothing after it, so the button is not
    *  offered rather than offered and answering nothing. */
-  function cursorOf(page: Conversation[]): { createdAt: string; id: string } | undefined {
+  function cursorOf(page: Conversation[]): { activityAt: string; id: string } | undefined {
     if (page.length < CONVERSATION_PAGE) return undefined;
     const last = page[page.length - 1];
-    return last.created_at ? { createdAt: last.created_at, id: last.id } : undefined;
+    // The list is ordered by activity, so the cursor is the activity time —
+    // the row carries it (last_message_at), and the creation time is only the
+    // fallback for a payload from an older service.
+    const activityAt = last.last_message_at ?? last.created_at;
+    return activityAt ? { activityAt, id: last.id } : undefined;
   }
 
   async function loadMore() {
@@ -292,8 +298,51 @@ function MessagesInner() {
   // The heading's number is the sum of the rows, so the two can never disagree.
   const unread = convs.reduce((n, c) => n + (c.unread_count ?? 0), 0);
 
+  /** Moves a conversation to the top of the list with its newest message.
+   *
+   * The list is ordered by activity and a message IS activity — including one
+   * the reader just sent, which is the case that used to be missing: sending in
+   * the second thread left it second until a reload, because only the socket
+   * path for OTHER conversations touched the list. Local-only on purpose: the
+   * server already knows, and re-reading the list to learn what we just did
+   * ourselves would cost a round trip and a flicker.
+   *
+   * `mine` decides the unread pill: my own message never makes a row unread. */
+  const promote = useCallback((convId: string, message: Message | LocalMsg, mine: boolean) => {
+    setConvs((prev) => {
+      const idx = prev.findIndex((c) => c.id === convId);
+      if (idx === -1) return prev;
+      const row = prev[idx];
+      // The same message twice is not activity: sending bumps the row from the
+      // REST response, and the socket then echoes that very message back. Both
+      // promote, and the second one has to be a no-op — not just harmless, but
+      // silent, because every state change here re-runs the reorder animation.
+      if (row.last_message?.id === message.id) return prev;
+      const at: string = typeof message.created_at === "number"
+        ? new Date((message.created_at as number) * 1000).toISOString()
+        : String(message.created_at);
+      // Nor does a row move backwards in time (a stale frame, a clock skew).
+      if (row.last_message_at && at < row.last_message_at) return prev;
+      const updated: Conversation = {
+        ...row,
+        last_message: message as Message,
+        last_message_at: at,
+        unread_count: mine ? row.unread_count : (row.unread_count ?? 0) + 1,
+      };
+      return [updated, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+    });
+  }, []);
+
+  // Which thread is open, readable from inside the socket handler without
+  // making the socket depend on it: the socket carries EVERY conversation the
+  // caller is in, and reconnecting it on every click would drop frames in the
+  // gap (and the gateway's fan-out is per-connection).
+  const activeRef = useRef<string | null>(null);
+  useEffect(() => { activeRef.current = activeId; }, [activeId]);
+  const meRef = useRef<string | undefined>(meId);
+  useEffect(() => { meRef.current = meId; }, [meId]);
+
   useEffect(() => {
-    if (!activeId) return;
     let alive = true;
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -315,7 +364,14 @@ function MessagesInner() {
           // created_at(unix seconds), attachment?}; typing frames share the
           // conversation_id but must not render as bubbles.
           const data = JSON.parse(ev.data as string) as Message & { type?: string };
-          if (data.type !== "message" || data.conversation_id !== activeId) return;
+          if (data.type !== "message") return;
+          // Every live message moves its row, whichever thread it is in — the
+          // open one included, because "I just answered" is activity like any
+          // other and a list that only reorders for other people is a list that
+          // is wrong about the thread in front of you.
+          promote(data.conversation_id, data, data.sender_id === meRef.current);
+          const open = activeRef.current;
+          if (data.conversation_id !== open) return;
           const msg: LocalMsg = {
             ...data,
             // REST uses ISO strings; the live fanout sends unix seconds.
@@ -328,8 +384,8 @@ function MessagesInner() {
           // been read as surely as one loaded from history — so the server is
           // told, or the badge would show a count for a message the reader is
           // looking at. Fire and forget: the marker only ever moves forward.
-          if (data.sender_id !== meId && document.visibilityState === "visible") {
-            void gw.current.markConversationRead(activeId).catch(() => {});
+          if (data.sender_id !== meRef.current && open && document.visibilityState === "visible") {
+            void gw.current.markConversationRead(open).catch(() => {});
           }
           setMsgs((prev) => {
             // The sender's own echo: it may beat the REST response, so fold
@@ -345,21 +401,74 @@ function MessagesInner() {
       };
     };
     open();
-
-    // History load (fresh) — the WS delivers live frames, REST the backlog.
-    // The thread is cleared first so switching conversations never shows the
-    // previous thread's bubbles under the new header.
-    setMsgs([]);
-    setHistoryFailed(false);
-    gw.current.messages(activeId)
-      .then((m) => { if (alive) setMsgs(m as LocalMsg[]); })
-      .catch(() => { if (alive) setHistoryFailed(true); });
     return () => {
       alive = false;
       if (retryTimer) clearTimeout(retryTimer);
       ws?.close();
     };
+    // NOT keyed on the open thread: the socket carries every conversation the
+    // caller is in, so reconnecting it on each click would drop the frames that
+    // arrive during the gap — including the one that should have moved a row.
+    // `promote` is stable (useCallback with no dependencies), so listing it here
+    // does not reconnect anything.
+  }, [reloadTick, promote]);
+
+  // History load (fresh) — the WS delivers live frames, REST the backlog.
+  // The thread is cleared first so switching conversations never shows the
+  // previous thread's bubbles under the new header.
+  useEffect(() => {
+    if (!activeId) return;
+    let alive = true;
+    setMsgs([]);
+    setHistoryFailed(false);
+    gw.current.messages(activeId)
+      .then((m) => { if (alive) setMsgs(m as LocalMsg[]); })
+      .catch(() => { if (alive) setHistoryFailed(true); });
+    return () => { alive = false; };
   }, [activeId, reloadTick]);
+
+  // The list is a column whose order CHANGES under the reader: a message in
+  // another thread moves that row to the top. Rows that swap places are animated
+  // with FLIP — measure, let React reorder, then play the difference backwards —
+  // because the point of moving a row is that somebody notices, and a row that
+  // teleports is a row nobody sees. Reduced-motion readers get the reorder
+  // without the travel, which is the whole of the preference.
+  const listRef = useRef<HTMLDivElement>(null);
+  // The last measured order and layout positions. Both halves matter: the order
+  // says whether anything MOVED, the positions say how far.
+  const rowLayout = useRef<{ order: string[]; tops: Map<string, number> }>({ order: [], tops: new Map() });
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-conv-id]"));
+    const ids = rows.map((el) => el.dataset.convId ?? "");
+    const before = rowLayout.current;
+    const reordered = before.order.length === ids.length && before.order.join() !== ids.join();
+    const calm = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Only a REORDER animates. A row whose text changed — a new message in the
+    // thread already at the top, which is the common case for the thread you are
+    // reading — is a re-render, not movement, and animating it made the list
+    // twitch every time somebody answered in the chat they were already in.
+    if (!calm && reordered) {
+      for (const el of rows) {
+        const id = el.dataset.convId ?? "";
+        // offsetTop, not getBoundingClientRect: this is the LAYOUT position, and
+        // a viewport-relative one would fold in a page scroll (answering scrolls
+        // the thread) and, worse, the transform of an animation still in flight —
+        // which is how one move could play twice.
+        const top = el.offsetTop;
+        const was = before.tops.get(id);
+        if (was !== undefined && Math.abs(was - top) > 1) {
+          el.animate(
+            [{ transform: `translateY(${was - top}px)` }, { transform: "none" }],
+            { duration: 340, easing: "cubic-bezier(.2,.7,.3,1)" },
+          );
+        }
+      }
+    }
+    rowLayout.current = { order: ids, tops: new Map(rows.map((el) => [el.dataset.convId ?? "", el.offsetTop])) };
+  }, [convs]);
 
   // "I have read this thread." Fired when a thread is open AND the tab is
   // visible: a live frame arriving in a hidden tab must not silently clear a
@@ -413,6 +522,9 @@ function MessagesInner() {
     try {
       if (file) attId = (await gw.current.uploadAttachment(activeId, file)).id;
       const sent = await gw.current.sendMessage(activeId, optimistic.text, attId);
+      // My own message is activity: the thread I am in rises to the top of the
+      // list as it is sent, exactly as it would if the other person had written.
+      promote(activeId, sent, true);
       setMsgs((m) => {
         const idx = m.findIndex((x) => x.localId === localId);
         if (idx === -1) {
@@ -423,10 +535,17 @@ function MessagesInner() {
         next[idx] = { ...sent, status: "sent" };
         return next;
       });
-    } catch {
+      setSendError(null);
+    } catch (e) {
       // Keep the uploaded attachment id on the failed message so a retry
       // reuses it instead of re-uploading (and orphaning) the photo.
       setMsgs((m) => m.map((x) => (x.localId === localId ? { ...x, status: "failed", attId } : x)));
+      // The bubble says "retry"; this says WHY, in the service's own words —
+      // "potvrdite e-poštu prije slanja poruka" is the answer a person can act
+      // on. (The client has already traded the token in and tried again for
+      // exactly that refusal, so reaching here means the address really is
+      // unconfirmed.)
+      setSendError(e instanceof ApiError && e.serverMessage ? e.serverMessage : null);
     }
   }
 
@@ -513,7 +632,7 @@ function MessagesInner() {
           <div className="list-head row-between">
             <strong style={{ fontSize: 15 }}>{MSG_ALL_CHATS}</strong>
           </div>
-          <div className="convos">
+          <div className="convos" ref={listRef}>
             {convs.length === 0 && !listFailed && <p className="hint" style={{ padding: 16 }}>{NO_CONVERSATIONS_YET}</p>}
             {convs.length === 0 && listFailed && (
               <div className="row" role="alert" style={{ gap: 10, padding: 16 }}>
@@ -522,7 +641,7 @@ function MessagesInner() {
               </div>
             )}
             {convs.map((c) => (
-              <a key={c.id} href={"/messages?c=" + c.id}
+              <a key={c.id} href={"/messages?c=" + c.id} data-conv-id={c.id}
                  className={"convo" + (c.id === activeId ? " active" : "") + ((c.unread_count ?? 0) > 0 ? " unread" : "")}>
                 <span className="avatar sm">{initials(peerName(c, meId, names))}</span>
                 <span className="who">
@@ -589,6 +708,12 @@ function MessagesInner() {
                 <div className="row" role="alert" style={{ gap: 10, padding: "8px 14px 0" }}>
                   <span className="meta">{SOMETHING_WENT_WRONG}</span>
                   <button type="button" className="retry-btn" onClick={() => setReloadTick((t) => t + 1)}>{MSG_RETRY}</button>
+                </div>
+              )}
+
+              {sendError && (
+                <div className="row" role="alert" style={{ gap: 10, padding: "8px 14px 0" }}>
+                  <span className="meta">{sendError}</span>
                 </div>
               )}
 

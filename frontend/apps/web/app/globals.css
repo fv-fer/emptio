@@ -581,7 +581,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 @media (max-width: 920px) { .account-grid { grid-template-columns: 1fr; } }
 .profile-card { background: var(--glass-surface); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 26px; position: sticky; top: 76px; display: grid; gap: 16px; }
 .big-avatar { width: 72px; height: 72px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--sun)); color: var(--surface); display: grid; place-items: center; font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: 0.02em; }
-.p-meta-line { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+/* One separator per boundary, and it is the BOTTOM one. This rule used to exist
+   twice — here with a border-TOP, again down in the settings block with a
+   border-BOTTOM — and since both applied, every row carried two. Two adjacent
+   1px borders read as one 2px line, so the separators between rows looked twice
+   as thick as the last one (which had nothing under it to pair with): the
+   "why is this line thinner" question. Same colour, one definition, one line. */
+.p-meta-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .p-meta-line dt { color: var(--muted); }
 .p-meta-line dd { margin: 0; font-weight: 500; }
 .rail-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -656,6 +662,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .myad-menu .meta { flex-basis: 100%; text-align: right; }
 .btn-xs { min-height: 30px; padding: 5px 12px; font-size: 12.5px; border-radius: 999px; }
 .btn-xs.btn-danger-ghost { width: auto; }
+/* "Pošalji novi kod" beside the phone code field. It SENDS something (and is
+   rate-limited, and costs a message), so it is a control and not a word in a
+   sentence — an underlined link made it look like a footnote to the button next
+   to it. Outlined, muted and one size down: a button, and clearly the fallback
+   rather than the point of the panel. */
+.resend-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+.resend-btn:hover { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .myad-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .myad-filters .chip.pick { display: inline-flex; gap: 7px; align-items: center; }
 .myad-filters .num { font-size: 11px; opacity: .75; }
@@ -826,7 +839,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .settings-card .meta { display: block; }
 .settings-card .field { margin-bottom: 14px; }
 .settings-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
-.p-meta-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+/* .p-meta-line itself is defined with the profile card, once (see the note
+   there) — a row keeps a line under it unless it is the last of its kind, so a
+   card never ends with a rule floating above nothing. */
 .p-meta-line:last-of-type { border-bottom: 0; }
 .p-meta-line span:last-child { color: var(--muted); font-family: var(--font-mono); font-size: 12.5px; }
 .check-line { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0 8px; cursor: pointer; }
@@ -877,10 +892,21 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
    plays once per new sale (the poll only reports confirmations newer than the
    last one this page has seen). */
 .confetti-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 60; }
-.confetti-piece { position: absolute; top: -12px; width: 9px; height: 14px; opacity: .95; animation: confetti-fall 2.6s cubic-bezier(.3,.7,.4,1) forwards; }
-@keyframes confetti-fall {
-  0% { transform: translate3d(0, -20px, 0) rotate(0deg); opacity: 1; }
-  100% { transform: translate3d(var(--drift, 0), 105vh, 0) rotate(720deg); opacity: .9; }
+/* Fired from the FOOT of the page and popped up to the top, then dropped back
+   a little: pieces that only fell from above read as something spilling, not as
+   a celebration, and the seller's eye is at the top of the page where the
+   confirmed sale appeared. The burst is one keyframe run per piece — up fast,
+   peak near the top, then a short fall — with the horizontal spread and the
+   delay varying per piece so fourteen of them do not move as a block. */
+.confetti-piece {
+  position: absolute; bottom: -18px; width: 9px; height: 14px; opacity: 0;
+  animation: confetti-pop 2.5s cubic-bezier(.22,.85,.28,1) forwards;
+}
+@keyframes confetti-pop {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(.7); opacity: 0; }
+  6%   { transform: translate3d(calc(var(--drift) * .12), -7vh, 0) rotate(50deg) scale(1); opacity: 1; }
+  46%  { transform: translate3d(calc(var(--drift) * .55), -88vh, 0) rotate(430deg); opacity: 1; }
+  100% { transform: translate3d(var(--drift), -52vh, 0) rotate(900deg); opacity: 0; }
 }
 .sale-banner { display: flex; align-items: center; gap: 12px; border: 1px solid color-mix(in srgb, var(--sun) 55%, var(--border)); background: var(--sun-soft); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: var(--gap-md); }
 .sale-banner strong { font-size: 14.5px; }
@@ -944,3 +970,173 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .brand-mark { flex: none; display: block; }
 .logo { display: inline-flex; align-items: center; gap: 8px; }
 .load-more { margin: 12px 16px 16px; }
+
+/* ── saved searches ("Obavijesti me") ──────────────────────────────── */
+/* The button sits in the results toolbar, next to the count. Its two later
+   states (watching, paused) are the SAME control, not a confirmation toast:
+   the state of a reminder is something a person comes back to look at. */
+.remind { position: relative; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.remind-btn { min-height: 42px; white-space: nowrap; }
+.remind-btn svg, .remind-state svg { flex: none; }
+.remind-state {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--success) 45%, var(--border));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  color: var(--fg); font-size: 13.5px; font-weight: 600;
+}
+.remind-state.is-paused {
+  border-color: var(--border); background: var(--surface-2, var(--surface)); color: var(--muted);
+}
+.remind-edit {
+  border: 0; background: none; padding: 0; margin-left: 2px; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--accent-strong); text-decoration: underline;
+}
+.remind-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 30;
+  display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-lg, 0 12px 30px rgb(0 0 0 / .12)); min-width: 190px;
+}
+.remind-menu .btn { width: 100%; justify-content: center; }
+.remind-error { flex-basis: 100%; font-size: 12.5px; color: var(--danger); }
+
+.btn-sm { min-height: 32px; padding: 6px 12px; font-size: 13px; }
+
+/* The account card: four-ish rows, each a link plus two controls. */
+.saved-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.saved-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  background: var(--glass-surface); border: 1px solid var(--glass-border);
+  border-radius: var(--radius); padding: 14px 16px;
+}
+.saved-row.is-paused { opacity: .72; }
+.saved-main { display: grid; gap: 3px; min-width: 0; }
+.saved-name { font-weight: 600; color: var(--fg); text-decoration: none; }
+.saved-name:hover { color: var(--accent-strong); }
+.saved-meta { font-size: 12.5px; }
+.saved-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ── the search box's recent searches (combobox) ───────────────────── */
+/* The panel is absolute with left/right 0, so it follows its nearest POSITIONED
+   ancestor — and that is deliberately a different element in each box:
+     · the nav box: the box itself (.nav-search);
+     · the hero: the whole pill, because the hero's query segment is static.
+   The hero is the homepage's search bar, and a list of what this person has
+   been searching for belongs to the width of the bar, not to one sixth of it
+   under the input. The panel does NOT move in the DOM (it stays inside .q),
+   which is what keeps the click-outside ref and the caret-in-the-input
+   behaviour working: the panel never takes focus — the caret stays in the
+   input and aria-activedescendant moves, which is what makes typing through
+   the list work. */
+.nav-search { position: relative; }
+.big-search .q { position: static; }
+.suggest {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 40;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-lg, 0 16px 40px rgb(0 0 0 / .14)); overflow: hidden; text-align: left;
+}
+/* Rows of the hero's wider panel read better with a little more air than the
+   nav box's — the same list, twice the width, next to a 16px input. */
+.big-search .suggest-row { padding: 12px 16px; }
+.big-search .suggest-q { font-size: 15px; }
+.big-search .suggest-label { font-size: 13px; }
+.suggest-head { margin: 0; padding: 10px 14px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.suggest-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer;
+  border-top: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+}
+.suggest-row.is-active { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.suggest-clock { flex: none; color: var(--muted); }
+.suggest-q { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest-label { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest-forget {
+  margin-left: auto; border: 0; background: none; color: var(--muted); cursor: pointer;
+  padding: 4px; border-radius: 6px; line-height: 0;
+}
+.suggest-forget:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.suggest-empty { margin: 0; padding: 12px 14px; font-size: 13px; color: var(--muted); }
+.suggest-clear {
+  width: 100%; border: 0; border-top: 1px solid var(--border); background: none; cursor: pointer;
+  padding: 10px; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent-strong);
+}
+.suggest-clear:hover { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+
+/* ── the listing page's two rows ───────────────────────────────────── */
+.listing-row { margin-top: var(--gap-xl); }
+.row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+.row-head h2 { margin: 0; }
+.row-more { font-size: 13.5px; font-weight: 600; color: var(--accent-strong); text-decoration: none; }
+.row-more:hover { text-decoration: underline; }
+
+/* A row is a ROW: four cards across, the rest a slider away (the component is
+   CardRail in components/listing-rows.tsx). The column width is a fraction of
+   the rail's own width, so one "page" of the slider is exactly four cards and
+   the snap points land on card boundaries — a fixed pixel width would leave a
+   sliver of the fifth card showing at most window sizes.
+ *
+ * The rail scrolls, so it CLIPS, and `overflow-x: auto` forces the other axis to
+ * clip too — a visible axis beside a scrollable one is not a thing. A card lifts
+ * 4px on hover and cast a 48px-blur shadow, so a rail with no room around its
+ * cards slices the top off the one being pointed at. The padding IS that room;
+ * the matching negative margins give it back to the layout, so the cards keep
+ * lining up with the heading above them and with the page gutter, and the
+ * content box — the thing the column width is a fraction of — is unchanged.
+ *
+ * The room is asymmetric because the two needs are: 10px above covers the 4px
+ * lift plus the little the shadow bleeds upward (it is offset 22px down), while
+ * the shadow below reaches almost 50px, and a hard edge across a shadow that is
+ * still at half strength is exactly as visible as one across the card itself.
+ *
+ * The scrollbar is hidden rather than left under the cards for the same reason —
+ * it would eat that room — and the arrows are the affordance now: they appear
+ * only when there is something to scroll to, they page by exactly one screen of
+ * cards, and swiping/trackpad scrolling still work because the element is still
+ * a scroll container.
+ *
+ * `scroll-padding-inline` is the price of the 6px side room: snapping aligns a
+ * card's start edge with the SNAPPORT, not with the scrollport, so with padding
+ * alone the rail snapped itself 6px inward and put the first card back under the
+ * heading again. Declaring the same 6px as scroll padding tells the snap where
+ * the cards really are, and scrollLeft 0 lines them up. */
+.rail-wrap { position: relative; }
+.card-rail {
+  display: grid; grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 3 * var(--gap-md)) / 4);
+  gap: var(--gap-md);
+  overflow-x: auto; scroll-snap-type: x mandatory;
+  padding: 10px 6px 48px; margin: -10px -6px -48px; scroll-padding-inline: 6px;
+  scrollbar-width: none;
+}
+.card-rail::-webkit-scrollbar { display: none; }
+.card-rail > * { scroll-snap-align: start; }
+.rail-btn {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+  box-shadow: 0 6px 18px rgb(0 0 0 / .18); cursor: pointer;
+}
+.rail-btn:hover { border-color: var(--accent); color: var(--accent-strong); }
+.rail-prev { left: -14px; }
+.rail-next { right: -14px; }
+/* Fewer across on a narrow screen: four cards on a phone is four postage
+   stamps, which is the problem this rail exists to solve. */
+@media (max-width: 900px) { .card-rail { grid-auto-columns: calc((100% - 2 * var(--gap-md)) / 3); } }
+@media (max-width: 640px) {
+  .card-rail { grid-auto-columns: calc((100% - var(--gap-md)) / 2); }
+  .rail-prev { left: -8px; }
+  .rail-next { right: -8px; }
+}
+
+/* ── the sell wizard's category suggestion ─────────────────────────── */
+/* A chip above the picker, not a dialog: the picker below already shows the
+   answer pre-selected, and this only explains why (a photograph was involved). */
+.cat-suggest {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  margin: 0 0 16px; padding: 11px 14px; border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--sun) 45%, var(--border));
+  background: var(--sun-soft);
+}
+.cat-suggest-star { font-size: 15px; line-height: 1; }
+.cat-suggest-text { font-size: 13.5px; color: var(--fg); }
+.cat-suggest .change-link { font-size: 13px; }
+.cat-suggest-dismiss { margin-left: auto; color: var(--muted); }

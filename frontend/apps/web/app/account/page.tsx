@@ -8,6 +8,7 @@ import { gwClient } from "@/lib/gateway";
 import { signOut } from "@/lib/auth";
 import { ListingCard } from "@/components/listing-card";
 import { MyAds } from "@/components/my-ads";
+import { SavedSearches } from "@/components/saved-searches";
 import {
   ACCOUNT_HEADING, ACCOUNT_MEMBER_SINCE, ACCOUNT_SIGN_IN_EMAIL_ONLY,
   ACCOUNT_SIGN_IN_ROW, ACCOUNT_TYPE_ROW, EDIT_PROFILE, LOADING_PROFILE,
@@ -31,12 +32,11 @@ export default function AccountPage() {
         if (!alive) return;
         setUser(u);
         try {
-          const ids = await gw.viewed();
-          // The backend keeps the recent list unique per person, but dedupe
-          // here anyway (defensive — older cache entries can predate the
-          // dedupe and a re-view must never render the same ad twice).
-          const bodies = await Promise.all([...new Set(ids)].slice(0, 8).map((id) => gw.listing(id).catch(() => null)));
-          if (alive) setViewed(bodies.filter((b): b is Listing => b !== null));
+          // ?full=1 resolves the ids to cards in one bounded index query.
+          // Before it, this page fetched each listing by id — eight requests
+          // for one row, and the row rendered in whatever order they arrived.
+          const items = await gw.viewedFull(8);
+          if (alive) setViewed(items);
         } catch {
           if (alive) setViewed([]);
         }
@@ -89,6 +89,11 @@ export default function AccountPage() {
               has confirmed the purchase. A confirmed sale is part of the
               listing it happened on, not a separate list. */}
           <MyAds />
+
+          {/* The reminders somebody set, under their own ads: pausing one is
+              where a person looks for it, and a separate page for four rows
+              would need its own navigation. */}
+          <SavedSearches />
 
           <section aria-label={RECENTLY_VIEWED_HEADING}>
             <h2 style={{ marginBottom: 14 }}>{RECENTLY_VIEWED_HEADING}</h2>

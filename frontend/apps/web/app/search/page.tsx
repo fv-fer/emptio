@@ -1,5 +1,6 @@
 import { gw } from "@/lib/gateway";
 import { hrefFor } from "@/lib/search-params";
+import { searchName as buildSearchName } from "@/lib/search-filters";
 import { SearchView } from "@/components/search-view";
 import {
   RESULTS_FOR_PREFIX, RESULTS_FOUND_SUFFIX, RESULTS_HEADING, RESULTS_QUOTE_END,
@@ -49,6 +50,15 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   ]);
 
   const active = categories.find((c) => c.id === selId);
+  // One generator names a saved search and labels a recent one, and it needs
+  // the taxonomy — which this page has just fetched. Ids never reach the
+  // screen: a filter whose name cannot be resolved is left out of the label.
+  const labelResolvers = {
+    categoryName: (id: string) => categories.find((c) => c.id === id)?.name,
+    locationName: (id: string) => [...cities, ...counties].find((l) => l.id === id)?.name,
+    attrLabel: (key: string) => attrDefs.find((d) => d.key === key)?.label,
+  };
+  const savedSearchName = buildSearchName(sp.q ?? "", sp as Record<string, string>, labelResolvers);
   const hasMore = page.total > pageNum * PER_PAGE;
 
   const href = (extra: Record<string, string>) => hrefFor(sp as Record<string, string>, extra);
@@ -105,6 +115,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       counties={counties}
       current={sp as Record<string, string>}
       chips={chips}
+      searchName={savedSearchName}
       heading={
         <>
           {RESULTS_HEADING}{sp.q ? <>{RESULTS_FOR_PREFIX}<span className="hl">{sp.q}</span>{RESULTS_QUOTE_END}</> : null}

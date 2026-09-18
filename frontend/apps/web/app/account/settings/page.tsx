@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ApiError } from "@emptio/api";
 import type { AuthUser, ProviderLink } from "@emptio/api";
@@ -14,12 +14,15 @@ import {
   FORGOT_SENT_TITLE, PASSWORD_FORGOT_HINT, LINK_FACEBOOK, LINK_GOOGLE, LOADING_PROFILE,
   NOT_CONNECTED, NOT_SIGNED_IN_ON_DEVICE, PASSWORD_CHANGED, PASSWORD_CURRENT,
   PASSWORD_CHANGE, PASSWORD_NEW, PASSWORD_SET, PASSWORD_TOO_SHORT, PERSON_ACCOUNT_LABEL,
-  PHONE_INVALID, PHONE_LABEL, PHONE_PLACEHOLDER, PHONE_UNVERIFIED,
+  PHONE_CODE_LABEL, PHONE_CODE_PLACEHOLDER, PHONE_CODE_RESEND, PHONE_CODE_SUBMIT,
+  PHONE_INVALID, PHONE_LABEL, PHONE_PLACEHOLDER, PHONE_UNVERIFIED, PHONE_VERIFIED_BADGE,
+  PHONE_VERIFY_CTA, PHONE_VERIFY_HINT, PHONE_VERIFY_SENT,
   PROVIDER_NOT_CONFIGURED, SETTINGS_CONNECTED, SETTINGS_CONTACT, SETTINGS_HEADING,
   SETTINGS_PROFILE, SETTINGS_SAVED, SETTINGS_SIGNIN, SHOW_PHONE_LABEL,
   EDIT_SAVE, SHOW_PHONE_HIDDEN_PREVIEW, SHOW_PHONE_PREVIEW, SIGN_IN,
   SOMETHING_WENT_WRONG, UNLINK, UNLINK_LAST_METHOD, EDIT_CANCEL,
 } from "@emptio/i18n";
+import { formatPhone } from "@/lib/phone";
 import { providerAccessToken, providerConfigured, type Provider } from "@/lib/providers";
 
 /** The server's sentence for a conflict, or a generic line. The D10 refusals
@@ -27,6 +30,22 @@ import { providerAccessToken, providerConfigured, type Provider } from "@/lib/pr
  *  they can be shown here verbatim. */
 function message(err: unknown, fallback: string): string {
   return (err instanceof ApiError && err.serverMessage) || fallback;
+}
+
+/** sameNumber compares two typed numbers the way the service does — spaces,
+ *  parentheses, dashes and dots are formatting, and `00385…` is `+385…` — so the
+ *  badge is about the NUMBER and not about how somebody typed it.
+ *
+ *  This exists because the badge is per-number, not per-account: `phone_verified`
+ *  says the number on the SERVER was confirmed, and a form that keeps saying
+ *  "verified" while somebody edits the field to a different number is worse than
+ *  no badge at all. Found in the browser, not in a test. */
+function sameNumber(a: string, b: string): boolean {
+  const norm = (s: string) => {
+    const stripped = s.replace(/[\s()\-.]/g, "");
+    return stripped.startsWith("00") ? "+" + stripped.slice(2) : stripped;
+  };
+  return norm(a) !== "" && norm(a) === norm(b);
 }
 
 export default function SettingsPage() {
@@ -44,7 +63,8 @@ export default function SettingsPage() {
         if (!alive) return;
         setUser(u);
         setName(u.name ?? "");
-        setPhone(u.phone ?? "");
+        // Stored as E.164, shown the way a person reads a number.
+        setPhone(formatPhone(u.phone ?? ""));
         setShowPhone(u.show_phone ?? true);
       })
       .catch(() => { if (alive) setSignedOut(true); });
@@ -64,7 +84,7 @@ export default function SettingsPage() {
   const apply = (u: AuthUser) => {
     setUser(u);
     setName(u.name ?? "");
-    setPhone(u.phone ?? "");
+    setPhone(formatPhone(u.phone ?? ""));
     setShowPhone(u.show_phone ?? true);
   };
 
@@ -76,7 +96,8 @@ export default function SettingsPage() {
       <div className="settings-grid">
         <ProfileSection user={user} name={name} onName={setName} onSaved={apply} />
         <ContactSection
-          phone={phone} showPhone={showPhone}
+          phone={phone} savedPhone={user.phone ?? ""} showPhone={showPhone}
+          phoneVerified={user.phone_verified ?? false}
           onPhone={setPhone} onShowPhone={setShowPhone} onSaved={apply}
         />
         <EmailSection user={user} onChanged={apply} />
@@ -169,14 +190,45 @@ function ProfileSection({
 }
 
 function ContactSection({
-  phone, showPhone, onPhone, onShowPhone, onSaved,
+  phone, savedPhone, showPhone, phoneVerified, onPhone, onShowPhone, onSaved,
 }: {
   phone: string;
+  savedPhone: string;
   showPhone: boolean;
+  phoneVerified: boolean;
   onPhone: (v: string) => void;
   onShowPhone: (v: boolean) => void;
   onSaved: (u: AuthUser) => void;
 }) {
+  // Verified means "the number IN THIS FIELD is the one the server confirmed".
+  // Typing a different number un-verifies it on screen immediately, which is
+  // also what saving that number does to it in the database.
+  const verifiedHere = phoneVerified && sameNumber(phone, savedPhone);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  /** The field takes digits and a leading "+", and shows them grouped. Letters
+   *  are simply not accepted (a phone field that lets you type "abc" and only
+   *  complains after a round trip is a form that argues with its user), and the
+   *  caret is put back after the same NUMBER OF DIGITS it was behind, because
+   *  grouping only ever inserts characters. */
+  function onPhoneInput(e: React.ChangeEvent<HTMLInputElement>) {
+    const el = e.target;
+    const caret = el.selectionStart ?? el.value.length;
+    const digitsBefore = (el.value.slice(0, caret).match(/\d/g) ?? []).length;
+    onPhone(formatPhone(el.value));
+    requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      let seen = 0;
+      let pos = input.value.length;
+      for (let i = 0; i < input.value.length; i++) {
+        if (/\d/.test(input.value[i])) seen++;
+        if (seen === digitsBefore) { pos = i + 1; break; }
+      }
+      input.setSelectionRange(pos, pos);
+    });
+  }
+
   return (
     <Card
       title={SETTINGS_CONTACT}
@@ -184,22 +236,125 @@ function ContactSection({
     >
       <div className="field">
         <label htmlFor="st-phone">{PHONE_LABEL}</label>
-        <input id="st-phone" className="input" type="tel" value={phone}
-          placeholder={PHONE_PLACEHOLDER} onChange={(e) => onPhone(e.target.value)} />
-        {/* There is no SMS provider in this stack, so the number is stored
-            unverified. An honest badge beats a fake checkmark. */}
-        {phone ? <span className="meta">{PHONE_UNVERIFIED}</span> : null}
+        <input id="st-phone" ref={inputRef} className="input" type="tel" inputMode="tel"
+          value={phone} placeholder={PHONE_PLACEHOLDER}
+          onChange={onPhoneInput} />
+        {/* A number nobody proved used to be the end of the story ("nije
+            potvrđen"). Now it is the start of one: the badge is what the SMS
+            flow below turns green. */}
+        {phone ? (
+          verifiedHere
+            ? <span className="meta" style={{ color: "var(--success)" }}>✓ {PHONE_VERIFIED_BADGE}</span>
+            : <span className="meta">{PHONE_UNVERIFIED}</span>
+        ) : null}
         <span className="meta">{PHONE_INVALID}</span>
       </div>
+
+      {phone ? <PhoneCode phone={phone} verified={verifiedHere} onVerified={onSaved} /> : null}
 
       <label className="check-line">
         <input type="checkbox" checked={showPhone} onChange={(e) => onShowPhone(e.target.checked)} />
         {SHOW_PHONE_LABEL}
       </label>
       <p className="meta">
-        {showPhone && phone ? `${SHOW_PHONE_PREVIEW} ${phone}` : SHOW_PHONE_HIDDEN_PREVIEW}
+        {showPhone && phone ? `${SHOW_PHONE_PREVIEW} ${formatPhone(phone)}` : SHOW_PHONE_HIDDEN_PREVIEW}
       </p>
     </Card>
+  );
+}
+
+/** PhoneCode is "Potvrdi broj": ask for a 6-digit code by SMS, then hand it
+ *  back. The number only becomes the account's when the code comes back, which
+ *  is why this sits next to the field rather than inside the save button — the
+ *  code is sent to what is typed here, saved or not.
+ *
+ *  It is its own component because it has its own state machine (idle → sent →
+ *  done) and its own two errors, and cramming it into the card's single
+ *  save-on-click path would make both harder to follow.
+ *
+ *  One button, and it changes meaning with the state: "Potvrdi broj" asks for a
+ *  message, "Potvrdi kod" checks one. Two buttons side by side ("check" and
+ *  "ask again") read as a choice between equal actions, which they are not —
+ *  one of them is the thing that finishes the job. Sending another code is
+ *  still possible, as a link under the button, where it reads as the fallback
+ *  it is. */
+function PhoneCode({
+  phone, verified, onVerified,
+}: {
+  phone: string;
+  verified: boolean;
+  onVerified: (u: AuthUser) => void;
+}) {
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // A new number is a new code: keeping the old input around would let somebody
+  // type the previous number's code into the next flow.
+  useEffect(() => { setSent(false); setCode(""); setError(null); }, [phone]);
+
+  async function request() {
+    setBusy(true);
+    setError(null);
+    try {
+      await gwClient().requestPhoneCode(phone);
+      setSent(true);
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onVerified(await gwClient().verifyPhoneCode(phone, code.trim()));
+      setSent(false);
+      setCode("");
+    } catch (e) {
+      setError(message(e, SOMETHING_WENT_WRONG));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (verified) return null;
+
+  if (!sent) {
+    return (
+      <div className="field" style={{ marginTop: -4 }}>
+        <p className="meta" style={{ marginBottom: 10 }}>{PHONE_VERIFY_HINT}</p>
+        <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={request}>
+          {PHONE_VERIFY_CTA}
+        </button>
+        {error ? <p className="form-error show" style={{ marginTop: 10 }}>{error}</p> : null}
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="field" style={{ marginTop: -4 }}>
+      <p className="meta" style={{ marginBottom: 10 }}>
+        {PHONE_VERIFY_SENT} {formatPhone(phone)}.
+      </p>
+      <label htmlFor="st-phone-code">{PHONE_CODE_LABEL}</label>
+      <input id="st-phone-code" className="input num" inputMode="numeric" autoComplete="one-time-code"
+        maxLength={6} placeholder={PHONE_CODE_PLACEHOLDER} value={code} style={{ maxWidth: 160 }}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
+        <button className="btn btn-secondary btn-sm" type="submit" disabled={busy || code.length !== 6}>
+          {PHONE_CODE_SUBMIT}
+        </button>
+        <button type="button" className="btn btn-xs resend-btn" disabled={busy} onClick={request}>
+          {PHONE_CODE_RESEND}
+        </button>
+      </div>
+      {error ? <p className="form-error show" style={{ marginTop: 10 }}>{error}</p> : null}
+    </form>
   );
 }
 

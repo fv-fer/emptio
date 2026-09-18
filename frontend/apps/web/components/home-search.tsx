@@ -15,6 +15,9 @@ import { AttrFields } from "@/components/attr-fields";
 import { PRICE_PRESETS } from "@/components/num-presets";
 import { childrenMap, subtreeIds } from "@/lib/taxonomy";
 import { applyLocation } from "@/lib/search-params";
+import { RecentSearchesPanel, useCloseOnOutside, useSearchSuggest } from "@/components/search-suggest";
+import { filtersFromParams, filterLabel } from "@/lib/search-filters";
+import { rememberSearch } from "@/lib/recent-searches";
 import {
   CONDITION_LABELS, FILTERS_ANY_OPTION, FILTERS_FROM, FILTERS_PRICE_LABEL, FILTERS_TO,
   FILTERS_REMOVE_ARIA, FILTERS_YES, HOME_ATTRS_ADD,
@@ -40,6 +43,12 @@ export function HomeSearch({ categories, cities, counties }: Props) {
 
   const [q, setQ] = useState("");
   const [pop, setPop] = useState<null | "radius">(null);
+
+  // The hero box suggests recent searches too — the same panel, the same keys
+  // (components/search-suggest.tsx). Declared after `q`: the panel filters on
+  // what has been typed.
+  const suggest = useSearchSuggest(q);
+  const suggestRef = useCloseOnOutside<HTMLDivElement>(() => suggest.setOpen(false));
 
   // category selection (the drill lives in the shared CategoryPicker)
   const [catId, setCatId] = useState("");
@@ -185,6 +194,7 @@ export function HomeSearch({ categories, cities, counties }: Props) {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    suggest.setOpen(false);
     const p = new URLSearchParams();
     if (q.trim()) p.set("q", q.trim());
     if (catId) {
@@ -206,6 +216,13 @@ export function HomeSearch({ categories, cities, counties }: Props) {
       p.set(k, v);
     }
     for (const k of extraBools) p.set("attr_" + k + "_eq", "true");
+    // Recorded on submit, with the filters this box actually set — the panel
+    // offers back what the person searched for, not just the words.
+    const params = Object.fromEntries(p) as Record<string, string>;
+    void rememberSearch(params.q ?? "", filtersFromParams(params), filterLabel(params, {
+      categoryName: (id) => categories.find((c) => c.id === id)?.name,
+      locationName: (id) => [...cities, ...counties].find((l) => l.id === id)?.name,
+    }));
     router.push("/search?" + p.toString());
   }
 
@@ -216,9 +233,26 @@ export function HomeSearch({ categories, cities, counties }: Props) {
           <CategoryPicker categories={categories} value={catId} onSelect={selectCat} variant="hero" />
         </div>
 
-        <div className="q">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={HOME_HERO_PLACEHOLDER} aria-label="Upit za pretragu" />
+        <div className="q" ref={suggestRef}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onFocus={() => {
+              suggest.setOpen(true);
+              suggest.ensure();
+            }}
+            onKeyDown={(e) => suggest.onKeyDown(e)}
+            placeholder={HOME_HERO_PLACEHOLDER}
+            aria-label="Upit za pretragu"
+            role="combobox"
+            aria-expanded={suggest.open}
+            aria-controls="hero-suggest"
+            aria-autocomplete="list"
+            aria-activedescendant={suggest.active >= 0 ? `hero-suggest-opt-${suggest.active}` : undefined}
+          />
+          <RecentSearchesPanel id="hero-suggest" suggest={suggest} />
         </div>
 
         <div className="loc">

@@ -25,7 +25,7 @@ export function MessageSeller({ listingId, sellerId, disabledReason }: { listing
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [option, setOption] = useState<string>(MESSAGE_SELLER_OPTIONS[0]);
   const [custom, setCustom] = useState("");
   const [signedIn, setSignedIn] = useState(false);
@@ -68,7 +68,7 @@ export function MessageSeller({ listingId, sellerId, disabledReason }: { listing
     // the button state is somehow bypassed.
     if (!sessionValid()) { router.push("/auth"); return; }
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
       const body = custom.trim() || option;
       const gw = gwClient();
@@ -86,8 +86,13 @@ export function MessageSeller({ listingId, sellerId, disabledReason }: { listing
       }
       if (body) await gw.sendMessage(conv.id, body);
       router.push("/messages?c=" + conv.id);
-    } catch {
-      setError(true);
+    } catch (e) {
+      // The service's own sentence when there is one: "potvrdite e-poštu prije
+      // slanja poruka" is the difference between a person confirming their
+      // address and a person concluding the site is broken. The client has
+      // already tried a token trade-in for exactly that refusal, so if it is
+      // still here, the address really is unconfirmed.
+      setError((e instanceof ApiError && e.serverMessage) || SOMETHING_WENT_WRONG);
     } finally {
       setBusy(false);
     }
@@ -131,7 +136,7 @@ export function MessageSeller({ listingId, sellerId, disabledReason }: { listing
           <button className="btn btn-flat btn-block" style={{ marginTop: 14 }} onClick={() => void start()} disabled={busy || !signedIn || (!custom.trim() && !option)}>
             {MESSAGE_OPEN_CONVERSATION}
           </button>
-          {error && <p className="err-msg show" role="alert" style={{ marginTop: 10, textAlign: "center" }}>{SOMETHING_WENT_WRONG}</p>}
+          {error && <p className="err-msg show" role="alert" style={{ marginTop: 10, textAlign: "center" }}>{error}</p>}
           {!signedIn && (
             <Link href="/auth" className="meta underline" style={{ display: "block", marginTop: 10, textAlign: "center" }}>
               {MESSAGE_SIGN_IN_FIRST}

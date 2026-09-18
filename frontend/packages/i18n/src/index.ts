@@ -550,6 +550,24 @@ export const PHONE_INVALID = "Unesite broj u međunarodnom obliku, npr. +385 91 
 export const SHOW_PHONE_LABEL = "Prikaži broj telefona u mojim oglasima";
 export const SHOW_PHONE_PREVIEW = "Kupci će vidjeti:";
 export const SHOW_PHONE_HIDDEN_PREVIEW = "Kupci neće vidjeti vaš broj telefona.";
+// ── the number, proved by SMS ──────────────────────────────────────────────
+// Save the number first, then ask for the code: the code is sent to whatever is
+// typed here, and only the code makes it the account's number.
+// ── the number, proved by SMS ──────────────────────────────────────────────
+// Enter the number, press ONE button, type the code it was texted. The code is
+// sent to whatever is in the field, and only the code makes it the account's.
+export const PHONE_VERIFY_CTA = "Potvrdi broj";
+export const PHONE_VERIFY_SENT = "Poslali smo vam kod na";
+export const PHONE_CODE_LABEL = "Kod iz poruke";
+export const PHONE_CODE_PLACEHOLDER = "123456";
+export const PHONE_CODE_SUBMIT = "Potvrdi kod";
+// A text link, not a second button: once a code is out there is ONE thing to do
+// (type it), and the way out of a message that never arrived should not look
+// like a choice between two equal actions.
+export const PHONE_CODE_RESEND = "Pošalji novi kod";
+export const PHONE_VERIFIED_BADGE = "Broj je potvrđen";
+export const PHONE_VERIFY_HINT =
+  "Poslat ćemo vam šesteroznamenkasti kod na taj broj. Kod vrijedi 10 minuta i možete ga unijeti pet puta.";
 // ── e-mail you can trust: verification, resets, changing the address ────────
 export const EMAIL_CARD = "E-pošta";
 export const EMAIL_VERIFIED_LINE = "Potvrđena";
@@ -705,3 +723,61 @@ export const UNREAD_BADGE_ARIA = "nepročitanih poruka";
 /** The chat list is paged: a full page means there may be more, and the button
  *  says so instead of the list silently stopping. */
 export const LOAD_MORE = "Učitaj još razgovora";
+
+// ── "Obavijesti me" — saved searches and their alerts ────────────────────────
+export const REMIND_ME = "Obavijesti me o novim oglasima";
+export const REMIND_ME_ARIA = "Zaprimaj obavijest kad se pojavi novi oglas za ovu pretragu";
+/** Signed in, and this exact search is already being watched. */
+export const REMIND_ME_ACTIVE = "Pratimo ovu pretragu";
+export const REMIND_ME_EDIT = "Uredi";
+export const REMIND_ME_SAVING = "Spremam…";
+/** A saved search is a filter set, so "everything" is not one. */
+export const REMIND_ME_NEEDS_FILTER = "Odaberite barem jedan filtar pa vas možemo obavijestiti.";
+export const REMIND_ME_SIGNED_OUT = "Za praćenje pretrage potrebna je prijava.";
+export const REMIND_ME_SIGN_IN_CTA = "Prijavite se";
+export const REMIND_ME_ERROR = "Pretragu nije bilo moguće spremiti. Pokušajte ponovno.";
+export const REMIND_ME_CAP_HINT = "Možete pratiti najviše 10 pretraga.";
+
+// ── "Obavijesti me za" (the account card) ───────────────────────────────────
+// The section is what its rows DO, not what they are: each row is a standing
+// "tell me when something matches this", and "Moje pretrage" read like a
+// history of searches somebody had already run.
+export const SAVED_SEARCHES_HEADING = "Obavijesti me za";
+export const SAVED_SEARCHES_EMPTY =
+  "Još ne pratite nijednu pretragu. Na stranici rezultata odaberite filtre i kliknite „Obavijesti me”.";
+export const SAVED_SEARCHES_HINT =
+  "Kad se pojavi novi oglas koji odgovara pretrazi, poslat ćemo vam e-mail. Najviše pet obavijesti dnevno po pretrazi, i nikad noću.";
+// Pause/resume lives in the results page's "Uredi" popover now; the account
+// card keeps only delete, and the label below is what makes a row paused from
+// there legible here.
+export const SAVED_SEARCH_PAUSE = "Pauziraj";
+export const SAVED_SEARCH_RESUME = "Uključi";
+export const SAVED_SEARCH_PAUSED = "Pauzirano";
+export const SAVED_SEARCH_DELETE = "Obriši";
+export const SAVED_SEARCH_OPEN = "Otvori pretragu";
+export const SAVED_SEARCH_DELETE_CONFIRM = "Obrisati ovu pretragu? Obavijesti prestaju odmah.";
+export const SAVED_SEARCHES_LOADING = "Učitavam obavijesti…";
+export const SAVED_SEARCHES_ERROR = "Obavijesti se trenutačno ne mogu učitati.";
+
+// ── recent searches (the search box's memory) ───────────────────────────────
+export const RECENT_SEARCHES_HEADING = "Nedavne pretrage";
+export const RECENT_SEARCHES_CLEAR = "Obriši povijest";
+export const RECENT_SEARCH_FORGET = "Zaboravi ovu pretragu";
+export const RECENT_SEARCHES_HINT = "Pretrage koje ste upisali u ovom pregledniku.";
+
+// ── the listing page's two rows ─────────────────────────────────────────────
+export const SIMILAR_HEADING = "Slični oglasi";
+export const SIMILAR_SEE_MORE = "Vidi više";
+export const SIMILAR_EMPTY_ROW = "";
+// The slider's arrows. They are aria-labels only — the buttons are chevrons —
+// and they say what moves ("the ads"), not "left/right", which a screen reader
+// reading a Croatian page should not have to translate.
+export const LISTING_ROW_PREV = "Prethodni oglasi";
+export const LISTING_ROW_NEXT = "Sljedeći oglasi";
+
+// ── the sell wizard's category suggestion ───────────────────────────────────
+export const SELL_SUGGEST_LABEL = "Predlažemo";
+export const SELL_SUGGEST_FROM_PHOTO = "prema vašoj fotografiji";
+export const SELL_SUGGEST_CHANGE = "Promijeni";
+export const SELL_SUGGEST_ACCEPT_ARIA = "Zadrži predloženu kategoriju";
+export const SELL_SUGGEST_DISMISS = "Odabrat ću sam";

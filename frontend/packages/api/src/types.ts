@@ -291,9 +291,13 @@ export interface Conversation {
   sold_to_user_id?: string | null;
   sale_confirmed_at?: string | null;
   participants?: string[];
-  /** When the conversation was created — the list is ordered by it, and it is
-   *  half of the keyset cursor the next page is asked for. */
   created_at?: string;
+  /** The newest message, as the list read returns it — the row's preview. */
+  last_message?: Message;
+  /** When the thread last MOVED: its newest message, or its creation when
+   *  nobody has written yet. This is what the list is ordered by (newest
+   *  activity first) and therefore half of the keyset cursor: page two is asked
+   *  for "before this activity time", not "before this creation time". */
   last_message_at?: string;
   /** Messages in this conversation the CALLER has not read: the other person's,
    *  newer than the caller's read marker. Comes with the list read. */
@@ -353,6 +357,77 @@ export interface SearchQuery {
   /** Any other key passes through to GET /api/v1/search — the backend reads
    *  attr_<key>_eq|min|max (category attribute filters) and ignores unknowns. */
   [key: string]: string | number | undefined;
+}
+
+/** Notification kinds a person can switch. "auth" is transactional — a
+ *  verification link has no switch, because it is the only way to confirm an
+ *  address or set a password. */
+export type NotificationKind = "search_alert" | "marketing";
+export type NotificationChannel = "email" | "push" | "sms";
+
+/** One switch. Absent means enabled. */
+export interface NotificationPref {
+  kind: NotificationKind | string;
+  channel: NotificationChannel | string;
+  enabled: boolean;
+}
+
+/** The live category suggestion the sell wizard asks for once a photo exists.
+ *  `source` is the honest part: "vision" means a model looked at the
+ *  photograph, "heuristic" means it was a keyword match on the title. */
+export interface CategorySuggestion {
+  /** The photo the suggestion is about — what an acceptance refers to. */
+  id?: string;
+  suggested_category: string;
+  confidence: number;
+  source: "heuristic" | "vision" | string;
+  model?: string;
+  alternatives?: { id: string; score: number }[];
+  /** Where the category sits in the taxonomy ("Sport, hobi … > Bicikli"). */
+  path?: string;
+}
+
+/** The filter set a saved search ("remind me") keeps — exactly the /search
+ *  params, in the API's units (money in EUR), so saving a search is saving the
+ *  URL somebody was looking at. */
+export interface SearchFilters {
+  location_id?: string;
+  location_ids?: string[];
+  category_id?: string;
+  category_ids?: string[];
+  condition?: string;
+  price_min?: number;
+  price_max?: number;
+  lat?: number;
+  lon?: number;
+  radius_km?: number;
+  /** Category attribute filters: attr_<key>_eq / _min / _max in the URL, split
+   *  into these three maps on the way to the server. */
+  attr_min?: Record<string, number>;
+  attr_max?: Record<string, number>;
+  attr_eq?: Record<string, string>;
+}
+
+/** One "remind me" row. `alerts_paused` is "stop the letters but keep the
+ *  search"; deleting is the other thing a person can mean. */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  q: string;
+  filters: SearchFilters;
+  alerts_paused: boolean;
+  last_checked_at: string;
+  alerts_today: number;
+  created_at: string;
+}
+
+/** One entry of the search box's memory. `label` is generated from the filters
+ *  by the same code that names a saved search. */
+export interface RecentSearch {
+  q: string;
+  filters: SearchFilters;
+  label: string;
+  at: string;
 }
 
 export interface RecommendationQuery {
