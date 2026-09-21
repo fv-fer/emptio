@@ -43,7 +43,8 @@ func main() {
 	}
 	defer pub.Close()
 
-	svc := service.New(repo, pub, slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	svc := service.New(repo, pub, slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+		service.Config{SiteURL: envOr("APP_BASE_URL", "http://localhost:3000")})
 	// The zero instant means "the database clock decides": the deadlines and the
 	// comparison happen in one statement, on one clock. A one-shot run must not
 	// introduce a second one.

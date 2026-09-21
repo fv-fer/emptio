@@ -57,13 +57,31 @@ func ListingReportEventSchema() *avro.RecordSchema { return mustSchema("listing_
 // (listings -> auth-service): one (seller, buyer) pair is at most one verified
 // sale, so consumers must treat it as idempotent rather than as a counter bump.
 func SaleConfirmedEventSchema() *avro.RecordSchema { return mustSchema("sale_confirmed_event") }
-func UserViewedEventSchema() *avro.RecordSchema    { return mustSchema("user_viewed_event") }
-func UserEventSchema() *avro.RecordSchema          { return mustSchema("user_event") }
-func MediaEventSchema() *avro.RecordSchema         { return mustSchema("media_event") }
-func MessageEventSchema() *avro.RecordSchema       { return mustSchema("message_event") }
-func PaymentEventSchema() *avro.RecordSchema       { return mustSchema("payment_event") }
-func TrustEventSchema() *avro.RecordSchema         { return mustSchema("trust_event") }
-func TaxonomyEventSchema() *avro.RecordSchema      { return mustSchema("taxonomy_event") }
+
+// ListingReservationEventSchema is a hold on a listing beginning, being answered
+// or ending (listings -> messaging). Consumers key it by listing_id and treat it
+// as a projection: the deadline it carries IS the fact, so a missed event can
+// only ever be too permissive.
+func ListingReservationEventSchema() *avro.RecordSchema {
+	return mustSchema("listing_reservation_event")
+}
+func UserViewedEventSchema() *avro.RecordSchema { return mustSchema("user_viewed_event") }
+
+// ListingAvailableEventSchema is a BATCH: one hold ended on one listing, and
+// the people who saved it are told. It is its own topic rather than a bigger
+// listings.reservation_changed because it is a different fact to a different
+// audience — and because the notification service fans one event out into one
+// e-mail plus one push per device, which is not something a state-change topic
+// should carry.
+func ListingAvailableEventSchema() *avro.RecordSchema {
+	return mustSchema("listing_available_event")
+}
+func UserEventSchema() *avro.RecordSchema     { return mustSchema("user_event") }
+func MediaEventSchema() *avro.RecordSchema    { return mustSchema("media_event") }
+func MessageEventSchema() *avro.RecordSchema  { return mustSchema("message_event") }
+func PaymentEventSchema() *avro.RecordSchema  { return mustSchema("payment_event") }
+func TrustEventSchema() *avro.RecordSchema    { return mustSchema("trust_event") }
+func TaxonomyEventSchema() *avro.RecordSchema { return mustSchema("taxonomy_event") }
 
 // NotificationRequestedEventSchema is the one way anything asks for a letter,
 // a push or an SMS: a typed envelope (channel, template, address, when,

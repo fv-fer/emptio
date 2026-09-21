@@ -451,6 +451,60 @@ seller may take down at most **5 listings per 30 days**.
   with `transparent` in oklch is safe (alpha only). Verified in Chromium —
   the note in `frontend/packages/tokens/css/tokens.css` has the numbers.
 
+- **A deadline is compared where it is READ, and a derived state is never
+  stored.** `reserved_until`, `visible_until` and `paused_until` are all the same
+  idea: the column is the fact, every reader (Postgres, the listing payload, the
+  search hit, the chat freeze) compares it against its own clock, and a job only
+  makes the stored row AGREE. Two consequences worth keeping: a search document
+  carries raw deadlines and `internal/pkg/search.DecorateHits` derives `state`
+  on every hit at read time (a `state` word baked in at projection time goes
+  stale the second a hold ends), and `internal/pkg/listingstate` is the ONE
+  derivation both services call.
+- **Adding a derived state breaks every guard that asked `state == "active"`.**
+  When `reserved` joined the union, a seller could no longer mark a held listing
+  sold (the transition asked for `active`) — the kind of bug a union type catches
+  at compile time in TypeScript and does not in Go. `service.onOffer(state)` is
+  the answer for "is this still on the board": it means `active` **or**
+  `reserved`.
+- **A producer that knows an account and not an address asks for a letter with an
+  empty `to`.** The notification service resolves the address AND the recipient's
+  name from `user_contacts`, and `subject_user_id` becomes `SubjectName` (the
+  other party) — no service keeps its own copy of people's addresses, and no
+  letter ever prints an id.
+- **`model.KindFor` defaults to `auth`**, so a purpose nobody mapped is silently
+  transactional: no switch, no cap, no unsubscribe link. Every letter on disk is
+  named in `tests/model/kind_test.go` with the kind it is supposed to have; a new
+  letter without an entry fails that test rather than shipping unseen.
+- **A saved listing is a reference to a listing, not a query.** The rows live in
+  listings-service beside the listings they point at (a saved *search* is a query
+  and belongs to search-service), the page reads them through the ordinary JOIN,
+  and the index keeps its visibility filter — which is why the saved page needs
+  no snapshot table and never touches Meilisearch. `card_attrs` exists on the
+  listing payload for the same reason: a card must look the same whichever
+  service answered it, and `internal/pkg/cardattrs` is the one implementation
+  (the anti-drift test runs on BOTH sides, asserting the same three pairs).
+- **A heart count is COUNTED, and it is the one saved read that is public.**
+  `saved_listings` is the only place a save exists, so `SaveCounts` counts ROWS
+  for the ids a page is rendering (one grouped query, served by
+  `idx_saved_listings_listing`) and answers 0 for an id nobody saved rather than
+  omitting it — which is what lets a client zip the answer onto its cards. WHO
+  saved a listing stays private (`GET /me/saved-listings/ids`, behind auth); HOW
+  MANY did is the listing's own standing, identical for every reader, which is
+  why `GET /api/v1/listings/save-counts` carries no token and a signed-out
+  visitor's cards show it too. It deliberately does NOT ride into the search
+  document the way `views` does: a counter pushed through `listings.updated`
+  would be a second copy of the number (able to disagree with the listing page
+  after any lost publish, which this repo accepts by design) and would re-score
+  the listing in trust-service on every heart click. The price is one extra
+  batched request per page of cards — `SavedListingsProvider` coalesces every
+  card's announcement into ONE call, for counts always and for hearts only when
+  signed in — and "sort by most saved" is impossible by construction instead of
+  wrong.
+- **A projection that can only ever be too permissive is a design choice.** The
+  messaging freeze reads listings.reservation_changed into one row per listing,
+  the row's meaning is its deadline, and a read that FAILS allows the write and
+  logs it: a listings outage must not become a chat outage.
+
 ## Agent tooling
 
 Shared, secret-free MCP config for every major agent tool — all reference the

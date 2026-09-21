@@ -1,0 +1,1 @@
+{{if .SubjectName}}{{.SubjectName}}{{else}}Kupac{{end}} traži rezervaciju na {{.Days}} {{if eq .Days 1}}dan{{else}}dana{{end}}

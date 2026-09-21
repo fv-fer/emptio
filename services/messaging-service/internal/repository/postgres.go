@@ -72,6 +72,25 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 			last_read_at    TIMESTAMPTZ NOT NULL,
 			PRIMARY KEY (conversation_id, user_id)
 		)`,
+		// The reservation PROJECTION: one row per listing under an accepted
+		// hold, kept in step by consuming listings.reservation_changed. It is a
+		// copy on purpose — this service must never ask listings-service whether
+		// a listing is held, because that would put a synchronous cross-service
+		// call on the path of writing a message.
+		//
+		// `ends_at` is the whole mechanism: the row's MEANING is its deadline,
+		// so a hold unfreezes by itself the second it passes and a missed
+		// "ended" event can only ever leave the row too permissive for a
+		// moment. Nothing here can freeze a thread forever.
+		`CREATE TABLE IF NOT EXISTS listing_reservations (
+			listing_id     TEXT PRIMARY KEY,
+			reservation_id TEXT NOT NULL,
+			buyer_id       TEXT NOT NULL,
+			seller_id      TEXT NOT NULL,
+			ends_at        TIMESTAMPTZ NOT NULL,
+			updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_messaging_reservations_ends ON listing_reservations (ends_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_attachments_conversation ON attachments(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_participant ON conversations(buyer_id)`,

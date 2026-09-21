@@ -40,11 +40,17 @@ const listingCols = `id, seller_id, title, description, price_cents, condition, 
 // otherwise a deterministic per-listing spread; see docs/plans/listing-pins.md).
 // COALESCE keeps pre-street / pre-pin rows (NULL columns) reading back as "".
 // The scan order in scanListing must match this list exactly.
-const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon, loc.type, COALESCE(l.street, ''), l.pin_lat, l.pin_lon, COALESCE(l.pin_source, ''), l.duration_days, l.expires_at, l.visible_until, l.paused_until, l.sold_at, l.suspended_at, COALESCE(l.suspension_reason, ''), l.sold_to_user_id, l.sale_confirmed_at`
+const listingSelectCols = `l.id, l.seller_id, l.title, l.description, l.price_cents, l.condition, l.category_id, l.location_id, l.attributes, l.image_urls, l.status, l.views, l.created_at, l.updated_at, c.name, loc.name, loc.lat, loc.lon, loc.type, COALESCE(l.street, ''), l.pin_lat, l.pin_lon, COALESCE(l.pin_source, ''), l.duration_days, l.expires_at, l.visible_until, l.paused_until, l.sold_at, l.suspended_at, COALESCE(l.suspension_reason, ''), l.sold_to_user_id, l.sale_confirmed_at, l.reserved_until`
+
+// listingJoinClauses are the two joins every listing read needs. They are split
+// out from listingJoins because the saved page's read starts FROM saved_listings
+// and joins listings onto it, and it must resolve the same display fields the
+// same way — one spelling of the joins, two FROM clauses.
+const listingJoinClauses = `JOIN categories c ON l.category_id = c.id
+	JOIN locations loc ON l.location_id = loc.id`
 
 const listingJoins = `FROM listings l
-	JOIN categories c ON l.category_id = c.id
-	JOIN locations loc ON l.location_id = loc.id`
+	` + listingJoinClauses
 
 // CreateReport inserts a report row. A duplicate (listing_id, reporter_id)
 // surfaces as sharederrors.ErrConflict.
@@ -426,6 +432,23 @@ func (r *PostgresRepository) GetCategoryAttributes(ctx context.Context, category
 	return out, nil
 }
 
+// CategoryCardAttrs returns the CURATED card attribute keys of a category:
+// `categories.card_attrs`, which the taxonomy seed fills and `taxonomy.changed`
+// publishes. An empty list is a real answer — most categories have none, and the
+// shared cardattrs package then derives up to three keys from the schema.
+func (r *PostgresRepository) CategoryCardAttrs(ctx context.Context, categoryID string) ([]string, error) {
+	var keys []string
+	err := r.pool.QueryRow(ctx,
+		`SELECT card_attrs FROM categories WHERE id = $1`, categoryID).Scan(&keys)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("category card attrs: %w", err)
+	}
+	return keys, nil
+}
+
 // ListCounties returns the county rows (first level of the location drill).
 func (r *PostgresRepository) ListCounties(ctx context.Context) ([]model.Location, error) {
 	rows, err := r.pool.Query(ctx,
@@ -660,7 +683,7 @@ func scanListing(s scanner) (*model.Listing, error) {
 		&categoryName, &locationName, &l.Lat, &l.Lon, &l.LocationType, &l.Street,
 		&l.PinLat, &l.PinLon, &l.PinSourceStored,
 		&l.DurationDays, &l.ExpiresAt, &l.VisibleUntil, &l.PausedUntil, &l.SoldAt, &l.SuspendedAt,
-		&l.SuspensionReason, &l.SoldToUserID, &l.SaleConfirmedAt)
+		&l.SuspensionReason, &l.SoldToUserID, &l.SaleConfirmedAt, &l.ReservedUntil)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -754,12 +777,19 @@ func noteParam(note string) any {
 // sold listing is not coming back.
 // buyerID is the person the seller says bought it ("" = not saying, i.e. sold
 // to somebody else). It is recorded, not trusted: see SaleConfirmedAt.
+//
+// reserved_until is cleared in the same statement: a hold on an ad that has just
+// been sold is not a hold, and the derived state says so anyway (sold wins over
+// reserved) — this is what stops the deadline coming back to life if the listing
+// is ever renewed. The reservation ROW is ended separately, by the service,
+// because that is where the event and the buyer's letter come from.
 func (r *PostgresRepository) SetSold(ctx context.Context, id, buyerID string) (bool, error) {
 	return r.exec1(ctx, `sold`,
 		`UPDATE listings SET status = 'sold',
 		   sold_at = NOW(),
 		   visible_until = NOW() + make_interval(secs => $2),
 		   paused_until = NULL,
+		   reserved_until = NULL,
 		   sold_to_user_id = $3,
 		   sale_confirmed_at = NULL,
 		   updated_at = NOW()
@@ -781,6 +811,7 @@ func (r *PostgresRepository) SetPaused(ctx context.Context, id string, days int)
 		                     ELSE expires_at + make_interval(days => $2) END,
 		   visible_until = CASE WHEN expires_at IS NULL THEN NULL
 		                        ELSE expires_at + make_interval(days => $2) END,
+		   reserved_until = NULL,
 		   updated_at = NOW()
 		 WHERE id = $1 AND status = 'active'`,
 		id, days)
@@ -816,7 +847,7 @@ func (r *PostgresRepository) Resume(ctx context.Context, id string) (bool, error
 // these states reports "not applied", which the service answers with a 409.
 func (r *PostgresRepository) SetRemoved(ctx context.Context, id string) (bool, error) {
 	return r.exec1(ctx, `remove`,
-		`UPDATE listings SET status = 'removed', paused_until = NULL, updated_at = NOW()
+		`UPDATE listings SET status = 'removed', paused_until = NULL, reserved_until = NULL, updated_at = NOW()
 		 WHERE id = $1 AND status IN ('active', 'expired', 'paused')`,
 		id)
 }
@@ -844,6 +875,7 @@ func (r *PostgresRepository) Renew(ctx context.Context, id string, durationDays 
 		                        ELSE NOW() + make_interval(days => $2::int) END,
 		   paused_until = NULL,
 		   sold_at = NULL,
+		   reserved_until = NULL,
 		   updated_at = NOW()
 		 WHERE id = $1 AND (status = 'expired'
 		   OR (status = 'active' AND expires_at IS NOT NULL AND expires_at <= NOW()))`,
@@ -862,6 +894,7 @@ func (r *PostgresRepository) Suspend(ctx context.Context, id, reason string) (bo
 		   suspended_at = NOW(),
 		   suspension_reason = $2,
 		   paused_until = NULL,
+		   reserved_until = NULL,
 		   updated_at = NOW()
 		 WHERE id = $1 AND status = 'active'`,
 		id, reasonParam(reason))
@@ -895,6 +928,7 @@ func (r *PostgresRepository) Reject(ctx context.Context, id, reason string) (boo
 		`UPDATE listings SET status = 'removed',
 		   suspended_at = NULL,
 		   suspension_reason = COALESCE($2, suspension_reason),
+		   reserved_until = NULL,
 		   updated_at = NOW()
 		 WHERE id = $1 AND status = 'suspended'`,
 		id, reasonParam(reason))
@@ -950,7 +984,7 @@ func (r *PostgresRepository) ExpireDue(ctx context.Context, now *time.Time, limi
 		    LIMIT $2
 		    FOR UPDATE SKIP LOCKED
 		 )
-		 UPDATE listings l SET status = 'expired', updated_at = NOW()
+		 UPDATE listings l SET status = 'expired', reserved_until = NULL, updated_at = NOW()
 		   FROM due WHERE l.id = due.id
 		 RETURNING l.id`, now, limit)
 	if err != nil {

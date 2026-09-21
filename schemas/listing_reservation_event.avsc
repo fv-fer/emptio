@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "ListingReservationEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "listing_id", "type": "string"},
+    {"name": "reservation_id", "type": "string"},
+    {"name": "seller_id", "type": "string"},
+    {"name": "buyer_id", "type": "string"},
+    {"name": "status", "type": {"type": "enum", "name": "ReservationStatus", "symbols": ["requested", "active", "declined", "cancelled", "ended"]}},
+    {"name": "days", "type": "int", "default": 0},
+    {"name": "ends_at", "type": "long", "default": 0},
+    {"name": "reason", "type": "string", "default": ""},
+    {"name": "at", "type": "long"}
+  ]
+}

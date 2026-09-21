@@ -1,0 +1,15 @@
+Bok{{if .Name}} {{.Name}}{{end}},
+
+{{if .SubjectName}}{{.SubjectName}}{{else}}Prodavatelj{{end}} je prihvatio vaš zahtjev za oglas "{{.Listing.Title}}".
+{{if .Until}}
+Oglas je rezerviran za vas do {{.Until}}.
+{{end}}
+Do tada nitko drugi ne može kontaktirati prodavatelja o tom oglasu, a oglas ostaje vidljiv svima. Dogovorite se s prodavateljem o preuzimanju i plaćanju.
+
+Oglas otvorite ovdje:
+{{.Listing.URL}}
+
+Ne želite više ovakve poruke? Odjavite se jednim klikom:
+{{.UnsubscribeLink}}
+
+{{.Brand}}

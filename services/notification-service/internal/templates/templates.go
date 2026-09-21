@@ -16,6 +16,10 @@
 //	├── change_email/     …
 //	├── wrong_provider/   …
 //	├── search_alert/     …
+//	├── reservation_requested/  …
+//	├── reservation_accepted/   …
+//	├── reservation_declined/   …
+//	├── listing_available/      …
 //	└── verify_phone/     body.txt only — an SMS is one short line
 //
 // A purpose provides what its channel needs: body.txt is required, because
@@ -70,6 +74,20 @@ const (
 	WrongProvider Purpose = "wrong_provider"
 	// SearchAlert reports new listings that match a saved search.
 	SearchAlert Purpose = "search_alert"
+	// ReservationRequested tells a seller that somebody wants their listing
+	// held, for how long, and where to answer.
+	ReservationRequested Purpose = "reservation_requested"
+	// ReservationAccepted tells the buyer the hold is theirs, until when, and
+	// that the rest is between them and the seller.
+	ReservationAccepted Purpose = "reservation_accepted"
+	// ReservationDeclined is the "no" — the seller's, or the automatic one when
+	// another request on the same listing was accepted. Both are the same
+	// sentence to the person reading it.
+	ReservationDeclined Purpose = "reservation_declined"
+	// ListingAvailable tells every SAVER that a hold has ended and the listing
+	// is free again. It is the one letter in the product that a person asked
+	// for by pressing a heart.
+	ListingAvailable Purpose = "listing_available"
 	// VerifyPhone carries the 6-digit code that proves a phone number. It is
 	// an SMS, so it has no subject and no HTML: one line, and deliberately
 	// without diacritics — a single č or ć switches the whole message from
@@ -104,6 +122,29 @@ type Data struct {
 	// the HTML is built — so the document's <title> can say the same thing as
 	// the inbox line without every caller passing it twice.
 	Subject string
+
+	// SubjectName is the OTHER party in a letter about two people ("Ana traži
+	// rezervaciju"): the producer knows the person's id and not their name, and
+	// the notification service fills this from its address book, exactly as it
+	// fills the recipient's Name. Empty when it could not be resolved, which is
+	// why every sentence that uses it is phrased to survive that ("Kupac traži
+	// rezervaciju") — printing an id at somebody is not an option.
+	SubjectName string
+	// Listing is the card a letter is about: the title, the price, the photo
+	// and the location. One field rather than four, because every letter that
+	// shows a listing shows all of them.
+	Listing Listing
+	// Days is how long a hold was asked for, in the reservation letters.
+	Days int
+	// Until is when a hold ends, already formatted by the producer (the letters
+	// are text files, and a date is a sentence in them — not a number to
+	// format in three places).
+	Until string
+	// SubjectUserID is the OTHER party's account id as the producer knows it.
+	// It is never rendered: the service resolves it into SubjectName (see
+	// resolveRequest) and a letter that cannot resolve one uses a neutral
+	// sentence instead of printing this.
+	SubjectUserID string
 
 	// SearchName is a saved search's own name ("Bicikli · Zagreb · do 300 €").
 	SearchName string
@@ -268,7 +309,36 @@ func FromMap(m map[string]string) Data {
 		Email:    m["email"],
 		Provider: m["provider"],
 		Code:     m["code"],
+		// The reservation letters' own fields. `subject_user_id` is not here:
+		// it is an ID, and the service resolves it into SubjectName before the
+		// letter is rendered (see service.resolveSubjectName) — the whole point
+		// being that no letter ever prints an id.
+		SubjectName: m["subject_name"],
+		Listing: Listing{
+			Title:        m["listing_title"],
+			PriceCents:   parseInt64(m["price_cents"]),
+			ImageURL:     m["image_url"],
+			LocationName: m["location_name"],
+			URL:          m["listing_url"],
+		},
+		Days:  int(parseInt64(m["days"])),
+		Until: m["until"],
+		// SubjectUserID is an ID and stays one: the service resolves it into
+		// SubjectName before rendering, because no letter prints an id.
+		SubjectUserID: m["subject_user_id"],
 	}
+}
+
+// parseInt64 reads a producer-supplied number out of the letter's string map,
+// returning 0 when it is absent or unreadable. The letters' data map is
+// map<string,string> (that is what keeps a new letter from needing a schema
+// change), so a count arrives as text.
+func parseInt64(s string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // FormatPrice renders cents as Croatian currency: "1.234,56 €", whole euros

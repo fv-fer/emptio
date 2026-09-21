@@ -1,11 +1,13 @@
 // Package publisher emits listing events (Avro, Confluent wire format) on the
-// listings.created / listings.updated / listings.status_changed topics.
+// listings.created / listings.updated / listings.status_changed topics, plus
+// the lifecycle events of their own (a sale confirmed, a hold on a listing).
 package publisher
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedkafka "github.com/fv-fer/emptio/internal/pkg/kafka"
@@ -14,12 +16,15 @@ import (
 )
 
 type Publisher struct {
-	created  *sharedkafka.Publisher
-	updated  *sharedkafka.Publisher
-	status   *sharedkafka.Publisher
-	reported *sharedkafka.Publisher
-	viewed   *sharedkafka.Publisher
-	sales    *sharedkafka.Publisher
+	created       *sharedkafka.Publisher
+	updated       *sharedkafka.Publisher
+	status        *sharedkafka.Publisher
+	reported      *sharedkafka.Publisher
+	viewed        *sharedkafka.Publisher
+	sales         *sharedkafka.Publisher
+	reservations  *sharedkafka.Publisher
+	notifications *sharedkafka.Publisher
+	available     *sharedkafka.Publisher
 }
 
 // New creates one shared publisher per topic and registers the
@@ -65,25 +70,58 @@ func New(brokers []string, schemaRegistryURL string) (*Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Publisher{created: created, updated: updated, status: status, reported: reported, viewed: viewed, sales: sales}, nil
+	reservationSchema, err := sharedavro.SchemaJSON("listing_reservation_event")
+	if err != nil {
+		return nil, err
+	}
+	reservations, err := sharedkafka.NewPublisher(brokers, "listings.reservation_changed", schemaRegistryURL, reservationSchema)
+	if err != nil {
+		return nil, err
+	}
+	// The letters this service asks for: the shared notifications.requested
+	// envelope (the same one auth-service publishes its own letters on), and the
+	// batch of "the listing you saved is free again".
+	notifySchema, err := sharedavro.SchemaJSON("notification_requested_event")
+	if err != nil {
+		return nil, err
+	}
+	notifications, err := sharedkafka.NewPublisher(brokers, "notifications.requested", schemaRegistryURL, notifySchema)
+	if err != nil {
+		return nil, err
+	}
+	availableSchema, err := sharedavro.SchemaJSON("listing_available_event")
+	if err != nil {
+		return nil, err
+	}
+	available, err := sharedkafka.NewPublisher(brokers, "listing_available", schemaRegistryURL, availableSchema)
+	if err != nil {
+		return nil, err
+	}
+	return &Publisher{created: created, updated: updated, status: status, reported: reported,
+		viewed: viewed, sales: sales, reservations: reservations,
+		notifications: notifications, available: available}, nil
 }
 
 // NewWithWriter is the test-friendly constructor (schema IDs 1/2 are fine for
 // tests).
 func NewWithWriter(w sharedkafka.MessageWriter) *Publisher {
 	return &Publisher{
-		created:  sharedkafka.NewPublisherWithWriter(w, "listings.created", 1, 2),
-		updated:  sharedkafka.NewPublisherWithWriter(w, "listings.updated", 1, 2),
-		status:   sharedkafka.NewPublisherWithWriter(w, "listings.status_changed", 1, 2),
-		reported: sharedkafka.NewPublisherWithWriter(w, "listings.reported", 1, 2),
-		viewed:   sharedkafka.NewPublisherWithWriter(w, "user.viewed", 1, 2),
-		sales:    sharedkafka.NewPublisherWithWriter(w, "sales.confirmed", 1, 2),
+		created:       sharedkafka.NewPublisherWithWriter(w, "listings.created", 1, 2),
+		updated:       sharedkafka.NewPublisherWithWriter(w, "listings.updated", 1, 2),
+		status:        sharedkafka.NewPublisherWithWriter(w, "listings.status_changed", 1, 2),
+		reported:      sharedkafka.NewPublisherWithWriter(w, "listings.reported", 1, 2),
+		viewed:        sharedkafka.NewPublisherWithWriter(w, "user.viewed", 1, 2),
+		sales:         sharedkafka.NewPublisherWithWriter(w, "sales.confirmed", 1, 2),
+		reservations:  sharedkafka.NewPublisherWithWriter(w, "listings.reservation_changed", 1, 2),
+		notifications: sharedkafka.NewPublisherWithWriter(w, "notifications.requested", 1, 2),
+		available:     sharedkafka.NewPublisherWithWriter(w, "listing_available", 1, 2),
 	}
 }
 
 func (p *Publisher) Close() error {
 	var errs []error
-	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported, p.viewed, p.sales} {
+	for _, pub := range []*sharedkafka.Publisher{p.created, p.updated, p.status, p.reported, p.viewed,
+		p.sales, p.reservations, p.notifications, p.available} {
 		if pub != nil {
 			if err := pub.Close(); err != nil {
 				errs = append(errs, err)
@@ -128,6 +166,48 @@ func (p *Publisher) PublishSaleConfirmed(ctx context.Context, evt model.SaleConf
 		Value: value,
 	}
 	return p.sales.Writer.WriteMessages(ctx, msg)
+}
+
+// PublishReservationChanged emits a listings.reservation_changed event keyed by
+// the listing id.
+//
+// Keyed by the LISTING and not by the reservation on purpose: messaging keeps
+// one row per listing, and two events about the same listing must land in one
+// partition in the order they happened — otherwise a redelivered `accepted`
+// could arrive after the `ended` that followed it and freeze a listing nobody
+// holds. (The row's deadline bounds the damage anyway; this is what stops it
+// happening.)
+func (p *Publisher) PublishReservationChanged(ctx context.Context, evt model.ListingReservationEvent) error {
+	value, err := sharedavro.EncodeKafka(sharedavro.ListingReservationEventSchema(), map[string]interface{}{
+		"listing_id":     evt.ListingID,
+		"reservation_id": evt.ReservationID,
+		"seller_id":      evt.SellerID,
+		"buyer_id":       evt.BuyerID,
+		"status":         evt.Status,
+		"days":           evt.Days,
+		"ends_at":        unixOrZeroTime(evt.EndsAt),
+		"reason":         evt.Reason,
+		"at":             evt.At.Unix(),
+	}, p.reservations.ValueSchemaID)
+	if err != nil {
+		return fmt.Errorf("avro encode: %w", err)
+	}
+	msg := kafka.Message{
+		Topic: p.reservations.Topic,
+		Key:   sharedavro.EncodeStringKey(evt.ListingID, p.reservations.KeySchemaID),
+		Value: value,
+	}
+	return p.reservations.Writer.WriteMessages(ctx, msg)
+}
+
+// unixOrZeroTime keeps "no deadline" distinct from 1970: a request that has not
+// been accepted yet carries no ends_at at all, and the consumer must read that
+// as "no end" rather than as a deadline that expired in 1970.
+func unixOrZeroTime(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
 }
 
 // PublishReported emits a listings.reported event keyed by the listing id.
@@ -245,5 +325,83 @@ func toMap(evt model.ListingEvent) map[string]interface{} {
 		"visible_until": evt.VisibleUntil,
 		"sold_at":       evt.SoldAt,
 		"paused_until":  evt.PausedUntil,
+		// reserved_until is display-only on the other side (the card's
+		// "Rezervirano" badge) and 0 means "nobody holds it". It is on EVERY
+		// listing event, so a price edit an hour after an acceptance cannot blank
+		// a badge that is still true.
+		"reserved_until": evt.ReservedUntil,
 	}
+}
+
+// PublishNotificationRequested asks for one letter, keyed by the account it is
+// for.
+//
+// The key is the USER and not the letter: a person's letters are delivered in
+// the order they happened, which is the only ordering that matters to somebody
+// reading "somebody wants to hold your listing" and then "the hold was
+// cancelled".
+func (p *Publisher) PublishNotificationRequested(ctx context.Context, req model.NotificationRequest) error {
+	data := req.Data
+	if data == nil {
+		data = map[string]string{}
+	}
+	value, err := sharedavro.EncodeKafka(sharedavro.NotificationRequestedEventSchema(), map[string]interface{}{
+		"id":         req.ID,
+		"user_id":    req.UserID,
+		"channel":    channelOrDefault(req.Channel),
+		"template":   req.Template,
+		"to":         req.To, // empty for e-mail: the consumer resolves it
+		"data":       data,
+		"dedupe_key": req.DedupeKey,
+		"not_before": unixOrZeroTime(req.NotBefore),
+		"created_at": req.At.Unix(),
+	}, p.notifications.ValueSchemaID)
+	if err != nil {
+		return fmt.Errorf("avro encode: %w", err)
+	}
+	msg := kafka.Message{
+		Topic: p.notifications.Topic,
+		Key:   sharedavro.EncodeStringKey(req.UserID, p.notifications.KeySchemaID),
+		Value: value,
+	}
+	return p.notifications.Writer.WriteMessages(ctx, msg)
+}
+
+// channelOrDefault: an unset channel is an e-mail, which is what the notification
+// service itself defaults to — spelled out here so the Avro enum is never handed
+// an empty symbol.
+func channelOrDefault(channel string) string {
+	if channel == "" {
+		return "email"
+	}
+	return channel
+}
+
+// PublishListingAvailable announces that a hold ended and a listing is free
+// again, to the people who saved it — keyed by the LISTING, because it is one
+// fact about one listing however many people it reaches.
+func (p *Publisher) PublishListingAvailable(ctx context.Context, evt model.ListingAvailableEvent) error {
+	value, err := sharedavro.EncodeKafka(sharedavro.ListingAvailableEventSchema(), map[string]interface{}{
+		"listing_id":     evt.ListingID,
+		"reservation_id": evt.ReservationID,
+		"title":          evt.Title,
+		"price_cents":    evt.PriceCents,
+		"image_url":      evt.ImageURL,
+		"location_name":  evt.LocationName,
+		"ends_at":        unixOrZeroTime(evt.EndsAt),
+		// Named explicitly, like every field: an Avro field left out of this map
+		// does not error, it silently takes the schema default — and the default
+		// here is "nobody to tell".
+		"user_ids": evt.UserIDs,
+		"at":       evt.At.Unix(),
+	}, p.available.ValueSchemaID)
+	if err != nil {
+		return fmt.Errorf("avro encode: %w", err)
+	}
+	msg := kafka.Message{
+		Topic: p.available.Topic,
+		Key:   sharedavro.EncodeStringKey(evt.ListingID, p.available.KeySchemaID),
+		Value: value,
+	}
+	return p.available.Writer.WriteMessages(ctx, msg)
 }

@@ -31,6 +31,18 @@ type Service interface {
 	RemovalQuota(ctx context.Context, sellerID string) (*model.RemovalQuota, error)
 	Moderate(ctx context.Context, id, action, reason string) (*model.Listing, error)
 	Durations() []model.DurationOption
+	ReservationOptions() []model.ReservationOption
+	ReservationState(ctx context.Context, viewerID, listingID string) (*model.ReservationState, error)
+	ReservationInbox(ctx context.Context, sellerID, listingID string) (*model.ReservationInbox, error)
+	RequestReservation(ctx context.Context, buyerID, listingID string, days int) (*model.Reservation, error)
+	AcceptReservation(ctx context.Context, sellerID, listingID, reservationID string) (*model.Reservation, error)
+	DeclineReservation(ctx context.Context, sellerID, listingID, reservationID string) (*model.Reservation, error)
+	WithdrawReservation(ctx context.Context, userID, listingID, reservationID string) (*model.Reservation, error)
+	SaveListing(ctx context.Context, userID, listingID string) error
+	UnsaveListing(ctx context.Context, userID, listingID string) error
+	SavedListings(ctx context.Context, userID string, limit int, cursor string) (*model.SavedPage, error)
+	SavedIDs(ctx context.Context, userID string, listingIDs []string) ([]model.SavedID, error)
+	SaveCounts(ctx context.Context, listingIDs []string) ([]model.SaveCount, error)
 	Report(ctx context.Context, userID, listingID, reason, note string) (*model.Report, error)
 	ReportedBy(ctx context.Context, userID, listingID string) (bool, error)
 	Reports(ctx context.Context, listingID string) ([]model.Report, error)
@@ -433,6 +445,230 @@ func (h *Handler) RemovalQuota(w http.ResponseWriter, r *http.Request) {
 // page renders the server's answer instead of hard-coding its own.
 func (h *Handler) Durations(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, map[string][]model.DurationOption{"durations": h.svc.Durations()})
+}
+
+// ReservationOptions is the public list of hold lengths, for the same reason:
+// the day picker shows what the server accepts, and the price it will show
+// ("Besplatno" today) comes from the same field the paid tier will fill.
+func (h *Handler) ReservationOptions(w http.ResponseWriter, r *http.Request) {
+	_ = httphelper.EncodeJSON(w, map[string][]model.ReservationOption{"options": h.svc.ReservationOptions()})
+}
+
+// Reservation handles GET /api/v1/listings/{id}/reservation: the listing's
+// hold as the CALLER sees it. It sits behind optional auth because the answer
+// has a viewer-shaped part (`mine`, `my_request`) and the listing page is a
+// server component that carries no token — the same reason MyReport exists.
+func (h *Handler) Reservation(w http.ResponseWriter, r *http.Request) {
+	st, err := h.svc.ReservationState(r.Context(), sharedauth.UserIDFromContext(r.Context()), r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, st)
+}
+
+// Reservations handles GET /api/v1/listings/{id}/reservations — the seller's
+// inbox: the hold that is running and the requests waiting for an answer.
+func (h *Handler) Reservations(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	inbox, err := h.svc.ReservationInbox(r.Context(), userID, r.PathValue("id"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, inbox)
+}
+
+// RequestReservation handles POST /api/v1/listings/{id}/reservations: a buyer
+// asking the seller to hold the listing for 1, 2 or 3 days.
+func (h *Handler) RequestReservation(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var b struct {
+		Days int `json:"days"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		httphelper.ErrorJSON(w, "invalid_input", "invalid request body", http.StatusBadRequest)
+		return
+	}
+	res, err := h.svc.RequestReservation(r.Context(), userID, r.PathValue("id"), b.Days)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSONStatus(w, res, http.StatusCreated)
+}
+
+// AcceptReservation handles POST …/reservations/{rid}/accept — the seller saying
+// yes, which is what starts the clock.
+func (h *Handler) AcceptReservation(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	res, err := h.svc.AcceptReservation(r.Context(), userID, r.PathValue("id"), r.PathValue("rid"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, res)
+}
+
+// DeclineReservation handles POST …/reservations/{rid}/decline — the seller's
+// no on one request. Nothing was frozen, so nothing has to be unfrozen.
+func (h *Handler) DeclineReservation(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	res, err := h.svc.DeclineReservation(r.Context(), userID, r.PathValue("id"), r.PathValue("rid"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, res)
+}
+
+// WithdrawReservation handles DELETE …/reservations/{rid}: the buyer taking an
+// unanswered request back, or the seller ending a hold they granted.
+func (h *Handler) WithdrawReservation(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	res, err := h.svc.WithdrawReservation(r.Context(), userID, r.PathValue("id"), r.PathValue("rid"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, res)
+}
+
+// SaveListing handles PUT /api/v1/me/saved-listings/{listingId}: 204, no body,
+// idempotent. The heart is optimistic, so pressing it twice must not look like a
+// failure — and a listing that does not exist is a 404 rather than a bookmark to
+// nothing.
+func (h *Handler) SaveListing(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.svc.SaveListing(r.Context(), userID, r.PathValue("listingId")); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// UnsaveListing handles DELETE /api/v1/me/saved-listings/{listingId}. Also 204
+// and also idempotent: removing a bookmark that is not there is the state the
+// caller asked for.
+func (h *Handler) UnsaveListing(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := h.svc.UnsaveListing(r.Context(), userID, r.PathValue("listingId")); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// SavedListings handles GET /api/v1/me/saved-listings: the caller's own
+// bookmarks, most recently saved first, one page at a time (?limit= and the
+// opaque ?cursor= the previous page returned).
+func (h *Handler) SavedListings(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	q := r.URL.Query()
+	limit := 0
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			httphelper.ErrorJSON(w, "invalid_input", "limit must be a positive integer", http.StatusBadRequest)
+			return
+		}
+		limit = n
+	}
+	page, err := h.svc.SavedListings(r.Context(), userID, limit, q.Get("cursor"))
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	_ = httphelper.EncodeJSON(w, page)
+}
+
+// SavedIDs handles GET /api/v1/me/saved-listings/ids?ids=a,b,c: which of these
+// listings the caller has saved, and in what state each of them is. It is one
+// small request for a grid of forty cards, which is why it carries no card
+// fields.
+func (h *Handler) SavedIDs(w http.ResponseWriter, r *http.Request) {
+	userID := sharedauth.UserIDFromContext(r.Context())
+	if userID == "" {
+		httphelper.ErrorJSON(w, "unauthorized", "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var ids []string
+	if raw := r.URL.Query().Get("ids"); raw != "" {
+		for _, id := range strings.Split(raw, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	saved, err := h.svc.SavedIDs(r.Context(), userID, ids)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if saved == nil {
+		saved = []model.SavedID{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.SavedID{"ids": saved})
+}
+
+// SaveCounts handles GET /api/v1/listings/save-counts?ids=a,b,c: how many people
+// have saved each of these listings.
+//
+// It is the saved-listing feature's only PUBLIC read, and the difference is the
+// whole point: SavedIDs above answers for the CALLER (their own bookmarks, behind
+// auth), this one answers for the LISTING — the same number for every reader,
+// which is what lets a grid of cards show how wanted an ad is without anyone
+// learning who wants it.
+func (h *Handler) SaveCounts(w http.ResponseWriter, r *http.Request) {
+	var ids []string
+	if raw := r.URL.Query().Get("ids"); raw != "" {
+		for _, id := range strings.Split(raw, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	counts, err := h.svc.SaveCounts(r.Context(), ids)
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	if counts == nil {
+		counts = []model.SaveCount{}
+	}
+	_ = httphelper.EncodeJSON(w, map[string][]model.SaveCount{"counts": counts})
 }
 
 // Report handles POST /api/v1/listings/{id}/reports (JWT, any logged-in

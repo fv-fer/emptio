@@ -2,6 +2,7 @@
 //
 //	notifications.requested   → deliver one letter/push/sms
 //	search_alert_matched      → one e-mail plus one push per device
+//	listing_available         → the same fan-out for a listing that is free again
 //	users.created|updated     → keep the minimal contact directory in step
 //
 // All three share one loop (below) because they differ only in topic, schema
@@ -29,12 +30,17 @@ const (
 	GroupRequests = "notification-service"
 	GroupAlerts   = "notification-service-alerts"
 	GroupUsers    = "notification-service-users"
+	// GroupAvailable is its own group for the same reason the others are: a
+	// poison message about somebody's saved listing must not stall the letters
+	// this service is already delivering.
+	GroupAvailable = "notification-service-listing-available"
 )
 
 // Topics.
 const (
 	TopicRequested  = "notifications.requested"
 	TopicAlert      = "search_alert_matched"
+	TopicAvailable  = "listing_available"
 	TopicUserCreate = "users.created"
 	TopicUserUpdate = "users.updated"
 )
@@ -43,6 +49,7 @@ const (
 type Processor interface {
 	Process(ctx context.Context, req model.Request) error
 	Alert(ctx context.Context, a model.SearchAlert) error
+	ListingAvailable(ctx context.Context, a model.ListingAvailable) error
 	Contact(ctx context.Context, c model.Contact) error
 }
 
@@ -82,6 +89,21 @@ func NewAlerts(logger *slog.Logger, brokers []string, dlq sharedkafka.MessageWri
 		Schema:       sharedavro.SearchAlertMatchedEventSchema(),
 		Handle: func(ctx context.Context, data map[string]interface{}) error {
 			return svc.Alert(ctx, decodeAlert(data))
+		},
+	}
+}
+
+// NewAvailable consumes listing_available: a hold ended, and these people saved
+// the listing. It fans out exactly like an alert — one e-mail to the contact on
+// file, one push per registered device — because that is the same job.
+func NewAvailable(logger *slog.Logger, brokers []string, dlq sharedkafka.MessageWriter, dlqSchemaID int32, svc Processor) *Consumer {
+	return &Consumer{
+		ConsumerBase: sharedkafka.NewConsumerBase(logger, dlq, dlqSchemaID, GroupAvailable, "notification-service"),
+		Reader:       reader(brokers, GroupAvailable, []string{TopicAvailable}),
+		Topic:        TopicAvailable,
+		Schema:       sharedavro.ListingAvailableEventSchema(),
+		Handle: func(ctx context.Context, data map[string]interface{}) error {
+			return svc.ListingAvailable(ctx, decodeAvailable(data))
 		},
 	}
 }
@@ -200,6 +222,22 @@ func decodeAlert(data map[string]interface{}) model.SearchAlert {
 			})
 		}
 	}
+	return a
+}
+
+// decodeAvailable maps a listing_available record onto the domain type.
+func decodeAvailable(data map[string]interface{}) model.ListingAvailable {
+	a := model.ListingAvailable{
+		ListingID:     sharedavro.GetString(data, "listing_id"),
+		ReservationID: sharedavro.GetString(data, "reservation_id"),
+		Title:         sharedavro.GetString(data, "title"),
+		PriceCents:    sharedavro.GetInt64(data, "price_cents"),
+		ImageURL:      sharedavro.GetString(data, "image_url"),
+		LocationName:  sharedavro.GetString(data, "location_name"),
+		EndsAt:        unixOrZero(sharedavro.GetInt64(data, "ends_at")),
+		At:            unixOrZero(sharedavro.GetInt64(data, "at")),
+	}
+	a.UserIDs = sharedavro.GetStringSlice(data, "user_ids")
 	return a
 }
 

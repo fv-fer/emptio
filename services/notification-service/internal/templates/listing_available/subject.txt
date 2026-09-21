@@ -1,0 +1,1 @@
+Ponovno dostupno · {{.Listing.Title}}

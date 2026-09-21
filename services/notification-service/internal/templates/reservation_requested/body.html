@@ -1,0 +1,51 @@
+{{define "preheader"}}{{if .SubjectName}}{{.SubjectName}}{{else}}Kupac{{end}} želi rezervirati "{{.Listing.Title}}" na {{.Days}} {{if eq .Days 1}}dan{{else}}dana{{end}}.{{end}}
+{{define "content"}}
+  <h1 class="h1 ink" style="margin:0 0 18px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-.015em;color:#171F2E;">
+    Novi zahtjev za rezervaciju
+  </h1>
+
+  <p class="ink" style="margin:0 0 14px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#3B4657;">
+    Bok{{if .Name}} {{.Name}}{{end}},
+  </p>
+
+  <p class="ink" style="margin:0 0 22px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#3B4657;">
+    <strong class="ink" style="color:#171F2E;">{{if .SubjectName}}{{.SubjectName}}{{else}}Kupac{{end}}</strong>
+    traži da rezervirate ovaj oglas na <strong class="ink" style="color:#171F2E;">{{.Days}} {{if eq .Days 1}}dan{{else}}dana{{end}}</strong>.
+  </p>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E4E9F2;border-radius:14px;margin:0 0 22px;">
+    <tr>
+      <td style="padding:14px 16px;">
+        <a href="{{.Listing.URL}}" class="ink" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;line-height:1.4;color:#171F2E;text-decoration:none;">{{.Listing.Title}}</a>
+        <p class="accent" style="margin:6px 0 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:700;line-height:1.3;color:#0C72CB;">
+          {{price .Listing.PriceCents}}{{if .Listing.LocationName}}<span class="soft" style="font-weight:400;font-size:13px;color:#5C646F;"> · {{.Listing.LocationName}}</span>{{end}}
+        </p>
+      </td>
+    </tr>
+  </table>
+
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;">
+    <tr>
+      <td align="center" bgcolor="#0C72CB" style="border-radius:999px;background:#0C72CB;">
+        <a href="{{.Listing.URL}}" style="display:inline-block;padding:15px 32px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;line-height:1;color:#FFFFFF;text-decoration:none;border-radius:999px;">Pogledaj zahtjev</a>
+      </td>
+    </tr>
+  </table>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="note" style="background:#FDF7E4;border:1px solid #F0DFA8;border-radius:12px;margin:0 0 22px;">
+    <tr>
+      <td style="padding:14px 16px;">
+        <p class="note-ink" style="margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#7A5B12;">
+          Rezervacija se ne aktivira sama: ako je prihvatite, oglas se označava kao
+          rezerviran i drugi kupci mu ne mogu pisati do isteka roka. Rok počinje teći
+          od vašeg prihvata. Bez odgovora zahtjev istječe za 48 sati.
+        </p>
+      </td>
+    </tr>
+  </table>
+
+  <p class="soft" style="margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.7;color:#5C646F;">
+    Ne želite više ovakve poruke?
+    <a href="{{.UnsubscribeLink}}" class="soft" style="color:#5C646F;">Odjavite se jednim klikom</a>.
+  </p>
+{{end}}

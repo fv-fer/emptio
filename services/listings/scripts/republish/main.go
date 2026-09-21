@@ -49,7 +49,8 @@ func main() {
 	}
 	defer pub.Close()
 
-	svc := service.New(repo, pub, slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	svc := service.New(repo, pub, slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+		service.Config{SiteURL: envOr("APP_BASE_URL", "http://localhost:3000")})
 	n, err := svc.Republish(ctx, *batch)
 	if err != nil {
 		log.Fatalf("republish failed after %d listings: %v", n, err)

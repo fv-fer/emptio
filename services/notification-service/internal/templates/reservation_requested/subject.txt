@@ -1,0 +1,1 @@
+{{if .SubjectName}}{{.SubjectName}}{{else}}Kupac{{end}} traži rezervaciju · {{.Listing.Title}}

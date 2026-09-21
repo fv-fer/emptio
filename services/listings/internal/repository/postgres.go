@@ -268,6 +268,78 @@ func (r *PostgresRepository) initSchema(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS listing_removals_seller_idx ON listing_removals (seller_id, removed_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_listings_location_category_status ON listings(location_id, category_id, status)`,
+		// ── saving a listing, and reserving one ──────────────────────────────
+		// See docs/plans/saved-listings-and-reservations.md. Two features that
+		// share one idea ("a listing can be spoken for"), and both live HERE
+		// rather than in search-service: everything the saved page must render
+		// (the six states, the derived state, what a stranger may see of a
+		// removed row, the hold) is this service's knowledge, and the index is
+		// built not to answer "show me this listing anyway".
+		//
+		// The deadline of a live hold. A denormalised copy of the active
+		// reservation's ends_at, and the column every read compares against its
+		// own clock — so a hold ends on time with every worker down, exactly like
+		// an expiry (D1). NULL means "nobody holds this".
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS reserved_until TIMESTAMPTZ`,
+		// A person's bookmarks. The foreign key is the same ON DELETE CASCADE
+		// `listing_views` carries, and for the same reason: nothing deletes a
+		// listing row today (a removed listing stays a row with a state), so it
+		// is a net rather than a mechanism — if a deletion ever lands, it takes
+		// the bookmarks with it instead of leaving rows pointing at nothing.
+		//
+		// There is NO snapshot column, and that is a decision: a removed listing
+		// is shown to a stranger as title + price + "Uklonjeno" with no photo
+		// (see stripContent), so there is nothing to remember that the listing
+		// row does not still hold.
+		`CREATE TABLE IF NOT EXISTS saved_listings (
+			listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+			user_id TEXT NOT NULL,
+			saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (user_id, listing_id)
+		)`,
+		// The saver fan-out asks "who saved this listing?" once per ended hold.
+		`CREATE INDEX IF NOT EXISTS idx_saved_listings_listing ON saved_listings (listing_id)`,
+		// The page's own order is "most recently saved first", so its keyset is
+		// on saved_at rather than on the listing's created_at.
+		`CREATE INDEX IF NOT EXISTS idx_saved_listings_user_time ON saved_listings (user_id, saved_at DESC, listing_id DESC)`,
+		// One row per ask, per hold. The row is the truth for WHO; the
+		// listings.reserved_until column above is the truth for WHEN.
+		`CREATE TABLE IF NOT EXISTS listing_reservations (
+			id TEXT PRIMARY KEY,
+			listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+			seller_id TEXT NOT NULL,
+			buyer_id TEXT NOT NULL,
+			days INT NOT NULL,
+			status TEXT NOT NULL,
+			reason TEXT NOT NULL DEFAULT '',
+			source TEXT NOT NULL DEFAULT 'request',
+			price_cents BIGINT NOT NULL DEFAULT 0,
+			requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			decided_at TIMESTAMPTZ,
+			ends_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		// One hold per listing, enforced by the DATABASE rather than by a check
+		// the service performs and hopes wins the race. A partial unique index is
+		// the only way to say "at most one row per listing, among the rows in
+		// this state" — and the service still checks first, so the index is the
+		// net and not the error message.
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_reservations_active
+			ON listing_reservations (listing_id) WHERE status = 'active'`,
+		// One pending request per buyer per listing; a declined buyer may ask
+		// again, which is why this is partial on `requested` and not on the pair.
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_reservations_pending
+			ON listing_reservations (listing_id, buyer_id) WHERE status = 'requested'`,
+		`CREATE INDEX IF NOT EXISTS idx_reservations_listing ON listing_reservations (listing_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_reservations_seller ON listing_reservations (seller_id, status, requested_at DESC)`,
+		// The sweeper's two passes: holds whose deadline passed, and requests
+		// nobody answered.
+		`CREATE INDEX IF NOT EXISTS idx_reservations_due ON listing_reservations (status, ends_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_reservations_request_age ON listing_reservations (requested_at) WHERE status = 'requested'`,
+		// The sweeper's reconcile pass reads the listings that still LOOK held.
+		`CREATE INDEX IF NOT EXISTS listings_due_reserved_idx ON listings (reserved_until)
+			WHERE reserved_until IS NOT NULL`,
 	}
 	return dbutil.InitSchema(ctx, r.pool, queries)
 }

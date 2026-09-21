@@ -91,6 +91,15 @@ type mockRepo struct {
 	removals          []string
 	removalCount      *int
 	removalErr        error
+	// Reservations and saved listings. Their methods live in reservation_test.go
+	// and saved_test.go: the mock is one type across this package's files, and
+	// splitting the methods by the feature they serve is what keeps each file
+	// about the thing its tests are about.
+	reservations   []model.Reservation
+	reservationErr error
+	saved          map[string]map[string]time.Time
+	savedErr       error
+	cardAttrs      []string
 }
 
 func (m *mockRepo) CreateListing(_ context.Context, l *model.Listing) error {
@@ -328,7 +337,26 @@ func (m *mockRepo) Reject(_ context.Context, _, reason string) (bool, error) {
 func (m *mockRepo) ExpireDue(_ context.Context, now *time.Time, _ int) ([]string, error) {
 	m.sweeps = append(m.sweeps, "expire")
 	m.sweepNow = now
-	return m.expireIDs, m.sweepErr
+	if m.sweepErr != nil {
+		return nil, m.sweepErr
+	}
+	// Mirror the statement: the sweeper MATERIALISES what time already did, so
+	// a listing whose duration has run out flips to `expired` here too. Without
+	// this the mock would keep reporting a listing as active after its deadline
+	// passed, and every rule that reads the derived state after a sweep (the
+	// savers' "it is available again", above all) would be tested against a
+	// listing that cannot exist.
+	at := time.Now()
+	if now != nil {
+		at = *now
+	}
+	if m.listing != nil && m.listing.Status == model.StatusActive &&
+		m.listing.ExpiresAt != nil && !m.listing.ExpiresAt.After(at) {
+		id := m.listing.ID
+		m.mutate(func(l *model.Listing) { l.Status = model.StatusExpired })
+		return append([]string{id}, m.expireIDs...), nil
+	}
+	return m.expireIDs, nil
 }
 
 func (m *mockRepo) ResumeDue(_ context.Context, now *time.Time, _ int) ([]string, error) {
@@ -499,6 +527,12 @@ type mockPub struct {
 	reportEvents  []model.ListingReportEvent
 	viewedEvents  []model.UserViewedEvent
 	saleEvents    []model.SaleConfirmedEvent
+	// The letters this service asks for, and the saver batch.
+	notificationEvents []model.NotificationRequest
+	availableEvents    []model.ListingAvailableEvent
+	// reservationEvents is what messaging freezes from: one event per state
+	// change of a hold.
+	reservationEvents []model.ListingReservationEvent
 }
 
 func (m *mockPub) PublishCreated(_ context.Context, evt model.ListingEvent) error {
@@ -531,8 +565,27 @@ func (m *mockPub) PublishViewed(_ context.Context, evt model.UserViewedEvent) er
 	return m.err
 }
 
+func (m *mockPub) PublishReservationChanged(_ context.Context, evt model.ListingReservationEvent) error {
+	m.reservationEvents = append(m.reservationEvents, evt)
+	return m.err
+}
+
+func (m *mockPub) PublishNotificationRequested(_ context.Context, req model.NotificationRequest) error {
+	m.notificationEvents = append(m.notificationEvents, req)
+	return m.err
+}
+
+func (m *mockPub) PublishListingAvailable(_ context.Context, evt model.ListingAvailableEvent) error {
+	m.availableEvents = append(m.availableEvents, evt)
+	return m.err
+}
+
 func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
-	return service.New(repo, pub, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return service.New(repo, pub, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		// A distinct site origin on purpose: the letters this service asks for
+		// link to pages the WEB app serves, and a harness that left the two
+		// origins equal could not tell a link built from the wrong one.
+		service.Config{SiteURL: "https://emptio.test"})
 }
 
 func withLocation(listing *model.Listing) *model.Listing {

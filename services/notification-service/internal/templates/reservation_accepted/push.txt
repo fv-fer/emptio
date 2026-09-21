@@ -1,0 +1,1 @@
+Rezervirano vama{{if .Until}} do {{.Until}}{{end}}

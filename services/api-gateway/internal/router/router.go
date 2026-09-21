@@ -46,14 +46,28 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	mux.Handle("GET /api/v1/listings", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 	// The duration tiers the sell page offers (public: they are part of the
-	// product, not of someone's account).
+	// product, not of someone's account), and the hold lengths the reservation
+	// day picker offers — including the price it will show, which is why the
+	// client renders this list rather than its own.
 	mux.Handle("GET /api/v1/listings/durations", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
+	mux.Handle("GET /api/v1/listings/reservation-options", rl.Middleware(
+		newProxy(parseURL(cfg.ListingsServiceURL))))
+	// How many people saved each of a row of listings. Public for the same
+	// reason the two lists above are: the number is part of the listing, not of
+	// somebody's account, and a signed-out visitor's cards show it too.
+	mux.Handle("GET /api/v1/listings/save-counts", rl.Middleware(
 		newProxy(parseURL(cfg.ListingsServiceURL))))
 	// One listing is public, but behind OPTIONAL auth: a token, when present,
 	// is what tells the service whether the reader is the seller — a removed
 	// listing shows its content to nobody else. Anonymous visitors keep
 	// working exactly as before.
 	mux.Handle("GET /api/v1/listings/{id}", rl.Middleware(sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// The listing's hold, as the CALLER sees it ("is it mine?"), so optional
+	// auth again: a signed-out visitor still sees that the listing is reserved
+	// and until when.
+	mux.Handle("GET /api/v1/listings/{id}/reservation", rl.Middleware(sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 
 	// Protected listing writes (JWT + rate-limited).
@@ -72,6 +86,18 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 	mux.Handle("POST /api/v1/listings/{id}/sale", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// Reserving: the buyer asks, the seller answers. The seller's inbox is the
+	// listing's own route; the service refuses everybody else with a 404.
+	mux.Handle("POST /api/v1/listings/{id}/reservations", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("GET /api/v1/listings/{id}/reservations", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/accept", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/decline", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("DELETE /api/v1/listings/{id}/reservations/{rid}", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	mux.Handle("GET /api/v1/me/sales", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
@@ -95,6 +121,18 @@ func RegisterRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, _ *slog.Logger
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 	// The seller's own listings (every status + unique-view counters) — JWT.
 	mux.Handle("GET /api/v1/me/listings", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	// Saving a listing: the caller's own bookmarks. The ids route is listed
+	// before the {listingId} patterns because a literal path wins in the mux
+	// anyway — being explicit here keeps the read that takes a LIST of ids from
+	// ever being mistaken for the one that takes a single id.
+	mux.Handle("GET /api/v1/me/saved-listings", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("GET /api/v1/me/saved-listings/ids", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("PUT /api/v1/me/saved-listings/{listingId}", rl.Middleware(authMw(
+		newProxy(parseURL(cfg.ListingsServiceURL)))))
+	mux.Handle("DELETE /api/v1/me/saved-listings/{listingId}", rl.Middleware(authMw(
 		newProxy(parseURL(cfg.ListingsServiceURL)))))
 
 	// Search is public (browse without login); media uploads are JWT-protected.

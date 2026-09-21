@@ -19,12 +19,13 @@ func TestStateOfBoundaries(t *testing.T) {
 	future := now.Add(time.Second)
 
 	cases := []struct {
-		name    string
-		status  string
-		expires *time.Time
-		paused  *time.Time
-		want    string
-		why     string
+		name     string
+		status   string
+		expires  *time.Time
+		paused   *time.Time
+		reserved *time.Time
+		want     string
+		why      string
 	}{
 		{
 			name: "active, deadline in the future", status: model.StatusActive, expires: &future,
@@ -71,11 +72,30 @@ func TestStateOfBoundaries(t *testing.T) {
 			name: "removed", status: model.StatusRemoved, expires: &past,
 			want: model.StatusRemoved, why: "removed is final",
 		},
+		// The reservation is the third thing the read derives, and the wrapper
+		// has to hand its deadline through: a state that ignores it would badge
+		// nothing anywhere.
+		{
+			name: "active with a live hold", status: model.StatusActive, expires: &future, reserved: &future,
+			want: model.StatusReserved, why: "an accepted hold is what the reader sees",
+		},
+		{
+			name: "active with a hold that ran out", status: model.StatusActive, expires: &future, reserved: &past,
+			want: model.StatusActive, why: "the deadline is the fact, not the row",
+		},
+		{
+			name: "expired beats a hold", status: model.StatusActive, expires: &past, reserved: &future,
+			want: model.StatusExpired, why: "a hold on an ad that ran out is not a hold",
+		},
+		{
+			name: "sold beats a hold", status: model.StatusSold, reserved: &future,
+			want: model.StatusSold, why: "a hold on an ad that sold is not a hold",
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := model.StateOf(tc.status, tc.expires, tc.paused, now); got != tc.want {
+			if got := model.StateOf(tc.status, tc.expires, tc.paused, tc.reserved, now); got != tc.want {
 				t.Fatalf("StateOf = %q, want %q (%s)", got, tc.want, tc.why)
 			}
 		})

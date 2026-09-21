@@ -7,6 +7,8 @@ package taxonomy
 import (
 	"sort"
 	"sync"
+
+	"github.com/fv-fer/emptio/internal/pkg/cardattrs"
 )
 
 // AttrType mirrors the canonical schema types.
@@ -234,24 +236,19 @@ func (s *Store) CardAttrs(categoryID string) []string {
 }
 
 // deriveCardAttrs picks up to three keys from a resolved schema: searchable
-// non-booleans first (the interesting facts), booleans only as padding.
+// non-booleans first (the interesting facts), booleans only as padding. It is
+// the SHARED rule (internal/pkg/cardattrs.Keys), which listings-service calls
+// with its own definitions — one implementation, so the fallback a category
+// without a curated list gets cannot differ between the index and the payload.
 func deriveCardAttrs(defs []AttrDef) []string {
-	var primary, fallback []string
+	out := make([]cardattrs.Def, 0, len(defs))
 	for _, a := range defs {
-		if !a.Searchable {
-			continue
-		}
-		if a.Type == TypeBoolean {
-			fallback = append(fallback, a.Key)
-		} else if len(primary) < 3 {
-			primary = append(primary, a.Key)
-		}
+		out = append(out, cardattrs.Def{
+			Key: a.Key, Label: a.Label, Unit: a.Unit,
+			Type: cardattrs.Type(a.Type), Searchable: a.Searchable,
+		})
 	}
-	primary = append(primary, fallback...)
-	if len(primary) > 3 {
-		primary = primary[:3]
-	}
-	return primary
+	return cardattrs.Keys(out, nil)
 }
 
 // SearchableKeys returns the searchable attribute keys for a root index

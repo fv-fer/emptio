@@ -45,6 +45,17 @@ type mockRepo struct {
 	markReadErr       error
 	unread            map[string]int
 	unreadErr         error
+	// The reservation projection, as this mock's in-memory copy of it: one row
+	// per listing, keyed by listing id.
+	holds       map[string]mockHold
+	holdsErr    error
+	pruneCutoff time.Time
+}
+
+// mockHold is one projected hold.
+type mockHold struct {
+	reservationID, buyerID, sellerID string
+	endsAt                           time.Time
 }
 
 func (m *mockRepo) CreateConversation(_ context.Context, c *model.Conversation) error {
@@ -262,6 +273,60 @@ func (m *mockProcessor) Process(_ context.Context, _ string, outDir, _ string) (
 		sizes[name] = path
 	}
 	return sizes, nil
+}
+
+// ── the reservation projection ─────────────────────────────────────────────
+//
+// The mock mirrors the repository's MEANING rather than its columns: the row is
+// the fact, the deadline is what it means, and a row whose deadline has passed
+// holds nothing.
+
+func (m *mockRepo) UpsertReservation(_ context.Context, listingID, reservationID, buyerID, sellerID string, endsAt time.Time) error {
+	if m.holdsErr != nil {
+		return m.holdsErr
+	}
+	if m.holds == nil {
+		m.holds = map[string]mockHold{}
+	}
+	m.holds[listingID] = mockHold{reservationID: reservationID, buyerID: buyerID, sellerID: sellerID, endsAt: endsAt}
+	return nil
+}
+
+func (m *mockRepo) DeleteReservation(_ context.Context, listingID string) (bool, error) {
+	if m.holdsErr != nil {
+		return false, m.holdsErr
+	}
+	if _, ok := m.holds[listingID]; !ok {
+		return false, nil
+	}
+	delete(m.holds, listingID)
+	return true, nil
+}
+
+func (m *mockRepo) ActiveHold(_ context.Context, listingID string) (string, bool, error) {
+	if m.holdsErr != nil {
+		return "", false, m.holdsErr
+	}
+	h, ok := m.holds[listingID]
+	if !ok || !h.endsAt.After(time.Now()) {
+		return "", false, nil
+	}
+	return h.buyerID, true, nil
+}
+
+func (m *mockRepo) PruneExpiredReservations(_ context.Context, olderThan time.Time) (int, error) {
+	if m.holdsErr != nil {
+		return 0, m.holdsErr
+	}
+	m.pruneCutoff = olderThan
+	n := 0
+	for id, h := range m.holds {
+		if h.endsAt.Before(olderThan) {
+			delete(m.holds, id)
+			n++
+		}
+	}
+	return n, nil
 }
 
 func newSvc(repo *mockRepo, pub *mockPub, rds *mockRedis, st *mockStorage, proc sharedmedia.Processor) *service.Service {

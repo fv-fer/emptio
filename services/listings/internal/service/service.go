@@ -59,10 +59,45 @@ type Repository interface {
 	RemoveStaleSold(ctx context.Context, now *time.Time, after time.Duration, limit int) ([]string, error)
 	TrySweepLock(ctx context.Context) (func(context.Context), bool, error)
 	DocCounts(ctx context.Context) (map[string]int, error)
+	// Reservations. The row is the truth for WHO, listings.reserved_until is the
+	// truth for WHEN, and the two are written in the same statement.
+	CreateReservation(ctx context.Context, res *model.Reservation) error
+	GetReservation(ctx context.Context, id string) (*model.Reservation, error)
+	ActiveReservation(ctx context.Context, listingID string) (*model.Reservation, error)
+	ReservationForBuyer(ctx context.Context, listingID, buyerID string) (*model.Reservation, error)
+	ListReservations(ctx context.Context, listingID string) ([]model.Reservation, error)
+	CountPendingReservations(ctx context.Context, listingID string) (int, error)
+	ReservationCounts(ctx context.Context, listingIDs []string) (map[string]int, error)
+	AcceptReservation(ctx context.Context, id string, endsAt time.Time, now *time.Time) (*model.Reservation, bool, error)
+	CloseReservation(ctx context.Context, id, status, reason string, from []string, clearHold bool) (*model.Reservation, bool, error)
+	ClosePendingReservations(ctx context.Context, listingID, keepID, status, reason string) ([]model.Reservation, error)
+	EndHoldsForListing(ctx context.Context, listingID, reason string) ([]model.Reservation, error)
+	EndDueReservations(ctx context.Context, now *time.Time, limit int) ([]model.Reservation, error)
+	ExpireDueRequests(ctx context.Context, now *time.Time, ttl time.Duration, limit int) ([]model.Reservation, error)
+	EndOrphanedReservations(ctx context.Context, now *time.Time, limit int) ([]model.Reservation, error)
+	ClearStaleReservedUntil(ctx context.Context) (int, error)
+	// Saving a listing: a person's own bookmarks, and the reads the page and the
+	// hearts need. The saved page never touches Meilisearch — these rows are
+	// read through the same JOIN as every other listing read, so a saved card is
+	// the ordinary listing payload and nothing gains a way past the index's
+	// visibility filter.
+	InsertSaved(ctx context.Context, userID, listingID string, limit int) (bool, error)
+	DeleteSaved(ctx context.Context, userID, listingID string) (bool, error)
+	SavedByUser(ctx context.Context, userID, listingID string) (bool, error)
+	ListSaved(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]model.SavedListing, error)
+	SavedIDs(ctx context.Context, userID string, listingIDs []string) (map[string]string, error)
+	// SaveCounts is the PUBLIC half of the same question: how many people have
+	// saved each of these listings. It takes no user id on purpose — the number
+	// beside a heart belongs to the listing, not to the reader.
+	SaveCounts(ctx context.Context, listingIDs []string) (map[string]int64, error)
+	// SavedUserIDs is the other direction — "who saved THIS listing?" — which is
+	// a question only the fan-out asks, once per ended hold.
+	SavedUserIDs(ctx context.Context, listingID string, limit int, excludeUserID string) ([]string, error)
 	ListCategories(ctx context.Context) ([]model.Category, error)
 	CategoryExists(ctx context.Context, id string) (bool, error)
 	CategoryRoot(ctx context.Context, id string) (string, error)
 	GetCategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error)
+	CategoryCardAttrs(ctx context.Context, categoryID string) ([]string, error)
 	ListCategoryManufacturers(ctx context.Context, categoryID string) ([]model.Manufacturer, error)
 	ManufacturerExists(ctx context.Context, id int64) (bool, error)
 	ListManufacturerModels(ctx context.Context, categoryID string, manufacturerID int64) ([]model.VehicleModel, error)
@@ -92,16 +127,51 @@ type Publisher interface {
 	PublishStatusChanged(ctx context.Context, evt model.ListingEvent) error
 	PublishReported(ctx context.Context, evt model.ListingReportEvent) error
 	PublishViewed(ctx context.Context, evt model.UserViewedEvent) error
+	// PublishReservationChanged announces a hold beginning, being answered or
+	// ending. messaging-service is the consumer that matters: it freezes a
+	// listing's threads from this event and never asks listings-service whether
+	// a listing is held.
+	PublishReservationChanged(ctx context.Context, evt model.ListingReservationEvent) error
+	// PublishNotificationRequested asks the notification service for one letter
+	// (the reservation workflow's three). This service does not send anything:
+	// it names the letter and the account, and the service that owns the
+	// addresses, the templates and the switches does the rest.
+	PublishNotificationRequested(ctx context.Context, req model.NotificationRequest) error
+	// PublishListingAvailable is the BATCH: one hold ended, and these people
+	// saved the listing. A different fact to a different audience, which is why
+	// it is a topic of its own rather than a bigger reservation event.
+	PublishListingAvailable(ctx context.Context, evt model.ListingAvailableEvent) error
+}
+
+// Config is this service's own settings.
+type Config struct {
+	// SiteURL is the public SITE (APP_BASE_URL), not the API. The letters this
+	// service asks for link to listings, and a listing's address is the site's
+	// route: the gateway serves /api/v1 and no pages at all. Getting these two
+	// mixed up is exactly what put a Next.js 404 in the unsubscribe link.
+	SiteURL string
 }
 
 type Service struct {
 	repo   Repository
 	pub    Publisher
 	logger *slog.Logger
+	cfg    Config
 }
 
-func New(repo Repository, pub Publisher, logger *slog.Logger) *Service {
-	return &Service{repo: repo, pub: pub, logger: logger}
+func New(repo Repository, pub Publisher, logger *slog.Logger, cfg Config) *Service {
+	if cfg.SiteURL == "" {
+		// A dev default rather than an empty link: a letter that cannot be
+		// clicked is worse than one pointing at localhost, and the value is
+		// configured in one place (APP_BASE_URL, by cmd/main.go).
+		cfg.SiteURL = "http://localhost:3000"
+	}
+	return &Service{repo: repo, pub: pub, logger: logger, cfg: cfg}
+}
+
+// listingURL is the absolute address of a listing, for a letter or an event.
+func (s *Service) listingURL(listingID string) string {
+	return strings.TrimSuffix(s.cfg.SiteURL, "/") + "/listing/" + listingID
 }
 
 func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string, durationDays *int) (*model.Listing, error) {
@@ -189,6 +259,9 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 		return nil, sharederrors.ErrNotFound
 	}
 	created.Derive(time.Now())
+	if err := s.enrichCardAttrs(ctx, []*model.Listing{created}); err != nil {
+		return nil, err
+	}
 	s.publish(ctx, "created", created)
 	return created, nil
 }
@@ -210,6 +283,9 @@ func (s *Service) Get(ctx context.Context, viewerID, id string) (*model.Listing,
 	l.Derive(now)
 	if l.State == model.StatusRemoved && viewerID != l.SellerID {
 		stripContent(l)
+	}
+	if err := s.enrichCardAttrs(ctx, []*model.Listing{l}); err != nil {
+		return nil, err
 	}
 	return l, nil
 }
@@ -252,6 +328,9 @@ func (s *Service) List(ctx context.Context, q model.BrowseQuery) ([]model.Listin
 	now := time.Now()
 	for i := range list {
 		list[i].Derive(now)
+	}
+	if err := s.enrichAll(ctx, list); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
@@ -449,8 +528,25 @@ func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listin
 		list = []model.Listing{}
 	}
 	now := time.Now()
+	ids := make([]string, 0, len(list))
 	for i := range list {
 		list[i].Derive(now)
+		ids = append(ids, list[i].ID)
+	}
+	if err := s.enrichAll(ctx, list); err != nil {
+		return nil, err
+	}
+	// The reservation badge, in ONE extra query for the whole page: the seller
+	// has to be able to see that something is waiting for an answer without
+	// opening every ad. A failure here is not worth failing the page over — the
+	// badge is a convenience, and the panel on the listing page is the truth.
+	counts, err := s.repo.ReservationCounts(ctx, ids)
+	if err != nil {
+		s.logger.Error("reservation counts", "error", err, "rows", len(ids))
+	} else {
+		for i := range list {
+			list[i].ReservationCount = counts[list[i].ID]
+		}
 	}
 	return list, nil
 }
@@ -848,6 +944,10 @@ func toEvent(typ string, l model.Listing) model.ListingEvent {
 		VisibleUntil: unixOrZero(l.VisibleUntil),
 		SoldAt:       unixOrZero(l.SoldAt),
 		PausedUntil:  unixOrZero(l.PausedUntil),
+		// The hold's deadline rides on EVERY listing event, read from the row at
+		// publish time — so a price edit an hour after an acceptance cannot blank
+		// the card's badge, and the document's reserved_until is always the row's.
+		ReservedUntil: unixOrZero(l.ReservedUntil),
 	}
 }
 
@@ -979,7 +1079,10 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 	var applied bool
 	switch status {
 	case model.StatusSold:
-		if l.State != model.StatusActive && l.State != model.StatusPaused {
+		// A paused listing can be sold too (the seller came back and sold it
+		// offline), which is why this asks "on offer OR paused" rather than just
+		// onOffer.
+		if !onOffer(l.State) && l.State != model.StatusPaused {
 			return nil, stateConflict(l.State, "prodati se može samo aktivan oglas")
 		}
 		// The status route is the shortcut: it marks the listing sold without
@@ -987,7 +1090,7 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		// of the people who messaged you — is POST /listings/{id}/sale.
 		applied, err = s.repo.SetSold(ctx, id, "")
 	case model.StatusPaused:
-		if l.State != model.StatusActive {
+		if !onOffer(l.State) {
 			return nil, stateConflict(l.State, "pauzirati se može samo aktivan oglas")
 		}
 		if days == nil {
@@ -996,6 +1099,11 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		if !model.ValidPauseDays(*days) {
 			return nil, sharederrors.ErrInvalidInput("days must be 1, 3 or 7")
 		}
+		// Pausing a RESERVED listing is allowed, and it ends the hold: the
+		// seller is away, the buyer's promise cannot be kept, and the buyer is
+		// told (endHold below) rather than left holding a listing that is not on
+		// the board. Refusing the pause would trap the seller in a hold they can
+		// no longer honour.
 		applied, err = s.repo.SetPaused(ctx, id, *days)
 	case model.StatusActive:
 		if l.State != model.StatusPaused {
@@ -1037,6 +1145,16 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		// The row moved between the read above and the write: exactly the race
 		// the guarded single statement exists to lose safely.
 		return nil, sharederrors.ErrConflict
+	}
+	// A listing that has left the board cannot be held: a hold on an ad nobody
+	// can buy is not a hold. `sold` and `removed` are the two states that end
+	// the offer here (`paused` too — the seller is away, and the buyer who was
+	// holding it has to be told either way, which is what ending the row does).
+	switch status {
+	case model.StatusSold:
+		s.endHold(ctx, id, model.ReasonSold)
+	case model.StatusPaused, model.StatusRemoved:
+		s.endHold(ctx, id, model.ReasonListingGone)
 	}
 	return s.reload(ctx, "status_changed", id)
 }
@@ -1087,7 +1205,10 @@ func (s *Service) Moderate(ctx context.Context, id, action, reason string) (*mod
 	var applied bool
 	switch action {
 	case "suspend":
-		if l.State != model.StatusActive {
+		// A reserved listing IS on offer, so a moderator can suspend it — the
+		// hold ends below, and the reserver is told rather than left holding an
+		// ad under review.
+		if !onOffer(l.State) {
 			return nil, stateConflict(l.State, "suspending needs an active listing")
 		}
 		applied, err = s.repo.Suspend(ctx, id, reason)
@@ -1111,6 +1232,12 @@ func (s *Service) Moderate(ctx context.Context, id, action, reason string) (*mod
 		return nil, sharederrors.ErrConflict
 	}
 	s.logger.Info("listing moderation", "listing_id", id, "action", action, "reason", reason)
+	if action == "suspend" || action == "reject" {
+		// A moderator taking a listing down ends any hold on it — the listing is
+		// no longer on offer, and the person holding it is waiting on something
+		// that has left the board.
+		s.endHold(ctx, id, model.ReasonListingGone)
+	}
 	return s.reload(ctx, "status_changed", id)
 }
 
@@ -1165,12 +1292,67 @@ func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed
 	expiredCounter.Add(int64(expired))
 	resumedCounter.Add(int64(resumed))
 
+	// The reservations, in the same pass and in this order: the holds whose
+	// deadline passed, the asks nobody answered, then the rows whose listing has
+	// left the board — the last one AFTER the expiry above, because a listing
+	// that just expired is exactly what it is looking for.
+	//
+	// None of this is what ENDS a hold: every reader compares ends_at against
+	// its own clock, so the hold is over the second the deadline passes with
+	// every worker down. This is what makes the row agree, and what publishes
+	// the fact the letters and the messaging projection are built on.
+	endedHolds, herr := s.repo.EndDueReservations(ctx, pinned, sweepBatch)
+	if herr != nil {
+		return expired, resumed, herr
+	}
+	expiredAsks, aerr := s.repo.ExpireDueRequests(ctx, pinned, model.ReservationRequestTTL, sweepBatch)
+	if aerr != nil {
+		return expired, resumed, aerr
+	}
+	orphans, oerr := s.repo.EndOrphanedReservations(ctx, pinned, sweepBatch)
+	if oerr != nil {
+		return expired, resumed, oerr
+	}
+	// The invariant net: reserved_until is set exactly while an `active` row
+	// exists. Cheap (the partial index only covers the rows that carry one) and
+	// idempotent, so a half-finished write heals instead of leaving a card
+	// badged "Rezervirano" for good.
+	if n, cerr := s.repo.ClearStaleReservedUntil(ctx); cerr != nil {
+		s.logger.Error("clear stale reserved_until", "error", cerr)
+	} else if n > 0 {
+		s.logger.Warn("cleared stale reserved_until", "listings", n)
+	}
+	for _, group := range [][]model.Reservation{endedHolds, expiredAsks, orphans} {
+		for i := range group {
+			s.publishReservation(ctx, &group[i])
+		}
+	}
+	// The savers are told about ONE of those three groups, and only when the
+	// listing really is back on the board: a hold that ended because the thing
+	// was sold is not "available again". The letters are published after the
+	// rows are closed and the listing's deadline is cleared, so the payload
+	// describes the listing as it is now.
+	s.notifySaversOfEndedHolds(ctx, endedHolds)
+	if len(endedHolds) > 0 || len(expiredAsks) > 0 || len(orphans) > 0 {
+		s.logger.Info("sweep reservations", "ended_holds", len(endedHolds),
+			"expired_requests", len(expiredAsks), "orphaned", len(orphans))
+	}
+
 	if expired > 0 || resumed > 0 || len(retiredIDs) > 0 {
 		s.logger.Info("sweep", "expired", expired, "resumed", resumed, "retired", len(retiredIDs))
 	}
+	// The listings a hold just ended on need re-projecting too: their own status
+	// did not move (they are still active), only their reserved_until did — and
+	// that is what the card's badge is drawn from.
+	holdEndedIDs := make([]string, 0, len(endedHolds)+len(orphans))
+	for _, group := range [][]model.Reservation{endedHolds, orphans} {
+		for i := range group {
+			holdEndedIDs = append(holdEndedIDs, group[i].ListingID)
+		}
+	}
 	// Publish after commit, one event per row, failures logged (never fatal):
 	// the index is a projection, and the truth is the deadline.
-	for _, ids := range [][]string{expiredIDs, resumedIDs, retiredIDs} {
+	for _, ids := range [][]string{expiredIDs, resumedIDs, retiredIDs, holdEndedIDs} {
 		rows, lerr := s.repo.ListByIDs(ctx, ids)
 		if lerr != nil {
 			s.logger.Error("sweep re-read", "error", lerr, "rows", len(ids))
@@ -1231,8 +1413,21 @@ func (s *Service) reload(ctx context.Context, eventType, id string) (*model.List
 		return nil, sharederrors.ErrNotFound
 	}
 	l.Derive(time.Now())
+	if err := s.enrichCardAttrs(ctx, []*model.Listing{l}); err != nil {
+		return nil, err
+	}
 	s.publish(ctx, eventType, l)
 	return l, nil
+}
+
+// onOffer reports whether a listing is still on the board as far as its own
+// seller is concerned: `active`, or `reserved` — a hold does not take the listing
+// away from its seller, it only stops OTHER buyers writing about it. Every
+// guard that used to ask "is this active?" asks this instead, because the
+// derived state grew a third answer and a seller who could not sell a reserved
+// listing would be trapped by their own kindness.
+func onOffer(state string) bool {
+	return state == model.StatusActive || state == model.StatusReserved
 }
 
 // stateConflict explains a transition the current state does not allow, naming
@@ -1283,7 +1478,7 @@ func (s *Service) Sale(ctx context.Context, sellerID, listingID, buyerID string)
 	if l.Status == model.StatusSuspended {
 		return nil, sharederrors.ErrConflictMsg("oglas je na pregledu")
 	}
-	if l.State != model.StatusActive && l.State != model.StatusPaused {
+	if !onOffer(l.State) && l.State != model.StatusPaused {
 		return nil, stateConflict(l.State, "prodati se može samo aktivan oglas")
 	}
 	buyerID = strings.TrimSpace(buyerID)
@@ -1297,6 +1492,9 @@ func (s *Service) Sale(ctx context.Context, sellerID, listingID, buyerID string)
 	if !applied {
 		return nil, sharederrors.ErrConflict
 	}
+	// The hold, if there was one, ends here: the listing has just been sold, and
+	// the buyer who was holding it is the first person who needs to know.
+	s.endHold(ctx, listingID, model.ReasonSold)
 	return s.reload(ctx, "status_changed", listingID)
 }
 

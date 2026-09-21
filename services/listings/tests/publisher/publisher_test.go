@@ -234,8 +234,8 @@ func TestCloseClosesAllWriters(t *testing.T) {
 	if err := p.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if w.closeCount != 6 {
-		t.Fatalf("closeCount = %d, want 6 (one per topic)", w.closeCount)
+	if w.closeCount != 9 {
+		t.Fatalf("closeCount = %d, want 9 (one per topic)", w.closeCount)
 	}
 }
 

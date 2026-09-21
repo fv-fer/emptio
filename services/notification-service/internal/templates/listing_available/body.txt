@@ -1,0 +1,13 @@
+Bok{{if .Name}} {{.Name}}{{end}},
+
+rezervacija na oglasu "{{.Listing.Title}}", kojeg ste sačuvali, je završila. Oglas je ponovno slobodan.
+
+Ako vam je još zanimljiv, požurite: tko se prvi javi, prvi dobiva.
+
+Oglas otvorite ovdje:
+{{.Listing.URL}}
+
+Ne želite više ovakve poruke? Odjavite se jednim klikom:
+{{.UnsubscribeLink}}
+
+{{.Brand}}

@@ -21,6 +21,13 @@ const (
 	// sees this code. The message text is Croatian and may be reworded; a
 	// client must never have to match on it.
 	ErrCodeEmailUnverified Code = "email_unverified"
+	// ErrCodeListingReserved is the other refusal with a sentence of its own: a
+	// listing under an accepted hold may only be written about by the person
+	// holding it (and by its seller). A 409 like any other conflict, but the one
+	// a client renders as a REASON rather than as a failure — the composer stays
+	// on screen, disabled, saying why. Like ErrCodeEmailUnverified it exists so
+	// that a client never has to match on message text.
+	ErrCodeListingReserved Code = "listing_reserved"
 	ErrCodeInternal        Code = "internal"
 )
 
@@ -42,7 +49,7 @@ func (e *AppError) HTTPStatus() int {
 		return http.StatusBadRequest
 	case ErrCodeNotFound:
 		return http.StatusNotFound
-	case ErrCodeConflict:
+	case ErrCodeConflict, ErrCodeListingReserved:
 		return http.StatusConflict
 	case ErrCodeForbidden, ErrCodeEmailUnverified:
 		return http.StatusForbidden
@@ -84,3 +91,16 @@ func ErrEmailUnverified(msg string) *AppError {
 var ErrNotFound = &AppError{Code: ErrCodeNotFound, Message: "not found"}
 
 var ErrConflict = &AppError{Code: ErrCodeConflict, Message: "conflict"}
+
+// ErrListingReserved is the freeze: somebody else holds this listing, so no
+// other buyer may open a thread about it or write in one that already exists.
+// The seller is never refused — they own the ad and may owe the other buyers a
+// sentence — and neither is the person holding it.
+//
+// It is a 409 with its own code because the client does something specific with
+// it: the compose box stays visible and disabled, with this sentence beside it.
+// The server refuses regardless of what the client renders; the client's own
+// disabled state is a courtesy on top of a rule, never the rule.
+func ErrListingReserved(msg string) *AppError {
+	return &AppError{Code: ErrCodeListingReserved, Message: msg, Status: http.StatusConflict}
+}
