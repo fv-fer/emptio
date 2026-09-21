@@ -8,7 +8,7 @@ import { gwClient } from "@/lib/gateway";
 import { AUTH_EVENT, sessionValid } from "@/lib/auth";
 import {
   MESSAGE_CUSTOM_PLACEHOLDER, MESSAGE_OPEN_CONVERSATION, MESSAGE_SELLER_BUTTON,
-  LISTING_MESSAGE_DISABLED, MESSAGE_SELLER_OPTIONS, MESSAGE_SIGN_IN_FIRST,
+  LISTING_MESSAGE_DISABLED, LISTING_RESERVED_MESSAGE, MESSAGE_SELLER_OPTIONS, MESSAGE_SIGN_IN_FIRST,
   OPENING_STATUS, SOMETHING_WENT_WRONG,
 } from "@emptio/i18n";
 
@@ -29,7 +29,22 @@ export function MessageSeller({ listingId, sellerId, disabledReason }: { listing
   const [option, setOption] = useState<string>(MESSAGE_SELLER_OPTIONS[0]);
   const [custom, setCustom] = useState("");
   const [signedIn, setSignedIn] = useState(false);
+  // Somebody else holds this listing: the box is disabled and says so.
+  //
+  // It is its own request because the answer is VIEWER-shaped ("is the hold
+  // mine?") and this page is a server component with no token to offer — the
+  // same reason the report button has a route of its own. The server refuses the
+  // write regardless of what is rendered here; this is the courtesy on top.
+  const [frozenByOther, setFrozenByOther] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    gwClient().listingReservation(listingId)
+      .then((st) => { if (alive) setFrozenByOther(st.state === "reserved" && !st.mine); })
+      .catch(() => { /* unknown: let the send answer, which it does with a sentence */ });
+    return () => { alive = false; };
+  }, [listingId]);
 
   // Signed in = a token exists AND is not expired (a stale/expired token
   // must not enable the send button — the access JWT lives 15 minutes).
@@ -98,13 +113,15 @@ export function MessageSeller({ listingId, sellerId, disabledReason }: { listing
     }
   }
 
-  if (disabledReason) {
+  if (disabledReason || frozenByOther) {
     return (
       <>
         <button className="btn btn-flat" type="button" disabled aria-disabled="true">
           {MESSAGE_SELLER_BUTTON}
         </button>
-        <p className="meta" style={{ marginTop: 8 }}>{LISTING_MESSAGE_DISABLED}</p>
+        <p className="meta" style={{ marginTop: 8 }}>
+          {frozenByOther ? LISTING_RESERVED_MESSAGE : LISTING_MESSAGE_DISABLED}
+        </p>
       </>
     );
   }

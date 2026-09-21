@@ -131,6 +131,52 @@ h3 { font-size: var(--fs-h3); font-weight: 700; line-height: 1.35; }
 .lcard-media img { width: 100%; height: 100%; object-fit: cover; }
 .badge-sold { position: absolute; top: 11px; left: 11px; background: var(--sun-soft); color: var(--fg); font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 11px; border-radius: 999px; }
 .lcard.is-sold .ph > svg.ph-glyph { opacity: 0.45; }
+
+/* ── the states a card can be in besides "for sale" ──────────────────────
+   ONE treatment, four more reasons to wear it: a card that is sold, reserved,
+   expired, paused/suspended or removed is desaturated and its price loses its
+   emphasis, because the price is no longer an offer. The badges differ; the
+   treatment does not, so there is one place to change it.
+   `removed` is the only state that also loses its photo — the server strips the
+   content of a taken-down ad for everybody but its seller, and the saved page
+   inherits that rule rather than inventing one. */
+.lcard.is-sold .lcard-media,
+.lcard.is-reserved .lcard-media,
+.lcard.is-expired .lcard-media,
+.lcard.is-muted .lcard-media,
+.lcard.is-removed .lcard-media { filter: grayscale(0.55) saturate(0.6); }
+.lcard.is-sold .price, .lcard.is-reserved .price, .lcard.is-expired .price,
+.lcard.is-muted .price, .lcard.is-removed .price { color: var(--muted); font-weight: 700; }
+.lcard.is-removed { opacity: 0.72; }
+.badge-reserved, .badge-removed { position: absolute; top: 11px; left: 11px; font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 11px; border-radius: 999px; }
+.badge-reserved { background: var(--accent-soft); color: var(--fg); }
+.badge-reserved.mine { background: var(--accent-strong); color: #fff; }
+.badge-removed { background: color-mix(in oklch, var(--fg) 9%, var(--surface)); color: var(--fg); }
+
+/* The line under a greyed card: "Prodano 3. rujna", "Rezervirano do 3. 3. 2026.",
+   "Isteklo 3. rujna". It is a fact about the row, so it sits with the meta
+   rather than over the photo. */
+.lcard-state { color: var(--muted); font-size: 12.5px; }
+
+/* The heart. It sits in the photo's top-right corner, above the stretched link
+   (z-index 2), and it stays on sold and reserved cards on purpose: saving a
+   reserved listing is exactly how somebody says "tell me when it is free".
+   It is a PILL rather than a circle because it also carries the save count: a
+   heart with nothing to report keeps its 32px round shape, and widens by exactly
+   the width of the number the moment there is one. */
+.lcard-save { position: absolute; top: 9px; right: 9px; z-index: 2; min-width: 32px; height: 32px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--glass-border); background: color-mix(in oklch, var(--surface) 82%, transparent); backdrop-filter: blur(8px); color: var(--muted); cursor: pointer; transition: color .15s ease, border-color .15s ease, transform .12s ease; }
+.lcard-save:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--glass-border)); }
+.lcard-save:active { transform: scale(0.92); }
+.lcard-save[aria-pressed="true"] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--glass-border)); }
+.lcard-save svg { width: 17px; height: 17px; }
+.lcard-save[aria-pressed="true"] svg { fill: currentColor; }
+.lcard-save:disabled { opacity: 0.55; cursor: default; }
+/* The corner pill is an icon and a number; the WORD is drawn only by the inline
+   variant below, which has the room for it. Both halves come from the same
+   string the aria-label uses, so the visible text and the spoken label cannot
+   drift apart. */
+.lcard-save .save-label { display: none; }
+.lcard-save .save-count { font-family: var(--font-mono); font-size: 11.5px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .lcard-body { padding: 13px 16px 16px; display: flex; flex-direction: column; gap: 5px; }
 .price { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17.5px; letter-spacing: -0.01em; }
 .lcard-title { font-size: 14.5px; font-weight: 500; line-height: 1.35; }
@@ -699,6 +745,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .state-banner.tone-expired, .state-banner.tone-removed { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); }
 .state-banner.tone-suspended { border-color: color-mix(in srgb, var(--sun) 55%, var(--border)); }
 .state-banner.tone-paused { border-color: color-mix(in oklch, var(--sky) 45%, var(--border)); }
+.state-banner.tone-reserved { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.state-banner.tone-reserved svg { color: var(--accent); }
 .owner-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px dashed var(--bdr); border-radius: var(--radius-lg); padding: 10px 14px; margin-bottom: var(--gap-md); }
 .owner-bar .meta { flex: 1 1 180px; }
 
@@ -1140,3 +1188,58 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .cat-suggest-text { font-size: 13.5px; color: var(--fg); }
 .cat-suggest .change-link { font-size: 13px; }
 .cat-suggest-dismiss { margin-left: auto; color: var(--muted); }
+
+/* ── the reservation strip in a chat thread ─────────────────────────────────
+   It sits under the other person's name because a reservation IS a negotiation
+   between those two people. One row: the sentence on the left, the actions on
+   the right, and the day picker expanding in place. */
+.chat-resv { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 9px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.chat-resv-text { flex: 1 1 220px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.chat-resv-text strong { color: var(--fg); }
+.chat-resv-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chat-resv-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.chat-resv-err { flex: 1 1 100%; color: var(--danger); font-size: 12.5px; }
+.resv-day { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 62px; padding: 5px 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+.resv-day.sel { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.resv-day .num { font-family: var(--font-display); font-weight: 800; font-size: 13.5px; }
+.resv-day .meta { font-size: 11px; }
+.btn-sm { padding: 6px 12px; font-size: 13px; min-height: 32px; }
+
+/* ── the saved page (/account/saved) ────────────────────────────────────────
+   It uses .results-grid — the ordinary results grid — on purpose: the rows are
+   ordinary listing payloads and the page has exactly one control, the heart on
+   each card. There is no per-row action strip; pressing a filled heart removes
+   the row. */
+
+/* ── notification preferences (/account/settings) ───────────────────────── */
+.notif-table { width: 100%; border-collapse: collapse; }
+.notif-table th, .notif-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); font-size: 13.5px; vertical-align: top; }
+.notif-table th { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.notif-table td.sw { width: 74px; text-align: center; }
+.notif-table .hint { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+
+/* The heart on the listing page: the card's corner button, in the flow next to
+   the price. `.save-inline` is the same control with its absolute positioning
+   and its pill background dropped, so the two look like one control in two
+   places rather than two designs. It is also the variant that says the word, and
+   the only difference between the two is the label span the corner pill hides. */
+.listing-save { margin-top: 10px; }
+.lcard-save.save-inline { position: static; min-width: 0; height: auto; padding: 8px 14px; display: inline-flex; align-items: center; gap: 8px; background: transparent; font-size: 13.5px; font-weight: 550; color: var(--fg); }
+.lcard-save.save-inline .save-label { display: inline; }
+/* "Sačuvaj · 12" — without the separator the word and the number read as one
+   phrase ("sačuvaj 12"), which is not what either of them means. The corner pill
+   needs no dot: it has no word in front of the number. */
+.lcard-save.save-inline .save-count::before { content: "· "; color: var(--muted); }
+.lcard-save.save-inline .save-count { font-size: 12.5px; }
+.lcard-save.save-inline:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+/* The pressed state has to be repeated for the inline variant: the two rules
+   have the same specificity and this one comes later, so the corner button's
+   fill colour would otherwise be lost the moment the heart moved into the flow. */
+.lcard-save.save-inline[aria-pressed="true"] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+
+/* The nav's saved-listings button: the same weight as "Prodaj", with the heart
+   that is the feature's own mark. On a narrow screen the label goes and only the
+   heart stays, so the row of buttons still fits beside the search box. */
+.nav-saved { display: inline-flex; align-items: center; gap: 7px; }
+.nav-saved svg { color: var(--danger); }
+@media (max-width: 1080px) { .nav-saved { padding: 7px 11px !important; } }

@@ -162,6 +162,15 @@ export interface Listing {
   visible_until?: string | null;
   /** End of a seller's holiday pause — the listing returns by itself. */
   paused_until?: string | null;
+  /** When an ACCEPTED hold on this listing ends, or null when nobody holds it.
+   *  It is a deadline compared at read time, so a hold ends at the right second
+   *  with every worker down — and the card's "Rezervirano" badge is drawn from
+   *  it (and from `state`). */
+  reserved_until?: string | null;
+  /** How many holds/asks this listing carries. Only the SELLER's own read
+   *  (/me/listings) carries it: "Moji oglasi" shows a "Rezervacije (2)" badge
+   *  so a seller with something to answer knows where to look. */
+  reservation_count?: number;
   sold_at?: string | null;
   /** Start of a moderator's review. A suspension has NO end date: only an
    *  approve or a reject changes it, which is why the UI shows "na pregledu
@@ -210,15 +219,111 @@ export interface ListingReport {
   created_at: string;
 }
 
-/** A listing's stored state. Six values, and the pair a reader must not
- *  confuse: `paused` is the seller's holiday (it comes back by itself when
- *  paused_until passes), `suspended` is a moderator's review (it comes back
- *  only when somebody decides). */
-export type ListingState = "active" | "sold" | "expired" | "paused" | "suspended" | "removed";
+/** What a listing is, as the SERVER derives it per read.
+ *
+ *  Six of these are stored states; `reserved` is the seventh and the only
+ *  derived-only one — an accepted hold is a DEADLINE (`reserved_until`), not a
+ *  status, so it ends by itself the second it passes, with no job involved. The
+ *  pair a reader must not confuse stays the same: `paused` is the seller's
+ *  holiday (it comes back by itself), `suspended` is a moderator's review (it
+ *  comes back only when somebody decides). */
+export type ListingState =
+  | "active" | "sold" | "expired" | "paused" | "suspended" | "removed" | "reserved";
 
-/** The stored status, plus the retired `archived` symbol that only an old
- *  cached payload can still carry. */
-export type ListingStatus = ListingState | "archived";
+/** The STORED status: everything above except the derived `reserved`, plus the
+ *  retired `archived` symbol that only an old cached payload can carry. */
+export type ListingStatus =
+  | "active" | "sold" | "expired" | "paused" | "suspended" | "removed" | "archived";
+
+/** One hold length a buyer may ask for (GET /api/v1/listings/reservation-options).
+ *  `price_cents` is 0 while every hold is free; the day picker renders
+ *  "Besplatno" from it rather than hard-coding a tier list of its own. */
+export interface ReservationOption {
+  days: number;
+  price_cents: number;
+}
+
+/** Where a reservation is in its life. `requested` and `active` are the two
+ *  live ones; the rest are terminal. */
+export type ReservationStatus = "requested" | "active" | "declined" | "cancelled" | "ended";
+
+/** One reservation row.
+ *
+ *  The two ids ARE here, and the rule that matters is about ROUTES rather than
+ *  about fields: this shape reaches the seller (they must know who is asking
+ *  before they can decide), the buyer's own row, and nobody else. The public
+ *  read of a hold is ListingReservationState, which carries no ids at all — and
+ *  the seller's inbox answers a stranger with a 404. */
+export interface Reservation {
+  id: string;
+  listing_id: string;
+  seller_id: string;
+  buyer_id: string;
+  days: number;
+  status: ReservationStatus;
+  /** Why a terminal row ended ("expired", "declined", "withdrawn", …). */
+  reason?: string;
+  source: "request" | "instant";
+  price_cents: number;
+  requested_at: string;
+  decided_at?: string | null;
+  /** NULL until the seller accepts: the clock starts at the acceptance. */
+  ends_at?: string | null;
+}
+
+/** The caller's own outstanding ask, as the listing page needs it — their
+ *  request and nothing about anybody else's. */
+export interface ReservationRequest {
+  id: string;
+  status: ReservationStatus;
+  days: number;
+  ends_at?: string | null;
+}
+
+/** What GET /api/v1/listings/{id}/reservation answers: the listing's hold, as
+ *  the CALLER sees it. `mine` is the one buyer who may still write. */
+export interface ListingReservationState {
+  state: ListingState;
+  reserved_until?: string | null;
+  mine: boolean;
+  my_request?: ReservationRequest | null;
+}
+
+/** The seller's inbox for one listing: the hold that is running, and the asks
+ *  waiting for an answer. */
+export interface ReservationInbox {
+  active?: Reservation | null;
+  requests: Reservation[];
+}
+
+/** One row of the saved page: the ordinary listing payload plus when it was
+ *  saved — which is the page's order. */
+export interface SavedListing extends Listing {
+  saved_at: string;
+}
+
+/** One page of saved listings. `next_cursor` is opaque: echo it back. */
+export interface SavedPage {
+  items: SavedListing[];
+  next_cursor?: string;
+}
+
+/** One filled heart: which listing, and what state it is in (a saved listing
+ *  does not stop being saved when it sells — it greys out instead). */
+export interface SavedID {
+  id: string;
+  state: ListingState;
+}
+
+/** How many people saved one listing: the number beside the heart.
+ *
+ *  PUBLIC, unlike SavedID above — who saved a listing is nobody's business, how
+ *  many people did is the listing's own standing, and it is the same number for
+ *  every reader (which is why the route it comes from carries no token). */
+export interface SaveCount {
+  id: string;
+  saves: number;
+}
 
 /** Provenance of a listing's map point — see Listing.pin_source. */
 export type PinSource = "seller" | "street" | "location";
@@ -362,7 +467,7 @@ export interface SearchQuery {
 /** Notification kinds a person can switch. "auth" is transactional — a
  *  verification link has no switch, because it is the only way to confirm an
  *  address or set a password. */
-export type NotificationKind = "search_alert" | "marketing";
+export type NotificationKind = "search_alert" | "reservation" | "saved_listing" | "marketing";
 export type NotificationChannel = "email" | "push" | "sms";
 
 /** One switch. Absent means enabled. */

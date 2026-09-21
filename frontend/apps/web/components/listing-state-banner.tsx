@@ -1,7 +1,8 @@
 import type { ListingState } from "@emptio/api";
 import {
   LISTING_EXPIRED_TITLE, LISTING_PAUSED_TITLE, LISTING_REMOVED_TITLE,
-  LISTING_SUSPENDED_TITLE, SUSPENDED_REASON, formatDateShort,
+  LISTING_RESERVED_TITLE, LISTING_SUSPENDED_TITLE, RESERVED_UNTIL, SUSPENDED_REASON,
+  formatDateShort,
 } from "@emptio/i18n";
 
 /** The banner a listing gets when it is not simply on offer.
@@ -18,7 +19,8 @@ export function ListingStateBanner({
   state, since, reason,
 }: {
   state: ListingState;
-  /** `expires_at` for expired, `suspended_at` for suspended. */
+  /** `expires_at` for expired, `suspended_at` for suspended, `reserved_until`
+   *  for reserved. */
   since?: string | null;
   reason?: string | null;
 }) {
@@ -29,6 +31,7 @@ export function ListingStateBanner({
     paused: LISTING_PAUSED_TITLE,
     suspended: LISTING_SUSPENDED_TITLE,
     removed: LISTING_REMOVED_TITLE,
+    reserved: LISTING_RESERVED_TITLE,
   };
   const date = formatDateShort(since);
 
@@ -41,7 +44,10 @@ export function ListingStateBanner({
       </svg>
       <div>
         <strong>{titles[state]}</strong>
-        {date ? <p className="meta">{date}</p> : null}
+        {/* A hold's date says what it MEANS ("Rezervirano do 3. 3. 2026.") rather
+            than sitting there as a bare date: this banner is also what a
+            signed-out visitor sees, and they have no panel to explain it. */}
+        {date ? <p className="meta">{state === "reserved" ? `${RESERVED_UNTIL} ${date}` : date}</p> : null}
         {state === "suspended" && reason ? (
           <p className="meta">{SUSPENDED_REASON}: {reason}</p>
         ) : null}

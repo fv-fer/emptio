@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ApiError } from "@emptio/api";
-import type { AuthUser, ProviderLink } from "@emptio/api";
+import type {
+  AuthUser, NotificationChannel, NotificationKind, NotificationPref, ProviderLink,
+} from "@emptio/api";
 import { gwClient } from "@/lib/gateway";
 import {
   ACCOUNT_MEMBER_SINCE, ACCOUNT_TYPE_ROW, AUTH_DISPLAY_NAME_LABEL, AUTH_EMAIL_LABEL, BUSINESS_ACCOUNT_LABEL,
@@ -21,6 +23,11 @@ import {
   SETTINGS_PROFILE, SETTINGS_SAVED, SETTINGS_SIGNIN, SHOW_PHONE_LABEL,
   EDIT_SAVE, SHOW_PHONE_HIDDEN_PREVIEW, SHOW_PHONE_PREVIEW, SIGN_IN,
   SOMETHING_WENT_WRONG, UNLINK, UNLINK_LAST_METHOD, EDIT_CANCEL,
+  SETTINGS_NOTIFICATIONS, SETTINGS_NOTIFICATIONS_HINT, SETTINGS_NOTIFY_EMAIL,
+  SETTINGS_NOTIFY_ERROR, SETTINGS_NOTIFY_LOADING, SETTINGS_NOTIFY_PUSH,
+  SETTINGS_NOTIFY_RESERVATION, SETTINGS_NOTIFY_RESERVATION_HINT,
+  SETTINGS_NOTIFY_SAVED_LISTING, SETTINGS_NOTIFY_SAVED_LISTING_HINT,
+  SETTINGS_NOTIFY_SEARCH_ALERT, SETTINGS_NOTIFY_SEARCH_ALERT_HINT,
 } from "@emptio/i18n";
 import { formatPhone } from "@/lib/phone";
 import { providerAccessToken, providerConfigured, type Provider } from "@/lib/providers";
@@ -102,6 +109,11 @@ export default function SettingsPage() {
         />
         <EmailSection user={user} onChanged={apply} />
         <PasswordSection hasPassword={user.has_password ?? true} email={user.email} />
+        {/* The notification switches live here because this is where a person
+            looks for "what does this site send me", and because the two kinds
+            this feature adds (reservations, saved listings) are useless without
+            a way to turn them off. */}
+        <NotificationsSection />
         <ProvidersSection user={user} onChanged={apply} />
       </div>
     </div>
@@ -651,4 +663,91 @@ function ProvidersSection({
  *  reason a connected account cannot be detached. */
 function isLastMethodHint(links: number, hasPassword: boolean): string | undefined {
   return !hasPassword && links === 1 ? UNLINK_LAST_METHOD : undefined;
+}
+
+/** What this account is willing to be told, and by which channel.
+ *
+ * Absent means ENABLED (the service says so), so this renders three kinds the
+ * person can switch and one — account confirmations — that has no switch at all
+ * and is simply stated. Marketing is deliberately absent: there is no newsletter
+ * to switch off yet, and a switch for a letter nobody sends is a lie.
+ *
+ * Every flip saves immediately rather than collecting into a "Spremi" button:
+ * these are switches, and a switch that needs confirming reads as broken. */
+function NotificationsSection() {
+  const [prefs, setPrefs] = useState<NotificationPref[] | null>(null);
+  const [busy, setBusy] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    gwClient().notificationPrefs()
+      .then((p) => { if (alive) setPrefs(p); })
+      .catch(() => { if (alive) setPrefs([]); });
+    return () => { alive = false; };
+  }, []);
+
+  // Absent = on, which is the service's own rule: a person who has never opened
+  // this page wants their alerts.
+  const enabled = (kind: string, channel: string) =>
+    !(prefs ?? []).some((p) => p.kind === kind && p.channel === channel && !p.enabled);
+
+  async function flip(kind: NotificationKind, channel: NotificationChannel, next: boolean) {
+    const key = kind + "|" + channel;
+    setBusy(key);
+    setError(null);
+    try {
+      setPrefs(await gwClient().setNotificationPref({ kind, channel, enabled: next }));
+    } catch {
+      setError(SETTINGS_NOTIFY_ERROR);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const rows: { kind: NotificationKind; label: string; hint: string }[] = [
+    { kind: "search_alert", label: SETTINGS_NOTIFY_SEARCH_ALERT, hint: SETTINGS_NOTIFY_SEARCH_ALERT_HINT },
+    { kind: "reservation", label: SETTINGS_NOTIFY_RESERVATION, hint: SETTINGS_NOTIFY_RESERVATION_HINT },
+    { kind: "saved_listing", label: SETTINGS_NOTIFY_SAVED_LISTING, hint: SETTINGS_NOTIFY_SAVED_LISTING_HINT },
+  ];
+
+  return (
+    <Card title={SETTINGS_NOTIFICATIONS} hint={SETTINGS_NOTIFICATIONS_HINT}>
+      {prefs === null ? (
+        <p className="meta">{SETTINGS_NOTIFY_LOADING}</p>
+      ) : (
+        <table className="notif-table">
+          <thead>
+            <tr>
+              <th scope="col">{SETTINGS_NOTIFICATIONS}</th>
+              <th scope="col" className="sw">{SETTINGS_NOTIFY_EMAIL}</th>
+              <th scope="col" className="sw">{SETTINGS_NOTIFY_PUSH}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.kind}>
+                <td>
+                  {r.label}
+                  <span className="hint">{r.hint}</span>
+                </td>
+                {(["email", "push"] as NotificationChannel[]).map((ch) => (
+                  <td key={ch} className="sw">
+                    <input
+                      type="checkbox"
+                      checked={enabled(r.kind, ch)}
+                      disabled={busy === r.kind + "|" + ch}
+                      aria-label={r.label + " · " + (ch === "email" ? SETTINGS_NOTIFY_EMAIL : SETTINGS_NOTIFY_PUSH)}
+                      onChange={(e) => void flip(r.kind, ch, e.target.checked)}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {error ? <p className="form-error show" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
+    </Card>
+  );
 }

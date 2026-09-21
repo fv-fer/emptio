@@ -12,22 +12,28 @@ import { SaleCelebration } from "@/components/sale-celebration";
 import { SoldDialog } from "@/components/sold-dialog";
 import {
   CURRENCY_SYMBOL, daysLabel, EXPIRED_ON, EXPIRES_TODAY, MY_ADS_EMPTY, MY_ADS_EMPTY_CTA,
-  MY_ADS_HEADING, NEVER_EXPIRES, PAUSED_UNTIL, REMOVED_ON, RENEW_LISTING,
+  MY_ADS_HEADING, NEVER_EXPIRES, PAUSED_UNTIL, REMOVED_ON, RENEW_LISTING, RESERVED_UNTIL,
+  RESERVATIONS_HEADING,
   SALE_AWAITING_CONFIRM, SALE_VERIFIED_ON, SOLD_GRACE_HINT, SOLD_ON, STATE_ACTIVE, STATE_EXPIRED,
-  STATE_FILTER_ALL, STATE_PAUSED, STATE_REMOVED, STATE_SOLD, STATE_SUSPENDED,
+  STATE_FILTER_ALL, STATE_PAUSED, STATE_REMOVED, STATE_RESERVED, STATE_SOLD, STATE_SUSPENDED,
   SUSPENDED_REASON, SUSPENDED_SINCE, VIEWS_COUNT, VIEWS_COUNT_ONE, formatDateShort,
 } from "@emptio/i18n";
 
-/** The six states, in the order the filter chips show them. */
+/** Every state a row can be in, in the order the filter chips show them.
+ *  `reserved` is here because it is a state a SELLER sees on their own ad — the
+ *  ad is on the board and somebody holds it — and a chip that cannot be reached
+ *  would leave those rows under "Svi" only. */
 const STATE_LABELS: Record<ListingState, string> = {
   active: STATE_ACTIVE,
+  reserved: STATE_RESERVED,
   sold: STATE_SOLD,
   expired: STATE_EXPIRED,
   paused: STATE_PAUSED,
   suspended: STATE_SUSPENDED,
   removed: STATE_REMOVED,
 };
-const FILTER_ORDER: ListingState[] = ["active", "sold", "paused", "suspended", "expired", "removed"];
+const FILTER_ORDER: ListingState[] =
+  ["active", "reserved", "sold", "paused", "suspended", "expired", "removed"];
 
 // Dates in these rows are all "day + month" — the year is implied by the ad
 // being on this screen at all — so they share one helper with every other date
@@ -56,6 +62,10 @@ function countdown(l: Listing): { text: string; tone: "calm" | "soon" | "done" }
       if (l.days_left === 1) return { text: EXPIRES_TODAY, tone: "soon" };
       return { text: "još " + daysLabel(l.days_left), tone: l.days_left <= 7 ? "soon" : "calm" };
     }
+    case "reserved":
+      // The seller has accepted a hold: the ad is still theirs and still on the
+      // board, and the line says until when.
+      return { text: `${RESERVED_UNTIL} ${hr(l.reserved_until)}`, tone: "calm" };
     case "paused":
       return { text: `${PAUSED_UNTIL} ${hr(l.paused_until)}`, tone: "calm" };
     case "suspended":
@@ -254,6 +264,19 @@ export function MyAds() {
                 ) : null}
                 {state === "expired" ? (
                   <span className="myad-meta">{RENEW_LISTING} →</span>
+                ) : null}
+                {/* Something is waiting for an answer. The count comes from the
+                    seller's OWN read (/me/listings) — a public payload never
+                    carries it — and the link is the listing page, where the
+                    panel answers what to do about it. */}
+                {l.reservation_count ? (
+                  // The count comes from the seller's OWN read (/me/listings) — a
+                  // public payload never carries it. The link goes to the
+                  // MESSAGES, not to the listing: a reservation is answered in
+                  // the thread it was asked in, and that is where the strip is.
+                  <Link href="/messages" className="myad-pending">
+                    {RESERVATIONS_HEADING} ({l.reservation_count}) →
+                  </Link>
                 ) : null}
               </div>
               <div className="myad-side">
