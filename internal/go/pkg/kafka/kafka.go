@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	"github.com/hamba/avro/v2"
@@ -42,10 +43,20 @@ func NewPublisher(brokers []string, topic, schemaRegistryURL, valueSchemaJSON st
 	}
 	// The writer does NOT pin a topic: the per-message Topic (set in Write)
 	// routes it. kafka-go rejects a topic specified on both writer and message.
+	//
+	// BatchTimeout is 25 ms rather than kafka-go's 1 s default, because a
+	// publish here is SYNCHRONOUS and sits inside somebody's request: the
+	// default is a throughput setting for producers that write in bulk, and it
+	// made every write that publishes wait a full second for a batch of one
+	// (measured: POST /api/v1/listings took 1.26 s, of which 1 s was this
+	// timer — and the reservation writes, which publish two or three events,
+	// took two). BatchSize is unchanged, so a burst still batches; it just
+	// flushes what it has instead of counting to a second.
 	writer := &kafka.Writer{
 		Addr:         kafka.TCP(brokers...),
 		Balancer:     &kafka.Hash{},
 		RequiredAcks: kafka.RequireAll,
+		BatchTimeout: 25 * time.Millisecond,
 	}
 	return &Publisher{Writer: writer, Topic: topic, ValueSchemaID: valueID, KeySchemaID: keyID}, nil
 }
