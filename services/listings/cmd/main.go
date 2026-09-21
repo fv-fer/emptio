@@ -108,7 +108,11 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("publisher", "error", err)
 		os.Exit(1)
 	}
-	svc = service.New(repo, pub, logger)
+	// SiteURL is the SITE (APP_BASE_URL, :3000) and not the gateway: the letters
+	// this service asks for link to listings, and listings are pages the web app
+	// serves. API_BASE_URL is the other origin, and the two are one setting
+	// apart on purpose.
+	svc = service.New(repo, pub, logger, service.Config{SiteURL: cfg.AppBaseURL})
 	h := handler.New(svc)
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)
 	// The moderation route is gated INSIDE the service as well as at the
@@ -120,12 +124,23 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 
 	mux.HandleFunc("GET /api/v1/listings", h.List)
 	// The duration tiers are a literal path, so it wins over the {id} pattern
-	// below (Go 1.22 mux precedence: the most specific pattern matches).
+	// below (Go 1.22 mux precedence: the most specific pattern matches). The
+	// reservation tiers are the same kind of public list, one path up.
 	mux.HandleFunc("GET /api/v1/listings/durations", h.Durations)
+	mux.HandleFunc("GET /api/v1/listings/reservation-options", h.ReservationOptions)
+	// How many people saved these listings — PUBLIC, unlike every other saved
+	// read: the number beside a heart is a fact about the listing, not about the
+	// reader, and it is what a grid of cards draws in one request. A literal path
+	// again, so it wins over {id} below.
+	mux.HandleFunc("GET /api/v1/listings/save-counts", h.SaveCounts)
 	// Reading one listing is public, but behind OPTIONAL auth: a token, when
 	// present, is what tells the service whether the reader is the seller (a
 	// removed listing's content is for its owner only).
 	mux.Handle("GET /api/v1/listings/{id}", sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(http.HandlerFunc(h.Get)))
+	// The listing's hold, as the CALLER sees it — so also optional auth: the
+	// answer says whether the hold is theirs, and the listing page is a server
+	// component with no token to offer.
+	mux.Handle("GET /api/v1/listings/{id}/reservation", sharedauth.OptionalAuthMiddleware(cfg.JWTSecret)(http.HandlerFunc(h.Reservation)))
 	mux.Handle("POST /api/v1/listings", protected(http.HandlerFunc(h.Create)))
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
 	mux.Handle("PATCH /api/v1/listings/{id}/status", protected(http.HandlerFunc(h.SetStatus)))
@@ -134,6 +149,21 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	// buyer — and only that buyer — confirms it afterwards.
 	mux.Handle("POST /api/v1/listings/{id}/sale", protected(http.HandlerFunc(h.Sale)))
 	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", protected(http.HandlerFunc(h.ConfirmSale)))
+	// Reserving a listing: a buyer asks, the seller answers. The seller's inbox
+	// is the listing's own route (only its seller may read it), and the two
+	// decisions are POSTs on the request — the seller's move, so the service
+	// answers 404 to anybody else rather than confirming the row exists.
+	mux.Handle("POST /api/v1/listings/{id}/reservations", protected(http.HandlerFunc(h.RequestReservation)))
+	mux.Handle("GET /api/v1/listings/{id}/reservations", protected(http.HandlerFunc(h.Reservations)))
+	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/accept", protected(http.HandlerFunc(h.AcceptReservation)))
+	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/decline", protected(http.HandlerFunc(h.DeclineReservation)))
+	mux.Handle("DELETE /api/v1/listings/{id}/reservations/{rid}", protected(http.HandlerFunc(h.WithdrawReservation)))
+	// Saving a listing: the caller's own bookmarks, all four behind auth. The
+	// ids route is a literal path, so it wins over {listingId} below.
+	mux.Handle("GET /api/v1/me/saved-listings", protected(http.HandlerFunc(h.SavedListings)))
+	mux.Handle("GET /api/v1/me/saved-listings/ids", protected(http.HandlerFunc(h.SavedIDs)))
+	mux.Handle("PUT /api/v1/me/saved-listings/{listingId}", protected(http.HandlerFunc(h.SaveListing)))
+	mux.Handle("DELETE /api/v1/me/saved-listings/{listingId}", protected(http.HandlerFunc(h.UnsaveListing)))
 	mux.Handle("GET /api/v1/me/sales", protected(http.HandlerFunc(h.MySales)))
 	mux.Handle("GET /api/v1/me/removal-quota", protected(http.HandlerFunc(h.RemovalQuota)))
 	mux.Handle("PATCH /api/v1/listings/{id}/moderation", protectedAdmin(http.HandlerFunc(h.Moderate)))

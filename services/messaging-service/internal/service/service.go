@@ -17,6 +17,7 @@ import (
 	sharederrors "github.com/fv-fer/emptio/internal/pkg/errors"
 	"github.com/fv-fer/emptio/internal/pkg/idgen"
 	sharedmedia "github.com/fv-fer/emptio/internal/pkg/media"
+	"github.com/fv-fer/emptio/services/messaging-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/messaging-service/internal/model"
 	"github.com/redis/go-redis/v9"
 )
@@ -42,6 +43,13 @@ type Repository interface {
 	CreateAttachment(ctx context.Context, a *model.Attachment, conversationID string) error
 	GetAttachment(ctx context.Context, id string) (*model.Attachment, error)
 	IsAttachmentInConversation(ctx context.Context, attID, conversationID string) (bool, error)
+	// The reservation projection: which listing is held, by whom, until when.
+	// It is written only by this service's consumer of
+	// listings.reservation_changed, and read on the two write paths.
+	UpsertReservation(ctx context.Context, listingID, reservationID, buyerID, sellerID string, endsAt time.Time) error
+	DeleteReservation(ctx context.Context, listingID string) (bool, error)
+	ActiveHold(ctx context.Context, listingID string) (string, bool, error)
+	PruneExpiredReservations(ctx context.Context, olderThan time.Time) (int, error)
 }
 
 type Publisher interface {
@@ -90,6 +98,15 @@ func (s *Service) CreateConversation(ctx context.Context, listingID, buyerID, se
 	}
 	if buyerID == sellerID {
 		return nil, sharederrors.ErrInvalidInput("buyer and seller must differ")
+	}
+	// An accepted hold closes the listing to every other buyer, threads that
+	// already exist included. This is the FIRST server-side gate this function
+	// has ever had (it used to trust the client's seller_id entirely), and it is
+	// here rather than in the handler for exactly that reason: the composer's
+	// disabled state is a courtesy, and a POST that arrives anyway must be
+	// refused.
+	if err := s.freezeRefusal(ctx, listingID, buyerID, sellerID); err != nil {
+		return nil, err
 	}
 	c := &model.Conversation{
 		ID:        idgen.NewID(),
@@ -257,6 +274,20 @@ func (s *Service) SendMessage(ctx context.Context, userID, conversationID, text,
 	}
 	if !ok {
 		return nil, sharederrors.ErrNotFound
+	}
+	// The freeze is on the THREAD's listing, not on the conversation: a hold
+	// accepted after a buyer and a seller had been talking stops that buyer
+	// mid-conversation, which is the whole point of promising the reserver that
+	// nobody else can reach the seller about this ad. The seller is never
+	// affected — they are the one who accepted.
+	if conv, err := s.repo.GetConversation(ctx, conversationID); err != nil {
+		// Fail open, like every other read of the projection.
+		s.logger.Error("conversation lookup for the reservation check failed",
+			"error", err, "conversation_id", conversationID)
+	} else if conv != nil {
+		if ferr := s.freezeRefusal(ctx, conv.ListingID, userID, conv.SellerID); ferr != nil {
+			return nil, ferr
+		}
 	}
 	m := &model.Message{
 		ID:             idgen.NewID(),
@@ -500,4 +531,90 @@ func (s *Service) RelayTyping(ctx context.Context, conversationID, senderID stri
 	if err := s.redis.Publish(ctx, TypingChannel(conversationID), string(payload)).Err(); err != nil {
 		s.logger.Error("redis publish typing", "error", err, "conversation_id", conversationID)
 	}
+}
+
+// ── the reservation freeze ─────────────────────────────────────────────────
+//
+// While a seller has ACCEPTED a hold on a listing, no other buyer may write
+// about it — neither by opening a thread nor by adding to one that already
+// exists. The seller keeps writing (they own the ad and may owe the others a
+// sentence), and so does the person holding it.
+//
+// Two rules shape how this is implemented, and both matter more than the check
+// itself:
+//
+//   - It FAILS OPEN. If the projection cannot be read, the message goes and the
+//     service logs it. A listings outage must not become a messaging outage,
+//     and a hold is a courtesy rather than a payment.
+//   - It is never a client's job. `CreateConversation` used to accept a POST
+//     from anybody, and the composer's disabled state is a courtesy drawn on
+//     top of a rule the server enforces regardless.
+
+// ErrReservationFreeze is what a blocked buyer is told. One sentence, in
+// Croatian, naming the reason rather than the mechanism.
+const freezeMessage = "oglas je rezerviran; kontakt je moguć samo kupcu koji je rezervirao"
+
+// freezeRefusal reports the refusal for a caller who may not write about a
+// listing under an accepted hold, or nil when they may.
+//
+// `sellerID` is the listing's seller as THIS service knows it — from the
+// conversation, or from the request that is opening one — because the seller is
+// never frozen.
+func (s *Service) freezeRefusal(ctx context.Context, listingID, userID, sellerID string) error {
+	if listingID == "" {
+		return nil
+	}
+	holder, held, err := s.repo.ActiveHold(ctx, listingID)
+	if err != nil {
+		// Fail open, loudly. The alternative — refusing every message whose
+		// listing we cannot look up — turns a database hiccup into a chat
+		// outage for the whole platform.
+		s.logger.Error("reservation check failed, allowing the write",
+			"error", err, "listing_id", listingID, "user_id", userID)
+		return nil
+	}
+	if !held || holder == userID || sellerID == userID {
+		return nil
+	}
+	return sharederrors.ErrListingReserved(freezeMessage)
+}
+
+// ReservationChanged applies one listings.reservation_changed event to the
+// projection. It is the consumer's only entry point.
+//
+// `accepted` writes the row (and its deadline); `ended`, `cancelled` and
+// `declined` delete it. `requested` is deliberately ignored: an unanswered ask
+// freezes nothing, and writing a row for it would freeze a listing on the
+// strength of somebody's question.
+func (s *Service) ReservationChanged(ctx context.Context, evt consumer.ReservationEvent) error {
+	switch evt.Status {
+	case "active":
+		if evt.EndsAt.IsZero() {
+			// A hold with no deadline would freeze the thread forever, which is
+			// the one outcome this projection is designed never to produce.
+			s.logger.Error("reservation event with no deadline, ignoring",
+				"listing_id", evt.ListingID, "reservation_id", evt.ReservationID)
+			return nil
+		}
+		if err := s.repo.UpsertReservation(ctx, evt.ListingID, evt.ReservationID, evt.BuyerID, evt.SellerID, evt.EndsAt); err != nil {
+			return err
+		}
+		s.logger.Info("listing held", "listing_id", evt.ListingID,
+			"ends_at", evt.EndsAt.Format(time.RFC3339))
+	case "ended", "cancelled", "declined":
+		if _, err := s.repo.DeleteReservation(ctx, evt.ListingID); err != nil {
+			return err
+		}
+	default:
+		// `requested`: nothing to project.
+	}
+	return nil
+}
+
+// PruneReservations drops projection rows whose deadline is long past. The
+// grace window is the point: a row is still read for a while after it stops
+// mattering, and deleting it at the deadline would make an in-flight decision
+// flip.
+func (s *Service) PruneReservations(ctx context.Context, olderThan time.Time) (int, error) {
+	return s.repo.PruneExpiredReservations(ctx, olderThan)
 }

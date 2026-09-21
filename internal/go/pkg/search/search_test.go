@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	sharedsearch "github.com/fv-fer/emptio/internal/pkg/search"
 )
@@ -238,4 +239,99 @@ func TestBuildFilterForBaseFiltersAlwaysIncluded(t *testing.T) {
 	if strings.Contains(got, "attrs.") {
 		t.Fatalf("attr filter must be dropped, got %q", got)
 	}
+}
+
+// TestDecorateHitsDerivesStateAtReadTime: the state a card is badged with is
+// derived from the document's raw deadlines against the READER's clock, never
+// stored by the consumer.
+//
+// That distinction is the whole reason the field is derived here: a hold ends, a
+// pause runs out and a duration expires at an instant, and a word baked into the
+// document at projection time would stay wrong until something happened to
+// rewrite it — with every worker down, forever.
+func TestDecorateHitsDerivesStateAtReadTime(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	unix := func(d time.Duration) float64 { return float64(now.Add(d).Unix()) }
+
+	cases := []struct {
+		name string
+		doc  map[string]any
+		want string
+	}{
+		{
+			name: "an active listing with nothing running",
+			doc:  map[string]any{"status": "active"},
+			want: "active",
+		},
+		{
+			name: "a live hold",
+			doc:  map[string]any{"status": "active", "reserved_until": unix(time.Hour)},
+			want: "reserved",
+		},
+		{
+			// The deadline is the fact: the second it passes, the card is a card
+			// again, with no event and no job involved.
+			name: "a hold whose deadline has passed",
+			doc:  map[string]any{"status": "active", "reserved_until": unix(-time.Second)},
+			want: "active",
+		},
+		{
+			name: "a sold listing inside its grace window",
+			doc:  map[string]any{"status": "sold", "visible_until": unix(20 * time.Hour)},
+			want: "sold",
+		},
+		{
+			// Sold wins over a hold: a hold on an ad that has been sold is not a
+			// hold, and a card that said "Rezervirano" there would be a lie.
+			name: "sold beats a hold",
+			doc:  map[string]any{"status": "sold", "reserved_until": unix(time.Hour)},
+			want: "sold",
+		},
+		{
+			name: "an active listing past its duration",
+			doc:  map[string]any{"status": "active", "expires_at": unix(-time.Minute)},
+			want: "expired",
+		},
+		{
+			name: "a pause that is still running",
+			doc:  map[string]any{"status": "paused", "paused_until": unix(time.Hour)},
+			want: "paused",
+		},
+		{
+			name: "a pause that has run out",
+			doc:  map[string]any{"status": "paused", "paused_until": unix(-time.Hour), "expires_at": unix(24 * time.Hour)},
+			want: "active",
+		},
+		{
+			name: "a suspension waits for a decision",
+			doc:  map[string]any{"status": "suspended"},
+			want: "suspended",
+		},
+		{
+			// A document written before the deadline fields existed: absent
+			// reads as "no deadline", which is the 0 convention the whole
+			// projection already uses.
+			name: "a document from before the fields existed",
+			doc:  map[string]any{"status": "active", "reserved_until": float64(0)},
+			want: "active",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hits := []map[string]any{tc.doc}
+			sharedsearch.DecorateHits(hits, now)
+			if got := hits[0]["state"]; got != tc.want {
+				t.Fatalf("state = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDecorateHitsToleratesAMissingStatus keeps a malformed document from
+// panicking a public read: an index that briefly disagrees with the service must
+// answer, not 500.
+func TestDecorateHitsToleratesAMissingStatus(t *testing.T) {
+	hits := []map[string]any{nil, {}, {"status": 42}}
+	sharedsearch.DecorateHits(hits, time.Now())
 }

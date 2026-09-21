@@ -55,6 +55,10 @@ services:
       # honest). Set to 0 to disable it and drive the sweep from outside with
       # `make sweep`.
       LISTINGS_SWEEP_INTERVAL: ${LISTINGS_SWEEP_INTERVAL:-60s}
+      # The public SITE (not the gateway). The reservation letters this service
+      # asks for link to listings, and a listing's address is the web app's
+      # route — the API serves /api/v1 and no pages at all.
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
     ports:
       - "8092:8080"
     depends_on:
@@ -280,6 +284,11 @@ services:
       MINIO_ACCESS_KEY: emptio
       MINIO_SECRET_KEY: emptio12345
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      # How long a reservation projection row is kept after its deadline passes.
+      # The row is a copy: its deadline is what freezes a listing's threads, and
+      # the second it passes the freeze is over whether or not this service has
+      # pruned anything. 0 disables pruning.
+      MESSAGING_RESERVATION_RETENTION_HOURS: ${MESSAGING_RESERVATION_RETENTION_HOURS:-24}
     ports:
       - "8095:8080"
     depends_on:

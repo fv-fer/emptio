@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fv-fer/emptio/internal/pkg/listingstate"
 	"github.com/meilisearch/meilisearch-go"
 )
 
@@ -190,6 +191,7 @@ func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query stri
 			hits = append(hits, m)
 		}
 	}
+	DecorateHits(hits, f.now())
 	total = resp.EstimatedTotalHits
 	if total == 0 {
 		// Fall back to summing per-index totals when federation omits the estimate.
@@ -217,11 +219,80 @@ func (c *Client) searchOne(ctx context.Context, index, query string, f Filters, 
 			hits = append(hits, m)
 		}
 	}
+	DecorateHits(hits, f.now())
 	total := resp.EstimatedTotalHits
 	if total == 0 {
 		total = resp.TotalHits
 	}
 	return hits, total, nil
+}
+
+// now is the reference instant a query's visibility terms are compared against:
+// the caller's pinned clock when it set one, this process's otherwise.
+func (f Filters) now() time.Time {
+	if f.Now != 0 {
+		return time.Unix(f.Now, 0).UTC()
+	}
+	return time.Now()
+}
+
+// DecorateHits stamps the DERIVED state onto every hit, at READ time.
+//
+// It is deliberately not a field the consumer writes into the document. A
+// listing's state is a deadline compared against a clock — that is the whole
+// reason an expired ad disappears with every worker down — and a boolean or a
+// word baked in at projection time would go stale the second a hold ended, a
+// pause ran out or a deadline passed, leaving a card badged "Rezervirano" until
+// the next event happened to rewrite it. The document carries the raw deadlines;
+// the rule that turns them into a word is the SHARED one
+// (internal/pkg/listingstate), so this is not a second implementation either.
+//
+// `state` also rides on every hit for the cards' sake: the grey treatment and
+// the corner badge are drawn from it everywhere in the product, and a card from
+// the index has to look like a card from listings-service.
+func DecorateHits(hits []map[string]any, now time.Time) {
+	for _, h := range hits {
+		if h == nil {
+			continue
+		}
+		h["state"] = listingstate.StateOf(
+			stringOf(h["status"]),
+			unixSeconds(h["expires_at"]),
+			unixSeconds(h["paused_until"]),
+			unixSeconds(h["reserved_until"]),
+			now,
+		)
+	}
+}
+
+// stringOf reads a doc field that Meilisearch hands back as a string.
+func stringOf(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+// unixSeconds reads a doc field that carries unix seconds, with 0 (or a missing
+// field, or a JSON float) meaning "no deadline" — the same convention the Avro
+// record and the projection use.
+func unixSeconds(v any) *time.Time {
+	var sec int64
+	switch n := v.(type) {
+	case float64:
+		sec = int64(n)
+	case int64:
+		sec = n
+	case int:
+		sec = int64(n)
+	default:
+		return nil
+	}
+	if sec == 0 {
+		return nil
+	}
+	t := time.Unix(sec, 0).UTC()
+	return &t
 }
 
 // BuildFilter renders the Meilisearch filter string (exported for tests).

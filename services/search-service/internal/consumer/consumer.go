@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
+	"github.com/fv-fer/emptio/internal/pkg/cardattrs"
 	sharedkafka "github.com/fv-fer/emptio/internal/pkg/kafka"
 	"github.com/fv-fer/emptio/services/search-service/internal/taxonomy"
 	"github.com/segmentio/kafka-go"
@@ -381,6 +382,7 @@ func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrD
 	visibleUntil := sharedavro.GetInt64(data, "visible_until")
 	soldAt := sharedavro.GetInt64(data, "sold_at")
 	pausedUntil := sharedavro.GetInt64(data, "paused_until")
+	reservedUntil := sharedavro.GetInt64(data, "reserved_until")
 
 	// The row is the authority: when the event carries a deadline, that IS the
 	// deadline. The derivations below only fill in for events that predate the
@@ -416,6 +418,19 @@ func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrD
 		"hidden":        hiddenStatus(status),
 		"hidden_until":  hiddenUntil,
 		"visible_until": visibleUntil,
+		// The raw deadlines, written so a READER can derive the listing's state
+		// against its own clock. They are display-only — never filterable, never
+		// sortable, and no query reads them — and they exist because the
+		// alternative is a `state` word baked in at projection time, which is
+		// stale the second a hold ends. internal/pkg/search.DecorateHits turns
+		// them into `state` on every hit, through the same shared rule
+		// listings-service uses.
+		"expires_at":   expiresAt,
+		"paused_until": pausedUntil,
+		// The hold's deadline, display-only for the same reason. 0 means
+		// "nobody holds it", which is also what a document written before the
+		// field existed reads as.
+		"reserved_until": reservedUntil,
 	}
 	// Meilisearch geo filters (_geoRadius) match on the reserved _geo
 	// object, not on arbitrary lat/lon fields — only attach it when the
@@ -479,51 +494,52 @@ func getBool(m map[string]interface{}, key string) bool {
 }
 
 // cardAttrsFor renders the listing-card attribute pairs from the typed attrs
-// and the category's resolved schema (labels + units). Missing values are
-// skipped; a nil result means the doc carries no card_attrs.
+// and the category's resolved schema (labels + units).
+//
+// It is a thin adapter over the SHARED rules (internal/pkg/cardattrs), and that
+// is the point of the package: listings-service renders the same chips onto its
+// own listing payload with the same two functions, so a card cannot look
+// different depending on which service answered. This half feeds them the TYPED
+// values the document's attrs object holds; that half feeds them the raw strings
+// its JSONB column stores, and both render identically because the renderer
+// types a value from its definition.
+//
+// The keys come from the store, which has already applied the curated-else-
+// derived rule, so they are passed as the curated list.
 func cardAttrsFor(attrs map[string]any, schema []taxonomy.AttrDef, keys []string) []map[string]any {
 	if len(attrs) == 0 || len(keys) == 0 {
 		return nil
 	}
-	labelByKey := make(map[string]string, len(schema))
-	unitByKey := make(map[string]string, len(schema))
-	for _, a := range schema {
-		labelByKey[a.Key] = a.Label
-		unitByKey[a.Key] = a.Unit
-	}
-	out := make([]map[string]any, 0, len(keys))
-	for _, k := range keys {
-		v, ok := attrs[k]
-		if !ok {
-			continue
-		}
-		out = append(out, map[string]any{
-			"key":   k,
-			"label": labelByKey[k],
-			"value": cardValue(v),
-			"unit":  unitByKey[k],
-		})
-	}
-	if len(out) == 0 {
+	pairs := cardattrs.Pairs(func(k string) (any, bool) { v, ok := attrs[k]; return v, ok }, cardDefs(schema), keys)
+	if len(pairs) == 0 {
 		return nil
+	}
+	out := make([]map[string]any, 0, len(pairs))
+	for _, p := range pairs {
+		out = append(out, map[string]any{
+			"key":   p.Key,
+			"label": p.Label,
+			"value": p.Value,
+			"unit":  p.Unit,
+		})
 	}
 	return out
 }
 
-// cardValue stringifies a typed attribute value for display; numbers keep
-// their raw form (the frontend formats them for the locale).
-func cardValue(v any) string {
-	switch t := v.(type) {
-	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64)
-	case bool:
-		if t {
-			return "true"
-		}
-		return "false"
-	default:
-		return fmt.Sprint(v)
+// cardDefs maps this service's attribute definitions onto the shape the shared
+// card rules take.
+func cardDefs(schema []taxonomy.AttrDef) []cardattrs.Def {
+	out := make([]cardattrs.Def, 0, len(schema))
+	for _, a := range schema {
+		out = append(out, cardattrs.Def{
+			Key:        a.Key,
+			Label:      a.Label,
+			Unit:       a.Unit,
+			Type:       cardattrs.Type(a.Type),
+			Searchable: a.Searchable,
+		})
 	}
+	return out
 }
 
 // typedAttrs parses the event's JSON-encoded attributes string and types each

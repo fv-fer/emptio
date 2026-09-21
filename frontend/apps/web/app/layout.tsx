@@ -6,6 +6,7 @@ import "./globals.css";
 // and the /map browse page); the JS is still only ever loaded client-side
 // by the map components themselves.
 import "maplibre-gl/dist/maplibre-gl.css";
+import { SavedListingsProvider } from "@/components/saved-listings";
 import { TopNav } from "@/components/top-nav";
 import { VerifyEmailBanner } from "@/components/verify-email-banner";
 import {
@@ -34,9 +35,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased">
         <div className="blob b1" aria-hidden="true" />
         <div className="blob b2" aria-hidden="true" />
-        <TopNav />
-        <VerifyEmailBanner />
-        <main id="content" className="container">{children}</main>
+        {/* One provider for the whole app: a grid of forty cards must draw
+            forty hearts from ONE request, and every heart on every page reads
+            the same answer. */}
+        <SavedListingsProvider>
+          <TopNav />
+          <VerifyEmailBanner />
+          <main id="content" className="container">{children}</main>
+        </SavedListingsProvider>
         <footer className="pagefoot">
           <div className="container row-between">
             <span>{FOOTER_NOTICE}<Link href="/auth" className="underline">{FOOTER_SIGN_IN_LINK}</Link></span>

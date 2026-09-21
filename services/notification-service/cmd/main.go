@@ -3,9 +3,10 @@
 // retries what is worth retrying, and keeps the delivery log.
 //
 // It consumes notifications.requested (anything that wants a message sent),
-// search_alert_matched (a saved search's sweep result) and users.created /
-// users.updated (the contact directory an alert needs). It publishes nothing:
-// the delivery log is the record of what happened.
+// search_alert_matched (a saved search's sweep result), listing_available (a
+// hold ended on a listing somebody saved) and users.created / users.updated
+// (the contact directory a letter needs). It publishes nothing: the delivery log
+// is the record of what happened.
 package main
 
 import (
@@ -37,6 +38,7 @@ import (
 var (
 	reqCons   *consumer.Consumer
 	alertCons *consumer.Consumer
+	availCons *consumer.Consumer
 	userCons  *consumer.Consumer
 	repo      *repository.PostgresRepository
 	svc       *service.Service
@@ -55,7 +57,7 @@ func main() {
 					// next start rather than delivered from a dying process.
 					svc.Stop()
 				}
-				for _, c := range []*consumer.Consumer{reqCons, alertCons, userCons} {
+				for _, c := range []*consumer.Consumer{reqCons, alertCons, availCons, userCons} {
 					if c != nil {
 						if err := c.Close(); err != nil {
 							errs = append(errs, err)
@@ -123,9 +125,11 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	reqDLQ, reqDLQID := dlq(cfg, logger, "notification-service-dlq", "notification_requested_event")
 	alertDLQ, alertDLQID := dlq(cfg, logger, "notification-service-alerts-dlq", "search_alert_matched_event")
 	userDLQ, userDLQID := dlq(cfg, logger, "notification-service-users-dlq", "user_event")
+	availDLQ, availDLQID := dlq(cfg, logger, "notification-service-listing-available-dlq", "listing_available_event")
 
 	reqCons = consumer.NewRequests(logger, cfg.KafkaBrokers, reqDLQ, reqDLQID, svc)
 	alertCons = consumer.NewAlerts(logger, cfg.KafkaBrokers, alertDLQ, alertDLQID, svc)
+	availCons = consumer.NewAvailable(logger, cfg.KafkaBrokers, availDLQ, availDLQID, svc)
 	userCons = consumer.NewUsers(logger, cfg.KafkaBrokers, userDLQ, userDLQID, svc)
 
 	h := handler.New(svc, handler.Meta{Brand: cfg.BrandName, SiteURL: cfg.AppBaseURL})
@@ -148,7 +152,7 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 // startConsumers runs the three consumer loops, the deferral drain and the
 // retention sweep until shutdown.
 func startConsumers(ctx context.Context, cfg *sharedconfig.Config, logger *slog.Logger) error {
-	if reqCons == nil || alertCons == nil || userCons == nil || svc == nil {
+	if reqCons == nil || alertCons == nil || availCons == nil || userCons == nil || svc == nil {
 		return errors.New("consumers not initialized")
 	}
 	// A row still `queued` from a previous process is a letter that never went
@@ -161,7 +165,7 @@ func startConsumers(ctx context.Context, cfg *sharedconfig.Config, logger *slog.
 	}
 
 	go svc.Run(ctx)
-	for _, c := range []*consumer.Consumer{reqCons, alertCons, userCons} {
+	for _, c := range []*consumer.Consumer{reqCons, alertCons, availCons, userCons} {
 		c := c
 		go func() {
 			if err := c.Run(ctx); err != nil && ctx.Err() == nil {

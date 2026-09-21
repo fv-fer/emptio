@@ -1,0 +1,1 @@
+Rezervacija prihvaćena · {{.Listing.Title}}

@@ -12,6 +12,7 @@ import {
   BRAND_NAME,
   NAV_ACCOUNT_ARIA_LABEL,
   NAV_MESSAGES,
+  NAV_SAVED,
   NAV_SELL,
   SIGN_IN,
   TAB_ACCOUNT,
@@ -138,6 +139,17 @@ export function TopNav() {
               {signedIn ? <UnreadBadge /> : null}
             </Link>
             <Link href={signedIn ? "/sell" : "/auth"} className="btn btn-secondary" style={{ minHeight: 38, padding: "7px 15px" }}>{NAV_SELL}</Link>
+            {/* The saved listings, as a button of the same weight as "Prodaj"
+                and right beside it: it is a place of its own, not a section of
+                the account page (where it used to be, and where nobody looked
+                for it). */}
+            <Link href={signedIn ? "/account/saved" : "/auth"} className="btn btn-secondary nav-saved"
+                  style={{ minHeight: 38, padding: "7px 15px" }} aria-current={signedIn ? current("/account/saved") : undefined}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <path d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" />
+              </svg>
+              {NAV_SAVED}
+            </Link>
             <Link
               href={signedIn ? "/account" : "/auth"}
               aria-label={signedIn ? NAV_ACCOUNT_ARIA_LABEL : SIGN_IN}

@@ -1,0 +1,15 @@
+Bok{{if .Name}} {{.Name}}{{end}},
+
+{{if .SubjectName}}{{.SubjectName}}{{else}}Kupac{{end}} traži da rezervirate oglas "{{.Listing.Title}}" na {{.Days}} {{if eq .Days 1}}dan{{else}}dana{{end}}.
+
+Rezervacija se ne aktivira sama — odlučujete vi. Ako je prihvatite, oglas se označava kao rezerviran i drugi kupci mu ne mogu pisati do isteka roka. Rok počinje teći od vašeg prihvata.
+
+Oglas i zahtjev otvorite ovdje:
+{{.Listing.URL}}
+
+Ako ne odgovorite u roku od 48 sati, zahtjev istječe sam.
+
+Ne želite više ovakve poruke? Odjavite se jednim klikom:
+{{.UnsubscribeLink}}
+
+{{.Brand}}

@@ -21,13 +21,37 @@ func full(p templates.Purpose) templates.Data {
 		Email:    "ana@example.com",
 		Provider: "Google",
 		Code:     "483920",
+		// The reservation and saved-listing letters' own fields. SubjectName is
+		// the OTHER party, which is why every one of those letters is phrased to
+		// survive an empty one (see the test below).
+		SubjectName: "Marko Marić",
+		Listing: templates.Listing{
+			ID:           "lst-1",
+			Title:        "Gorsko biciklo, 2019.",
+			PriceCents:   150000,
+			ImageURL:     "https://emptio.test/media/med-1",
+			LocationName: "Zagreb",
+			URL:          "https://emptio.test/listing/lst-1",
+		},
+		Days:  2,
+		Until: "3. 3. 2026.",
+	}
+}
+
+// emailPurposes is every purpose a person reads in an inbox. It is one list
+// because three separate tests have to agree about it, and a purpose missing
+// from all three is a purpose nobody checks.
+func emailPurposes() []templates.Purpose {
+	return []templates.Purpose{
+		templates.VerifyEmail, templates.ResetPassword, templates.ChangeEmail,
+		templates.WrongProvider, templates.SearchAlert,
+		templates.ReservationRequested, templates.ReservationAccepted,
+		templates.ReservationDeclined, templates.ListingAvailable,
 	}
 }
 
 func TestEveryPurposeRendersACompleteLetter(t *testing.T) {
-	for _, p := range []templates.Purpose{
-		templates.VerifyEmail, templates.ResetPassword, templates.ChangeEmail, templates.WrongProvider,
-	} {
+	for _, p := range emailPurposes() {
 		t.Run(string(p), func(t *testing.T) {
 			letter, err := templates.Render(p, full(p))
 			if err != nil {
@@ -161,10 +185,7 @@ func TestFormatPriceSpeaksCroatian(t *testing.T) {
 // here instead — an e-mail purpose that loses its subject or its HTML half is a
 // letter that arrives looking broken, and this is the test that says so.
 func TestTheEmailPurposesStillHaveASubjectAndAnHtmlHalf(t *testing.T) {
-	for _, p := range []templates.Purpose{
-		templates.VerifyEmail, templates.ResetPassword, templates.ChangeEmail,
-		templates.WrongProvider, templates.SearchAlert,
-	} {
+	for _, p := range emailPurposes() {
 		t.Run(string(p), func(t *testing.T) {
 			letter, err := templates.Render(p, full(p))
 			if err != nil {
@@ -231,5 +252,53 @@ func TestEveryRenderedLetterCarriesAPushLine(t *testing.T) {
 				t.Fatalf("a push body is one line, got %q", letter.Push)
 			}
 		})
+	}
+}
+
+// TestTheSubjectNameIsOptionalInEverySentence: the producer knows the other
+// party's ID and not their name, and the notification service may not be able
+// to resolve it (an account whose users.created never arrived). Every letter
+// that names them has to survive that with a neutral word — printing an id at
+// somebody, or a sentence with a hole in it, is not an option. The UI-copy rule
+// applies to letters too.
+func TestTheSubjectNameIsOptionalInEverySentence(t *testing.T) {
+	for _, p := range []templates.Purpose{
+		templates.ReservationRequested, templates.ReservationAccepted,
+	} {
+		t.Run(string(p), func(t *testing.T) {
+			data := full(p)
+			data.SubjectName = ""
+			letter, err := templates.Render(p, data)
+			if err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			for name, body := range map[string]string{"text": letter.Text, "html": letter.HTML} {
+				if strings.Contains(body, "  ") && strings.Contains(body, "traži rezervaciju na   ") {
+					t.Fatalf("%s part has a hole where the name should be:\n%s", name, body)
+				}
+				if strings.Contains(body, "{{") {
+					t.Fatalf("%s part has an unfilled placeholder", name)
+				}
+			}
+			if strings.TrimSpace(letter.Subject) == "" {
+				t.Fatal("the subject still has to read as a sentence")
+			}
+		})
+	}
+}
+
+// TestTheReservationLettersDoNotPrintDeadlinesAsTimestamps: a date a person
+// reads is a date the PRODUCER formatted (the letters are text files, and the
+// one thing an inbox must never show is "2026-03-03T12:00:00Z").
+func TestTheReservationLettersDoNotPrintDeadlinesAsTimestamps(t *testing.T) {
+	letter, err := templates.Render(templates.ReservationAccepted, full(templates.ReservationAccepted))
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(letter.Text, "3. 3. 2026.") {
+		t.Fatalf("the accepted letter must say until when:\n%s", letter.Text)
+	}
+	if strings.Contains(letter.Text, "T00:00:00") || strings.Contains(letter.Text, "Z\n") {
+		t.Fatalf("a raw timestamp reached the letter:\n%s", letter.Text)
 	}
 }

@@ -5,24 +5,32 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/fv-fer/emptio/internal/pkg/listingstate"
 )
 
-// The six stored states.
+// The stored states, plus the one derived one.
 //
-// `archived` was retired in favour of `removed`: it described two very different
-// things at once (a seller taking an ad down and a moderator pulling it), and a
-// buyer could not tell which. It has no constant here because nothing in this
-// service can read or write it — the database CHECK rejects it, and the only
-// code that still understands the word is the search consumer, which sees it in
-// replayed topic history and deletes the document exactly as it does for
-// `removed`.
+// These are ALIASES of the shared package's constants rather than a second set
+// of string literals: listings-service and search-service both badge a card from
+// `state`, and two spellings of "suspended" is exactly the drift the shared
+// derivation exists to prevent. `archived` was retired in favour of `removed`:
+// it described two very different things at once (a seller taking an ad down and
+// a moderator pulling it), and a buyer could not tell which. It has no constant
+// here because nothing in this service can read or write it — the database CHECK
+// rejects it, and the only code that still understands the word is the search
+// consumer, which sees it in replayed topic history and deletes the document
+// exactly as it does for `removed`.
 const (
-	StatusActive    = "active"
-	StatusSold      = "sold"
-	StatusExpired   = "expired"
-	StatusPaused    = "paused"    // seller's holiday — returns by itself
-	StatusSuspended = "suspended" // moderator's review — returns by decision
-	StatusRemoved   = "removed"   // final
+	StatusActive    = listingstate.StatusActive
+	StatusSold      = listingstate.StatusSold
+	StatusExpired   = listingstate.StatusExpired
+	StatusPaused    = listingstate.StatusPaused    // seller's holiday — returns by itself
+	StatusSuspended = listingstate.StatusSuspended // moderator's review — returns by decision
+	StatusRemoved   = listingstate.StatusRemoved   // final
+	// StatusReserved is derived, never stored: an accepted hold is running on
+	// an otherwise active listing. See model.StateOf.
+	StatusReserved = listingstate.StatusReserved
 )
 
 // SoldSearchGrace is how long a sold listing stays advertised (and badged
@@ -81,6 +89,50 @@ func ValidPauseDays(days int) bool {
 	return false
 }
 
+// ReservationOption is one hold length a buyer may ask for. PriceCents is 0 for
+// everything today: the coin price arrives with payments (an INSTANT
+// reservation nobody has to accept), and the client renders "Besplatno" from
+// this same field rather than hard-coding a tier list of its own — the sell
+// page's duration picker already works that way for the same reason.
+type ReservationOption struct {
+	Days       int   `json:"days"`
+	PriceCents int64 `json:"price_cents"`
+}
+
+// ReservationOptions is the server's authority on the hold lengths it accepts.
+var ReservationOptions = []ReservationOption{
+	{Days: 1, PriceCents: 0},
+	{Days: 2, PriceCents: 0},
+	{Days: 3, PriceCents: 0},
+}
+
+// ValidReservationDays reports whether days is one of the tiers above.
+func ValidReservationDays(days int) bool {
+	for _, o := range ReservationOptions {
+		if o.Days == days {
+			return true
+		}
+	}
+	return false
+}
+
+// ReservationRequestTTL is how long an unanswered request waits before it
+// answers itself. The seller is not obliged to reply, and a request that sits
+// open forever would keep a buyer waiting on a listing somebody else has since
+// bought — so 48 hours is the promise, and the sweeper is what keeps it.
+const ReservationRequestTTL = 48 * time.Hour
+
+// maxPendingReservations caps how many unanswered requests one listing may
+// carry, so a seller who has been away for a week opens a readable list rather
+// than a hundred rows. It bounds the panel, not the demand: the eleventh request
+// is refused with a sentence and may be made again once the seller has answered
+// some of the first ten.
+const maxPendingReservations = 10
+
+// MaxPendingReservations exposes the cap for the service's own use and for the
+// tests that assert it.
+func MaxPendingReservations() int { return maxPendingReservations }
+
 // SellerStatuses are the statuses a seller may set through
 // PATCH /api/v1/listings/{id}/status. `expired` is missing on purpose (a
 // deadline expires a listing, a client does not) and so is `suspended` (that is
@@ -93,30 +145,24 @@ var SellerStatuses = map[string]bool{
 }
 
 // StateOf derives the state a reader should see from the stored status and the
-// deadlines. Only two rows can differ from their stored status:
+// deadlines. It is a thin wrapper over the SHARED derivation
+// (internal/pkg/listingstate), which the search consumer calls too: one
+// implementation, two callers, tested once.
+//
+// Only three rows can differ from their stored status:
 //
 //   - an `active` listing whose deadline has passed reads as `expired` even
 //     before the sweeper has flipped the row — this is what makes an expired ad
 //     disappear at its deadline with every worker down (D1);
-//   - a `paused` listing whose holiday has ended reads as `active` again.
+//   - a `paused` listing whose holiday has ended reads as `active` again;
+//   - an otherwise-active listing with a live hold reads as `reserved`.
 //
 // `sold`, `suspended` and `removed` never change with the clock: a suspension
-// has no deadline at all, and a sale is undone by the seller, not by time.
-func StateOf(status string, expiresAt, pausedUntil *time.Time, now time.Time) string {
-	switch status {
-	case StatusActive:
-		if expiresAt != nil && !expiresAt.After(now) {
-			return StatusExpired
-		}
-		return StatusActive
-	case StatusPaused:
-		if pausedUntil != nil && !pausedUntil.After(now) {
-			return StatusActive
-		}
-		return StatusPaused
-	default:
-		return status
-	}
+// has no deadline at all, and a sale is undone by the seller, not by time. They
+// win over a hold, and so does an expiry — a hold on an ad that has since been
+// sold or has run out is not a hold.
+func StateOf(status string, expiresAt, pausedUntil, reservedUntil *time.Time, now time.Time) string {
+	return listingstate.StateOf(status, expiresAt, pausedUntil, reservedUntil, now)
 }
 
 // VisibleSQL is the Postgres twin of the search index's visibility filter: the
@@ -161,7 +207,7 @@ func advertisedStatus(status string) bool {
 // display — never to decide a write, which always compares deadlines inside the
 // database (D3).
 func (l *Listing) Derive(now time.Time) {
-	l.State = StateOf(l.Status, l.ExpiresAt, l.PausedUntil, now)
+	l.State = StateOf(l.Status, l.ExpiresAt, l.PausedUntil, l.ReservedUntil, now)
 	l.DaysLeft = DaysLeft(l.ExpiresAt, now)
 }
 

@@ -26,6 +26,16 @@ const (
 	// KindSearchAlert is a saved search's alert — the first thing this
 	// platform sends that a person did not ask for one by one.
 	KindSearchAlert = "search_alert"
+	// KindReservation covers the three letters one hold produces (the seller is
+	// asked, the buyer is answered, the buyer is told no). One switch for the
+	// whole flow rather than three: a person who does not want to hear about
+	// reservations does not want to hear about any part of one, and three
+	// switches for one feature is a settings screen nobody reads.
+	KindReservation = "reservation"
+	// KindSavedListing is "a listing you saved is available again" — the one
+	// letter in this product that a person opted into by pressing a heart, and
+	// the reason saving a listing is worth doing.
+	KindSavedListing = "saved_listing"
 	// KindMarketing is reserved for the day there is a newsletter.
 	KindMarketing = "marketing"
 )
@@ -85,10 +95,22 @@ func (r Request) Kind() string { return KindFor(r.Template) }
 // the event because it is a property of the letter, and a caller that could
 // claim "search_alert" for a verification letter would be a caller that can
 // bypass preferences.
+// Every purpose is named here, and the default is `auth` — which means a
+// purpose somebody forgets to map becomes TRANSACTIONAL: no switch, no daily
+// cap, no unsubscribe link. That is the right default (a verification letter
+// must never be silenced) and a trap at the same time, so the mapping is
+// covered by a test that walks every templates.Purpose and asserts the kind it
+// lands on is the intended one. A new letter cannot slip through silently.
 func KindFor(template string) string {
 	switch template {
 	case string(templates.SearchAlert):
 		return KindSearchAlert
+	case string(templates.ReservationRequested),
+		string(templates.ReservationAccepted),
+		string(templates.ReservationDeclined):
+		return KindReservation
+	case string(templates.ListingAvailable):
+		return KindSavedListing
 	default:
 		return KindAuth
 	}
@@ -166,4 +188,21 @@ type Pref struct {
 	Kind    string `json:"kind"`
 	Channel string `json:"channel"`
 	Enabled bool   `json:"enabled"`
+}
+
+// ListingAvailable is a hold ENDING on a listing somebody saved, decoded from
+// listing_available. One event per hold however many savers there are: it is one
+// fact about one listing, and the fan-out to people is this service's job.
+type ListingAvailable struct {
+	ListingID     string
+	ReservationID string
+	Title         string
+	PriceCents    int64
+	ImageURL      string
+	LocationName  string
+	// UserIDs are the people who saved the listing, already bounded and with the
+	// person who held it left out by the producer.
+	UserIDs []string
+	EndsAt  time.Time
+	At      time.Time
 }

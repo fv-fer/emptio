@@ -44,10 +44,11 @@ func (d *fakeDLQ) Close() error { return nil }
 
 // recordingProc records what the consumer decoded.
 type recordingProc struct {
-	requests []model.Request
-	alerts   []model.SearchAlert
-	contacts []model.Contact
-	err      error
+	requests  []model.Request
+	alerts    []model.SearchAlert
+	available []model.ListingAvailable
+	contacts  []model.Contact
+	err       error
 }
 
 func (p *recordingProc) Process(_ context.Context, r model.Request) error {
@@ -63,6 +64,14 @@ func (p *recordingProc) Alert(_ context.Context, a model.SearchAlert) error {
 		return p.err
 	}
 	p.alerts = append(p.alerts, a)
+	return nil
+}
+
+func (p *recordingProc) ListingAvailable(_ context.Context, a model.ListingAvailable) error {
+	if p.err != nil {
+		return p.err
+	}
+	p.available = append(p.available, a)
 	return nil
 }
 
@@ -261,5 +270,59 @@ func TestUserEventsFillTheContactDirectory(t *testing.T) {
 	}
 	if got := proc.contacts[0]; got.UserID != "usr-1" || got.Email != "ana@example.com" || got.Name != "Ana" {
 		t.Fatalf("contact = %+v", got)
+	}
+}
+
+// TestAvailableEventIsDecodedIntoABatch: the saver notice is ONE event carrying
+// a list of people, and the list has to survive the wire — an event that arrived
+// with an empty user_ids would be a hold ending that told nobody.
+func TestAvailableEventIsDecodedIntoABatch(t *testing.T) {
+	payload := map[string]interface{}{
+		"listing_id":     "lst-1",
+		"reservation_id": "res-1",
+		"title":          "Gorsko biciklo",
+		"price_cents":    int64(150000),
+		"image_url":      "https://emptio.test/media/med-1",
+		"location_name":  "Zagreb",
+		"ends_at":        time.Now().UTC().Unix(),
+		"user_ids":       []string{"usr-1", "usr-2"},
+		"at":             time.Now().UTC().Unix(),
+	}
+	value, err := sharedavro.EncodeKafka(sharedavro.ListingAvailableEventSchema(), payload, 1)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	dlq := &fakeDLQ{}
+	proc := &recordingProc{}
+	c := consumer.NewAvailable(logger(), []string{"127.0.0.1:9092"}, dlq, 2, proc)
+	c.Reader = &fakeReader{msgs: []kafka.Message{{Value: value}}}
+	run(t, c, dlq)
+
+	if len(dlq.written) != 0 {
+		t.Fatalf("a valid event went to the DLQ: %d", len(dlq.written))
+	}
+	if len(proc.available) != 1 {
+		t.Fatalf("decoded %d batches, want 1", len(proc.available))
+	}
+	got := proc.available[0]
+	if got.ListingID != "lst-1" || got.ReservationID != "res-1" || got.Title != "Gorsko biciklo" {
+		t.Fatalf("batch = %+v", got)
+	}
+	if len(got.UserIDs) != 2 || got.UserIDs[0] != "usr-1" || got.UserIDs[1] != "usr-2" {
+		t.Fatalf("user_ids = %v, want both savers", got.UserIDs)
+	}
+	if got.EndsAt.IsZero() || got.PriceCents != 150000 {
+		t.Fatalf("batch = %+v", got)
+	}
+}
+
+// TestAvailableTopicHasItsOwnGroupAndDLQ: a poison message about somebody's
+// saved listing must not stall the letters this service is already delivering.
+func TestAvailableTopicHasItsOwnGroupAndDLQ(t *testing.T) {
+	if consumer.TopicAvailable != "listing_available" {
+		t.Fatalf("topic = %q", consumer.TopicAvailable)
+	}
+	if consumer.GroupAvailable == consumer.GroupAlerts || consumer.GroupAvailable == consumer.GroupRequests {
+		t.Fatal("the availability batch needs a consumer group of its own")
 	}
 }

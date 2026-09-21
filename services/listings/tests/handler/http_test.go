@@ -70,6 +70,15 @@ type mockService struct {
 	gotBuyer       string
 	sales          []model.ConfirmedSale
 	quota          *model.RemovalQuota
+	// reservations and saved listings
+	reservation      *model.Reservation
+	reservationState *model.ReservationState
+	inbox            *model.ReservationInbox
+	savedPage        *model.SavedPage
+	savedIDs         []model.SavedID
+	saveCounts       []model.SaveCount
+	gotReservationID string
+	gotListingID     string
 }
 
 // Streets serves the sell-page autocomplete; the handler only forwards the path
@@ -310,11 +319,101 @@ func (m *mockService) ListNeighbourhoods(_ context.Context, parentID string) ([]
 	return m.neighbourhoods, nil
 }
 
+func (m *mockService) ReservationOptions() []model.ReservationOption {
+	return model.ReservationOptions
+}
+
+func (m *mockService) ReservationState(_ context.Context, viewerID, listingID string) (*model.ReservationState, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID = viewerID, listingID
+	return m.reservationState, nil
+}
+
+func (m *mockService) ReservationInbox(_ context.Context, sellerID, listingID string) (*model.ReservationInbox, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID = sellerID, listingID
+	return m.inbox, nil
+}
+
+func (m *mockService) RequestReservation(_ context.Context, buyerID, listingID string, days int) (*model.Reservation, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID, m.gotDays = buyerID, listingID, &days
+	return m.reservation, nil
+}
+
+func (m *mockService) AcceptReservation(_ context.Context, sellerID, listingID, reservationID string) (*model.Reservation, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID, m.gotReservationID = sellerID, listingID, reservationID
+	return m.reservation, nil
+}
+
+func (m *mockService) DeclineReservation(_ context.Context, sellerID, listingID, reservationID string) (*model.Reservation, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID, m.gotReservationID = sellerID, listingID, reservationID
+	return m.reservation, nil
+}
+
+func (m *mockService) WithdrawReservation(_ context.Context, userID, listingID, reservationID string) (*model.Reservation, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotID, m.gotReservationID = userID, listingID, reservationID
+	return m.reservation, nil
+}
+
+func (m *mockService) SaveListing(_ context.Context, userID, listingID string) error {
+	m.gotUserID, m.gotListingID = userID, listingID
+	return m.err
+}
+
+func (m *mockService) UnsaveListing(_ context.Context, userID, listingID string) error {
+	m.gotUserID, m.gotListingID = userID, listingID
+	return m.err
+}
+
+func (m *mockService) SavedListings(_ context.Context, userID string, limit int, cursor string) (*model.SavedPage, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotLimit, m.gotQuery = userID, limit, cursor
+	return m.savedPage, nil
+}
+
+func (m *mockService) SavedIDs(_ context.Context, userID string, listingIDs []string) ([]model.SavedID, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotUserID, m.gotImages = userID, listingIDs
+	return m.savedIDs, nil
+}
+
+// SaveCounts is the public one: it takes no user id, and the mock records only
+// the ids — there is nowhere for an account to be smuggled through, which is the
+// property the endpoint is supposed to have.
+func (m *mockService) SaveCounts(_ context.Context, listingIDs []string) ([]model.SaveCount, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.gotImages = listingIDs
+	return m.saveCounts, nil
+}
+
 func newMux(h *handler.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	protected := sharedauth.AuthMiddleware("test-secret")
 	mux.Handle("GET /api/v1/listings", http.HandlerFunc(h.List))
 	mux.Handle("GET /api/v1/listings/durations", http.HandlerFunc(h.Durations))
+	mux.Handle("GET /api/v1/listings/reservation-options", http.HandlerFunc(h.ReservationOptions))
 	mux.Handle("GET /api/v1/listings/{id}", sharedauth.OptionalAuthMiddleware("test-secret")(http.HandlerFunc(h.Get)))
 	mux.Handle("POST /api/v1/listings", protected(http.HandlerFunc(h.Create)))
 	mux.Handle("PATCH /api/v1/listings/{id}", protected(http.HandlerFunc(h.Update)))
@@ -322,6 +421,19 @@ func newMux(h *handler.Handler) *http.ServeMux {
 	mux.Handle("POST /api/v1/listings/{id}/renew", protected(http.HandlerFunc(h.Renew)))
 	mux.Handle("POST /api/v1/listings/{id}/sale", protected(http.HandlerFunc(h.Sale)))
 	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", protected(http.HandlerFunc(h.ConfirmSale)))
+	mux.Handle("GET /api/v1/listings/{id}/reservation", sharedauth.OptionalAuthMiddleware("test-secret")(http.HandlerFunc(h.Reservation)))
+	mux.Handle("POST /api/v1/listings/{id}/reservations", protected(http.HandlerFunc(h.RequestReservation)))
+	mux.Handle("GET /api/v1/listings/{id}/reservations", protected(http.HandlerFunc(h.Reservations)))
+	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/accept", protected(http.HandlerFunc(h.AcceptReservation)))
+	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/decline", protected(http.HandlerFunc(h.DeclineReservation)))
+	mux.Handle("DELETE /api/v1/listings/{id}/reservations/{rid}", protected(http.HandlerFunc(h.WithdrawReservation)))
+	mux.Handle("GET /api/v1/me/saved-listings", protected(http.HandlerFunc(h.SavedListings)))
+	mux.Handle("GET /api/v1/me/saved-listings/ids", protected(http.HandlerFunc(h.SavedIDs)))
+	// Public, like cmd/main.go registers it: no middleware, because the answer
+	// is the same for everybody.
+	mux.HandleFunc("GET /api/v1/listings/save-counts", h.SaveCounts)
+	mux.Handle("PUT /api/v1/me/saved-listings/{listingId}", protected(http.HandlerFunc(h.SaveListing)))
+	mux.Handle("DELETE /api/v1/me/saved-listings/{listingId}", protected(http.HandlerFunc(h.UnsaveListing)))
 	mux.Handle("GET /api/v1/me/sales", protected(http.HandlerFunc(h.MySales)))
 	mux.Handle("GET /api/v1/me/removal-quota", protected(http.HandlerFunc(h.RemovalQuota)))
 	mux.Handle("PATCH /api/v1/listings/{id}/moderation", protected(http.HandlerFunc(h.Moderate)))
@@ -1172,5 +1284,200 @@ func TestListByIDsIsBounded(t *testing.T) {
 	}
 	if len(svc.gotBrowse.IDs) != 0 {
 		t.Fatal("an over-long id list reached the service")
+	}
+}
+
+// ── reservations and saved listings ────────────────────────────────────────
+
+// TestReservationOptionsArePublic: the day picker renders the server's answer,
+// including the price it will show for a hold ("Besplatno" today), so the client
+// never hard-codes a tier list of its own.
+func TestReservationOptionsArePublic(t *testing.T) {
+	rec := doJSON(t, newMux(handler.New(&mockService{})), http.MethodGet, "/api/v1/listings/reservation-options", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var out struct {
+		Options []model.ReservationOption `json:"options"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Options) != 3 || out.Options[0].Days != 1 || out.Options[2].Days != 3 {
+		t.Fatalf("options = %+v", out.Options)
+	}
+	if out.Options[0].PriceCents != 0 {
+		t.Fatal("every hold is free until payments exist, and the field says so")
+	}
+}
+
+// TestReservationReadIsViewerAware: the route sits behind OPTIONAL auth, and it
+// has to pass an EMPTY viewer through rather than refusing — the listing page is
+// a server component with no token.
+func TestReservationReadIsViewerAware(t *testing.T) {
+	svc := &mockService{reservationState: &model.ReservationState{State: model.StatusReserved}}
+	rec := doJSON(t, newMux(handler.New(svc)), http.MethodGet, "/api/v1/listings/listing-1/reservation", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotUserID != "" || svc.gotID != "listing-1" {
+		t.Fatalf("forwarded viewer=%q id=%q", svc.gotUserID, svc.gotID)
+	}
+}
+
+// TestStrangersAcceptIs404: the seller's decision route must not confirm that a
+// reservation exists, whichever 4xx the service chose — the handler's job is to
+// carry the code through unchanged, not to invent a 403.
+func TestStrangersAcceptIs404(t *testing.T) {
+	svc := &mockService{err: sharederrors.ErrNotFound}
+	rec := doJSON(t, newMux(handler.New(svc)), http.MethodPost,
+		"/api/v1/listings/listing-1/reservations/res-1/accept", "user-1", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+	if body := decodeError(t, rec); body["code"] != "not_found" {
+		t.Fatalf("code = %q", body["code"])
+	}
+}
+
+func TestRequestReservationPassesDaysThrough(t *testing.T) {
+	svc := &mockService{reservation: &model.Reservation{ID: "res-1", Status: model.ReservationRequested, Days: 2}}
+	rec := doJSON(t, newMux(handler.New(svc)), http.MethodPost,
+		"/api/v1/listings/listing-1/reservations", "buyer-1", `{"days":2}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotUserID != "buyer-1" || svc.gotID != "listing-1" {
+		t.Fatalf("forwarded buyer=%q listing=%q", svc.gotUserID, svc.gotID)
+	}
+	if svc.gotDays == nil || *svc.gotDays != 2 {
+		t.Fatalf("days = %v, want 2", svc.gotDays)
+	}
+}
+
+func TestReservationRoutesRequireAuth(t *testing.T) {
+	h := handler.New(&mockService{})
+	mux := newMux(h)
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/listings/listing-1/reservations"},
+		{http.MethodGet, "/api/v1/listings/listing-1/reservations"},
+		{http.MethodPost, "/api/v1/listings/listing-1/reservations/res-1/accept"},
+		{http.MethodPost, "/api/v1/listings/listing-1/reservations/res-1/decline"},
+		{http.MethodDelete, "/api/v1/listings/listing-1/reservations/res-1"},
+		{http.MethodGet, "/api/v1/me/saved-listings"},
+		{http.MethodGet, "/api/v1/me/saved-listings/ids"},
+		{http.MethodPut, "/api/v1/me/saved-listings/listing-1"},
+		{http.MethodDelete, "/api/v1/me/saved-listings/listing-1"},
+	} {
+		rec := doJSON(t, mux, tc.method, tc.path, "", "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s without a token: status = %d, want 401", tc.method, tc.path, rec.Code)
+		}
+	}
+}
+
+// TestSaveAndUnsaveAnswer204: no body at all. The heart is optimistic, so the
+// client has nothing to read and must not be made to parse one.
+func TestSaveAndUnsaveAnswer204(t *testing.T) {
+	svc := &mockService{}
+	mux := newMux(handler.New(svc))
+	rec := doJSON(t, mux, http.MethodPut, "/api/v1/me/saved-listings/listing-1", "user-1", "")
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("save: status = %d body = %q, want 204 and nothing", rec.Code, rec.Body.String())
+	}
+	if svc.gotUserID != "user-1" || svc.gotListingID != "listing-1" {
+		t.Fatalf("forwarded user=%q listing=%q", svc.gotUserID, svc.gotListingID)
+	}
+	rec = doJSON(t, mux, http.MethodDelete, "/api/v1/me/saved-listings/listing-1", "user-1", "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("unsave: status = %d, want 204", rec.Code)
+	}
+}
+
+// TestSavedListingsForwardsTheCursor: the cursor is opaque to the client and the
+// handler must not interpret it — including a cursor that looks like a timestamp.
+func TestSavedListingsForwardsTheCursor(t *testing.T) {
+	svc := &mockService{savedPage: &model.SavedPage{Items: []model.SavedListing{}}}
+	rec := doJSON(t, newMux(handler.New(svc)), http.MethodGet,
+		"/api/v1/me/saved-listings?limit=10&cursor=2026-03-01T10:00:00Z%7Clisting-9", "user-1", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if svc.gotLimit != 10 || svc.gotQuery != "2026-03-01T10:00:00Z|listing-9" {
+		t.Fatalf("forwarded limit=%d cursor=%q", svc.gotLimit, svc.gotQuery)
+	}
+}
+
+func TestSavedListingsRejectsABadLimit(t *testing.T) {
+	rec := doJSON(t, newMux(handler.New(&mockService{})), http.MethodGet,
+		"/api/v1/me/saved-listings?limit=0", "user-1", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+// TestSavedIDsSplitsTheQueryList: ?ids=a,b,c is one request instead of three,
+// and the handler is what turns it into the slice the service validates.
+func TestSavedIDsSplitsTheQueryList(t *testing.T) {
+	svc := &mockService{savedIDs: []model.SavedID{{ID: "listing-1", State: model.StatusActive}}}
+	rec := doJSON(t, newMux(handler.New(svc)), http.MethodGet,
+		"/api/v1/me/saved-listings/ids?ids=listing-1,%20listing-2,,", "user-1", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if len(svc.gotImages) != 2 || svc.gotImages[0] != "listing-1" || svc.gotImages[1] != "listing-2" {
+		t.Fatalf("ids = %v, want the two named, blanks dropped", svc.gotImages)
+	}
+	var out struct {
+		IDs []model.SavedID `json:"ids"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.IDs) != 1 || out.IDs[0].State != model.StatusActive {
+		t.Fatalf("ids = %+v", out.IDs)
+	}
+}
+
+// TestSavedIDsIsEmptyNotMissing: a grid with nothing saved gets an empty array
+// rather than a null, so the client can map over it without a guard.
+func TestSavedIDsIsEmptyNotMissing(t *testing.T) {
+	rec := doJSON(t, newMux(handler.New(&mockService{})), http.MethodGet,
+		"/api/v1/me/saved-listings/ids", "user-1", "")
+	if !strings.Contains(rec.Body.String(), `"ids":[]`) {
+		t.Fatalf("body = %s, want an empty array", rec.Body.String())
+	}
+}
+
+// TestSaveCountsIsPublicAndSplitsTheList: the heart counts are the visitor's too
+// — no token, one request for a row of cards, blanks dropped.
+func TestSaveCountsIsPublicAndSplitsTheList(t *testing.T) {
+	svc := &mockService{saveCounts: []model.SaveCount{{ID: "listing-1", Saves: 7}}}
+	rec := doJSON(t, newMux(handler.New(svc)), http.MethodGet,
+		"/api/v1/listings/save-counts?ids=listing-1,%20listing-2,,", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 with no token; body=%s", rec.Code, rec.Body.String())
+	}
+	if len(svc.gotImages) != 2 || svc.gotImages[0] != "listing-1" || svc.gotImages[1] != "listing-2" {
+		t.Fatalf("ids = %v, want the two named, blanks dropped", svc.gotImages)
+	}
+	var out struct {
+		Counts []model.SaveCount `json:"counts"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Counts) != 1 || out.Counts[0].Saves != 7 {
+		t.Fatalf("counts = %+v", out.Counts)
+	}
+}
+
+// TestSaveCountsIsEmptyNotMissing: the same array-not-null rule as the hearts,
+// for the same reason — the client maps over it.
+func TestSaveCountsIsEmptyNotMissing(t *testing.T) {
+	rec := doJSON(t, newMux(handler.New(&mockService{})), http.MethodGet,
+		"/api/v1/listings/save-counts?ids=", "", "")
+	if !strings.Contains(rec.Body.String(), `"counts":[]`) {
+		t.Fatalf("body = %s, want an empty array", rec.Body.String())
 	}
 }

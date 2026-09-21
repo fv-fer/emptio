@@ -150,6 +150,21 @@ func (s *Service) Process(ctx context.Context, req model.Request) error {
 		CreatedAt: req.CreatedAt,
 	}
 
+	// Both resolutions happen BEFORE the log row is built, because both change
+	// what the row records: the address the letter actually went to, and the
+	// name in its first sentence. A producer that knows a user_id and nothing
+	// else is the normal case for anything that starts in another service.
+	if err := s.resolveRequest(ctx, &req); err != nil {
+		return err
+	}
+	entry.UserID, entry.To = req.UserID, req.To
+	// An e-mail with no address after the lookup is a permanent failure, not a
+	// delivery problem: there is nothing to retry, and the log has to say why
+	// rather than pretend a letter nobody can receive went out.
+	if req.Channel == model.ChannelEmail && strings.TrimSpace(req.To) == "" {
+		return s.terminal(ctx, entry, model.StatusFailed, "no e-mail address on file")
+	}
+
 	ch := s.channels[req.Channel]
 	if ch == nil {
 		return s.terminal(ctx, entry, model.StatusFailed, "unknown channel "+req.Channel)
@@ -342,6 +357,58 @@ func (s *Service) terminal(ctx context.Context, entry model.LogEntry, status, re
 		s.logger.Info("notification skipped", "reason", reason, "template", entry.Template, "to", entry.To)
 	}
 	return s.finish(ctx, entry, status, 0, reason, "", nil)
+}
+
+// resolveRequest fills in what a producer could not know: an address, and the
+// other party's display name.
+//
+//   - An EMPTY `to` is resolved from the contact directory. That directory
+//     exists for exactly this ("an event that names only a user_id"), and the
+//     alternative — every producer keeping its own copy of people's addresses —
+//     is worse in every way.
+//   - `subject_user_id` becomes SubjectName. It is how "Ana traži rezervaciju"
+//     can be said at all when the service that knows about the reservation
+//     knows an id and not a name. An id that cannot be resolved leaves the
+//     sentence phrased to survive it; nothing here ever puts an id in a letter.
+//
+// Push and SMS addresses are NOT resolved: a device token and a phone number
+// are not in the address book, so an empty one there is a real error rather
+// than a lookup.
+func (s *Service) resolveRequest(ctx context.Context, req *model.Request) error {
+	if req.UserID == "" {
+		return nil
+	}
+	if req.Channel == model.ChannelEmail && (strings.TrimSpace(req.To) == "" || req.Data.Name == "") {
+		contact, err := s.repo.Contact(ctx, req.UserID)
+		if err != nil {
+			return fmt.Errorf("resolve address: %w", err)
+		}
+		if contact != nil {
+			if req.To == "" {
+				req.To = contact.Email
+			}
+			// The greeting, too: a producer that knows the account and not the
+			// person should not produce "Bok," — the directory has the name for
+			// exactly the same reason it has the address.
+			if req.Data.Name == "" {
+				req.Data.Name = contact.Name
+			}
+		}
+	}
+	if subjectID := strings.TrimSpace(req.Data.SubjectUserID); subjectID != "" && req.Data.SubjectName == "" {
+		contact, err := s.repo.Contact(ctx, subjectID)
+		if err != nil {
+			return fmt.Errorf("resolve subject name: %w", err)
+		}
+		if contact != nil {
+			req.Data.SubjectName = contact.Name
+		}
+		if req.Data.SubjectName == "" {
+			s.logger.Info("subject name not on file, using the neutral phrasing",
+				"subject_user_id", subjectID, "template", req.Template)
+		}
+	}
+	return nil
 }
 
 // unsubscribeLink returns the URL that turns this kind off without a sign-in,

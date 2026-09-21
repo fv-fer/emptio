@@ -1,0 +1,13 @@
+Bok{{if .Name}} {{.Name}}{{end}},
+
+vaš zahtjev za rezervaciju oglasa "{{.Listing.Title}}" nije prihvaćen.
+
+To se događa iz dva razloga: prodavatelj je odbio zahtjev ili je prihvatio nečiji drugi. U oba slučaja oglas je i dalje na oglasniku — možete mu pisati kao i svakom drugom.
+
+Oglas otvorite ovdje:
+{{.Listing.URL}}
+
+Ne želite više ovakve poruke? Odjavite se jednim klikom:
+{{.UnsubscribeLink}}
+
+{{.Brand}}

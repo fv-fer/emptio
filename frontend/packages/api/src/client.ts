@@ -4,6 +4,7 @@ import type {
   ListingState, ListingWrite, LocationNode, MediaAsset, Message, ReportReason,
   NotificationChannel, NotificationKind, NotificationPref,
   RecommendationPage, RecommendationQuery, RemovalQuota, SavedSearch,
+  ListingReservationState, Reservation, ReservationInbox, ReservationOption, SaveCount, SavedID, SavedPage,
   RecentSearch, SearchFilters, SearchQuery,
   SellerProfile, Street, Tokens, UnreadTotal, VehicleEngine, VehicleManufacturer,
   VehicleModel,
@@ -613,6 +614,102 @@ export class GatewayClient {
     }).then((r) => r.prefs ?? []);
   }
 
+  // ── reserving a listing (listings-service) ──
+  //
+  // A hold is a deadline, not a queue: the buyer asks for 1, 2 or 3 days, the
+  // seller accepts, and from that moment the listing is reserved until it ends.
+  // Until the seller answers, nothing is frozen — an unanswered ask is just a
+  // question.
+
+  /** The hold lengths the server accepts, with the price it will show for each
+   *  (0 today, i.e. "Besplatno"). The day picker renders THIS list. */
+  reservationOptions() {
+    return this.request<{ options: ReservationOption[] }>("/api/v1/listings/reservation-options")
+      .then((r) => r.options ?? []);
+  }
+
+  /** The listing's hold as the CALLER sees it: whether it is theirs, when it
+   *  ends, and whether they have an answer outstanding. Public (optional auth)
+   *  — a signed-out visitor still sees that a listing is reserved. */
+  listingReservation(listingId: string) {
+    return this.request<ListingReservationState>(
+      "/api/v1/listings/" + encodeURIComponent(listingId) + "/reservation");
+  }
+
+  /** The seller's inbox for one listing: the running hold plus the asks waiting
+   *  for an answer. Anybody else gets a 404. */
+  reservationInbox(listingId: string) {
+    return this.request<ReservationInbox>(
+      "/api/v1/listings/" + encodeURIComponent(listingId) + "/reservations");
+  }
+
+  /** Asks the seller to hold the listing. 400 for days outside 1–3 or for your
+   *  own listing, 409 with a sentence for a listing that is not active, for a
+   *  second ask while one is pending, and at the pending cap. */
+  requestReservation(listingId: string, days: number) {
+    return this.request<Reservation>(
+      "/api/v1/listings/" + encodeURIComponent(listingId) + "/reservations", {
+        method: "POST",
+        body: JSON.stringify({ days }),
+      });
+  }
+
+  /** The seller says yes. This is what starts the clock. */
+  acceptReservation(listingId: string, reservationId: string) {
+    return this.request<Reservation>(reservationPath(listingId, reservationId) + "/accept", { method: "POST" });
+  }
+
+  /** The seller says no to one ask. Nothing was frozen, so nothing unfreezes. */
+  declineReservation(listingId: string, reservationId: string) {
+    return this.request<Reservation>(reservationPath(listingId, reservationId) + "/decline", { method: "POST" });
+  }
+
+  /** One DELETE, three meanings: the buyer takes an unanswered ask back, the
+   *  seller refuses one outright, or the seller ends a hold they granted. */
+  cancelReservation(listingId: string, reservationId: string) {
+    return this.request<Reservation>(reservationPath(listingId, reservationId), { method: "DELETE" });
+  }
+
+  // ── saving a listing (listings-service) ──
+
+  /** One page of the caller's saved listings, most recently saved first. The
+   *  rows are ordinary listing payloads — `state` and `card_attrs` included —
+   *  which is what lets a sold, expired or removed row render greyed instead of
+   *  disappearing. */
+  savedListings(limit = 50, cursor?: string) {
+    return this.request<SavedPage>("/api/v1/me/saved-listings" + GatewayClient.qs({ limit, cursor }));
+  }
+
+  /** Which of these listings the caller has saved, and what state each is in —
+   *  one request for a whole grid of cards instead of one per heart. */
+  savedIds(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve<SavedID[]>([]);
+    return this.request<{ ids: SavedID[] }>("/api/v1/me/saved-listings/ids" + GatewayClient.qs({ ids: ids.join(",") }))
+      .then((r) => r.ids ?? []);
+  }
+
+  /** How many people saved each of these listings — the number beside the heart,
+   *  and the one saved read that needs no session (the count belongs to the
+   *  listing, not to the reader, so a signed-out visitor's cards show it too).
+   *  Every id asked about comes back, 0 included. */
+  saveCounts(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve<SaveCount[]>([]);
+    return this.request<{ counts: SaveCount[] }>("/api/v1/listings/save-counts" + GatewayClient.qs({ ids: ids.join(",") }))
+      .then((r) => r.counts ?? []);
+  }
+
+  /** Keeps a listing for later. Idempotent: pressing the heart twice is a 204,
+   *  and the cap is a 409 with a sentence. */
+  saveListing(listingId: string) {
+    return this.request<void>("/api/v1/me/saved-listings/" + encodeURIComponent(listingId), { method: "PUT" });
+  }
+
+  /** Removes the bookmark. Also idempotent: removing one that is not there is
+   *  the state the caller asked for. */
+  unsaveListing(listingId: string) {
+    return this.request<void>("/api/v1/me/saved-listings/" + encodeURIComponent(listingId), { method: "DELETE" });
+  }
+
   // ── the sell wizard's category suggestion (trust-service) ──
 
   /** Asks for a category suggestion while the seller is still filling the
@@ -701,6 +798,13 @@ export class GatewayClient {
     return this.request<{ listings: Listing[] }>("/api/v1/listings" + GatewayClient.qs({ ids: ids.join(",") }))
       .then((r) => r.listings ?? []);
   }
+}
+
+/** The reservation sub-resource's path, built in one place so the three
+ *  decisions cannot drift apart. */
+function reservationPath(listingId: string, reservationId: string): string {
+  return "/api/v1/listings/" + encodeURIComponent(listingId) +
+    "/reservations/" + encodeURIComponent(reservationId);
 }
 
 export function price(cents?: number, currency = "$", postfix = false): string {

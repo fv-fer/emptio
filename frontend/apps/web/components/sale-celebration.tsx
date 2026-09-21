@@ -29,11 +29,17 @@ export function SaleCelebration({ sale }: { sale: ConfirmedSale | null }) {
 /** A dozen pieces of paper, CSS-only and reduced-motion aware.
  *
  * They launch from the bottom of the page and pop up to the top (see
- * `confetti-pop`): the seller is looking at the listing row that just went
- * "prodano", which is up there, and paper that only falls from above never
- * crosses their eye. The spread, the height and the delay all vary per piece, so
- * fourteen of them do not travel as one block. */
-function Confetti() {
+ * `confetti-pop`): the reader is looking at the listing row that just went
+ * "prodano" (the seller) or at the message they just confirmed (the buyer), and
+ * paper that only falls from above never crosses their eye. The spread, the
+ * height and the delay all vary per piece, so fourteen of them do not travel as
+ * one block.
+ *
+ * It is EXPORTED because a sale is celebrated at both ends of it and the paper
+ * should not be two implementations: the seller's screen pops it when a buyer
+ * confirms (SaleCelebration below), the buyer's the moment they press the button
+ * (see SaleConfirmation in the chat). */
+export function Confetti() {
   const pieces = Array.from({ length: 14 }, (_, i) => i);
   const colors = ["var(--sun)", "var(--accent)", "var(--sky)", "var(--sun-deep)"];
   return (

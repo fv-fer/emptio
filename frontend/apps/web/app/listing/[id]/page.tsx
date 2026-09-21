@@ -12,6 +12,7 @@ import { ListingRows } from "@/components/listing-rows";
 import { ListingStateBanner } from "@/components/listing-state-banner";
 import { OwnerListingBar } from "@/components/owner-listing-bar";
 import { ReportListing } from "@/components/report-listing-dialog";
+import { SaveHeart } from "@/components/save-heart";
 import { SellerContact } from "@/components/seller-contact";
 import {
   BREADCRUMB_HOME, CURRENCY_SYMBOL, DESCRIPTION_HEADING, DETAILS_HEADING,
@@ -40,6 +41,10 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   // `l.status` can still carry the retired "archived" symbol from an old
   // cached payload; it means exactly what "removed" means now.
   const state: ListingState = l.state ?? (l.status === "archived" ? "removed" : l.status) ?? "active";
+  // `reserved` is NOT "off offer": the ad is on the board, the seller may still
+  // sell it, and the one buyer holding it may still write. What it changes is
+  // who may open a thread, which the panel and the message box answer for
+  // themselves — with the server's own sentence.
   const offOffer = state === "expired" || state === "paused" || state === "suspended" || state === "removed";
 
   return (
@@ -54,7 +59,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
       <OwnerListingBar sellerId={l.seller_id} state={state} />
       <ListingStateBanner
         state={state}
-        since={state === "suspended" ? l.suspended_at : l.expires_at}
+        since={state === "suspended" ? l.suspended_at : state === "reserved" ? l.reserved_until : l.expires_at}
         reason={l.suspension_reason}
       />
 
@@ -133,6 +138,11 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <div className="price-xl">{price(l.price_cents, CURRENCY_SYMBOL)}</div>
           {state === "sold" ? <span className="pill-cond">{SOLD_BADGE}</span> : condLabel ? <span className="pill-cond">{condLabel}</span> : null}
           <MessageSeller listingId={l.id} sellerId={l.seller_id} disabledReason={offOffer ? state : undefined} />
+          {/* The heart, right where the decision is made. It routes to /auth
+              when signed out rather than doing nothing. */}
+          <div className="listing-save">
+            <SaveHeart listing={l} className="lcard-save save-inline" returnPath={"/listing/" + l.id} />
+          </div>
           {l.seller_id ? <SellerContact sellerId={l.seller_id} fallbackName={undefined} /> : null}
           <p className="meta" style={{ fontSize: 11.5 }}>{SAFETY_NOTE}</p>
         </aside>

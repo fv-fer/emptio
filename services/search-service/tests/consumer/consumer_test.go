@@ -787,3 +787,121 @@ func TestRunCreatedUnknownLocationNoStamp(t *testing.T) {
 		t.Fatalf("unknown location must not be type-stamped: %#v", doc)
 	}
 }
+
+// TestRunListingsCarryTheReservationDeadline: the hold's deadline, and the raw
+// deadlines a READER derives the state from, land in the document on EVERY
+// listing event — including `created`, which knows nothing about reservations.
+//
+// That last part is the rule the search projection keeps paying for: a field
+// written on only some events is a field that silently reverts to its default
+// (here: "nobody holds this listing") the next time an unrelated edit arrives.
+func TestRunListingsCarryTheReservationDeadline(t *testing.T) {
+	const expires = int64(1700000000 + 30*24*3600)
+	const holdEnds = int64(1700000000 + 2*24*3600)
+	const pauseEnd = int64(1700000000 + 24*3600)
+
+	for _, evtType := range []string{"created", "updated", "status_changed"} {
+		t.Run(evtType, func(t *testing.T) {
+			mr := &mockReader{messages: []kafka.Message{wrappedMessage(t, listingEventWith(evtType, "active", map[string]interface{}{
+				"expires_at": expires, "visible_until": expires,
+				"paused_until": pauseEnd, "reserved_until": holdEnds,
+			}))}}
+			ms := &mockSearch{}
+			c := newConsumer(mr, ms, &mockWriter{})
+			runConsumer(t, c)
+
+			waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+			doc := ms.upserts[0]
+			if doc["reserved_until"] != holdEnds {
+				t.Errorf("reserved_until = %v, want %v", doc["reserved_until"], holdEnds)
+			}
+			// The display-only deadlines the read-time state derivation needs:
+			// without them a reader could not tell a paused listing that returns
+			// by itself from a suspended one that waits for a moderator.
+			if doc["expires_at"] != expires {
+				t.Errorf("expires_at = %v, want %v", doc["expires_at"], expires)
+			}
+			if doc["paused_until"] != pauseEnd {
+				t.Errorf("paused_until = %v, want %v", doc["paused_until"], pauseEnd)
+			}
+		})
+	}
+}
+
+// TestReservationFieldsAreNotFilterable: reserved_until, expires_at and
+// paused_until are for the READER's eyes only. Declaring one filterable would
+// invite a query to filter on a value that is stale by design (the deadline is
+// compared at read time), and declaring reserved_until sortable would let a
+// stranger rank the board by who is holding what.
+func TestReservationFieldsAreNotFilterable(t *testing.T) {
+	store := taxonomy.NewStore()
+	ms := &mockSearch{}
+	c := newConsumerWithStore(&mockReader{}, ms, &mockWriter{}, store)
+	if err := c.EnsureIndex(context.Background()); err != nil {
+		t.Fatalf("ensure index: %v", err)
+	}
+	for _, forbidden := range []string{"reserved_until", "expires_at", "paused_until", "state"} {
+		for _, f := range ms.filterable {
+			if f == forbidden {
+				t.Fatalf("%s must not be filterable", forbidden)
+			}
+		}
+		for _, s := range ms.sortable {
+			if s == forbidden {
+				t.Fatalf("%s must not be sortable", forbidden)
+			}
+		}
+	}
+}
+
+// TestRunCardAttrsMatchTheListingsSide is the other half of the anti-drift
+// fixture: listings-service's TestCardAttrsMatchTheIndexProjection asserts these
+// exact pairs from its own side, and the same listing rendered from the typed
+// document values must produce them here. If either test changes, a card has
+// started to look different depending on which service answered.
+func TestRunCardAttrsMatchTheListingsSide(t *testing.T) {
+	store := taxonomy.NewStore()
+	mr := &mockReader{messages: []kafka.Message{
+		wrappedTaxonomy(t, taxonomyEvent([]map[string]interface{}{
+			catDef("vehicles", "Vehicles", nil, nil),
+			// No curated card list: the derived fallback is part of what is
+			// under test (brand, year, mileage — the first three searchable
+			// non-booleans, with the boolean dropped by the cap).
+			catDef("cars", "Cars", ptr("vehicles"), []map[string]interface{}{
+				attrDef("brand", "Marka", "string", false, true),
+				attrDef("year", "Godina", "number", false, true),
+				attrDefUnit("mileage_km", "Kilometraža", "number", false, true, "km"),
+				attrDef("registered", "Registriran", "boolean", false, true),
+			}),
+		})),
+		wrappedMessage(t, listingEventWithAttrs("created", "active",
+			`{"year":"2019","mileage_km":"132000.50","brand":"Renault","registered":"true"}`)),
+	}}
+	ms := &mockSearch{}
+	c := newConsumerWithStore(mr, ms, &mockWriter{}, store)
+	runConsumer(t, c)
+
+	waitFor(t, 2*time.Second, func() bool { return len(ms.upserts) == 1 })
+	cards, ok := ms.upserts[0]["card_attrs"].([]map[string]any)
+	if !ok || len(cards) != 3 {
+		t.Fatalf("card_attrs = %#v, want three", ms.upserts[0]["card_attrs"])
+	}
+	// The derived order is the schema's, and the schema is sorted BY KEY (that
+	// is how both sides read it: the store sorts, and listings' recursive CTE
+	// does too) — so it is brand, mileage_km, year, with the boolean dropped by
+	// the three-chip cap. listings-service's test asserts these same three
+	// pairs for the same listing.
+	want := []map[string]any{
+		{"key": "brand", "label": "Marka", "value": "Renault", "unit": ""},
+		{"key": "mileage_km", "label": "Kilometraža", "value": "132000.5", "unit": "km"},
+		{"key": "year", "label": "Godina", "value": "2019", "unit": ""},
+	}
+	for i := range want {
+		for k, v := range want[i] {
+			if cards[i][k] != v {
+				t.Fatalf("card_attrs[%d][%s] = %v, want %v — the two writers have drifted",
+					i, k, cards[i][k], v)
+			}
+		}
+	}
+}

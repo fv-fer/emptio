@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/fv-fer/emptio/internal/pkg/cardattrs"
+)
 
 const (
 	LocationTypeCountry       = "country"
@@ -85,7 +89,15 @@ type Listing struct {
 	// PausedUntil is the end of a seller's holiday pause (the listing returns
 	// to active by itself), SuspendedAt the start of a moderator's review (it
 	// has no end — only a decision). Two hidden states, two mechanisms.
-	PausedUntil      *time.Time `json:"paused_until"`
+	PausedUntil *time.Time `json:"paused_until"`
+	// ReservedUntil is when an accepted hold on this listing ends, or NULL when
+	// nobody holds it. It is a denormalised copy of the active
+	// listing_reservations row's ends_at: the ROW is the truth for who, this
+	// column is the truth for when — and it is what every read compares against
+	// its own clock, so a hold ends on time with every worker down, exactly like
+	// an expiry. A hold on a listing that is no longer active is not a hold, so
+	// every transition off `active` clears this column.
+	ReservedUntil    *time.Time `json:"reserved_until"`
 	SoldAt           *time.Time `json:"sold_at"`
 	SuspendedAt      *time.Time `json:"suspended_at"`
 	SuspensionReason string     `json:"suspension_reason"`
@@ -105,6 +117,19 @@ type Listing struct {
 	// remaining on the listing's own duration, null for an unlimited one.
 	State    string `json:"state"`
 	DaysLeft *int   `json:"days_left"`
+	// ReservationCount is how many holds and asks this listing carries, and it
+	// is filled ONLY by the seller's own read (/me/listings): "Moji oglasi"
+	// shows a "Rezervacije (2)" badge so a seller with something to answer
+	// knows where to look. A public payload leaves it 0 and the field is
+	// omitted, which also keeps it out of the search index entirely.
+	ReservationCount int `json:"reservation_count,omitempty"`
+	// CardAttrs are the little chips a card shows ("2019 · 132.000 km"),
+	// rendered from the curated categories.card_attrs and this listing's own
+	// values by the shared cardattrs package — the same one the search consumer
+	// uses, so a card looks identical whether it came from the index or from
+	// here. Enriched per read (never stored); nil when the listing has nothing
+	// to show.
+	CardAttrs []cardattrs.Pair `json:"card_attrs,omitempty"`
 }
 
 // ListingEvent mirrors the listing_event.avsc record: taxonomy IDs plus
@@ -138,6 +163,13 @@ type ListingEvent struct {
 	SoldAt       int64             `json:"sold_at"`
 	PausedUntil  int64             `json:"paused_until"`
 	SuspendedAt  int64             `json:"suspended_at"`
+	// ReservedUntil is the end of a live hold, in unix seconds with 0 = "none".
+	// It is at the END of this struct and of the Avro record — the rule that lets
+	// a consumer running the previous build decode a document written by this
+	// one — and the publisher must name it, because a field left out of the
+	// payload does not error: Avro fills the schema default and the consumer
+	// silently reads "not reserved".
+	ReservedUntil int64 `json:"reserved_until"`
 }
 
 // Category is a taxonomy entry; ParentID links into the same table (hierarchy).

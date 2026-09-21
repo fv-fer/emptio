@@ -39,6 +39,10 @@ export const NO_PHOTO_YET = "još nema fotografije";
 export const NAV_MESSAGES = "Poruke";
 export const NAV_SELL = "Prodaj";
 export const NAV_ACCOUNT_ARIA_LABEL = "Račun";
+/** The saved listings' entry in the top nav. It sits BETWEEN "Prodaj" and the
+ *  avatar, as the same kind of button: the saved page is a place a person goes
+ *  back to on purpose, not a corner of the account page. */
+export const NAV_SAVED = "Sačuvani";
 
 // ── footer ───────────────────────────────────────────────────────────────────
 /** Built from BRAND_NAME rather than spelled out: a hardcoded "© emptio" would
@@ -781,3 +785,95 @@ export const SELL_SUGGEST_FROM_PHOTO = "prema vašoj fotografiji";
 export const SELL_SUGGEST_CHANGE = "Promijeni";
 export const SELL_SUGGEST_ACCEPT_ARIA = "Zadrži predloženu kategoriju";
 export const SELL_SUGGEST_DISMISS = "Odabrat ću sam";
+
+// ── reserving a listing ──────────────────────────────────────────────────────
+// A hold is a DEADLINE, not a queue: the buyer asks for 1, 2 or 3 days, the
+// seller accepts, and from that moment nobody else can reach the seller about
+// that ad until it ends. The wording says "do" (until) rather than "za" (for),
+// because the end is what the person needs to know.
+export const STATE_RESERVED = "Rezervirano";
+export const RESERVED_BADGE = "Rezervirano";
+/** "Rezervirano do 3. 3. 2026." — never a raw timestamp (the UI-copy rule). */
+export const RESERVED_UNTIL = "Rezervirano do";
+/** "Rezervirano vama do 3. 3. 2026." — the holder sees a different sentence,
+ *  and, more importantly, keeps their message box. */
+export const RESERVED_TO_YOU_UNTIL = "Rezervirano vama do";
+
+export const RESERVE_CTA = "Rezerviraj";
+export const RESERVE_HEADING = "Rezervacija";
+export const RESERVE_ASK = "Zatraži rezervaciju";
+export const RESERVE_DAYS_LABEL = "Na koliko dana?";
+export const RESERVE_FREE = "Besplatno";
+export const RESERVE_REQUESTED = "Zahtjev čeka odgovor prodavatelja";
+export const RESERVE_WITHDRAW = "Povuci zahtjev";
+export const RESERVE_TTL_HINT = "Ako prodavatelj ne odgovori u 48 sati, zahtjev istječe sam.";
+export const RESERVE_SIGNED_OUT = "Za rezervaciju je potrebna prijava.";
+/** Closing the day picker. NOT "Odbij": that is the seller's answer to a
+ *  request, and the same word for "I changed my mind about opening this" reads
+ *  as a refusal that was never sent. */
+export const RESERVE_PICK_CANCEL = "Odustani";
+export const RESERVE_EXPLAIN =
+  "Rezervacija je dogovor s prodavateljem: on je prihvaća, a vi se obvezujete kupiti. Dok traje, drugi kupci mu ne mogu pisati o ovom oglasu.";
+export const RESERVE_ERROR = "Zahtjev nije poslan. Pokušajte ponovno.";
+export const RESERVE_CAP_HINT = "Prodavatelj trenutno ima previše zahtjeva za ovaj oglas.";
+
+/** The seller's side: the asks waiting for an answer. */
+export const RESERVATIONS_HEADING = "Rezervacije";
+export const RESERVATIONS_NONE = "Nema zahtjeva za rezervaciju.";
+export const RESERVATIONS_PENDING = "Čeka odgovor";
+export const RESERVATION_ACCEPT = "Prihvati";
+export const RESERVATION_DECLINE = "Odbij";
+export const RESERVATION_CANCEL = "Otkaži rezervaciju";
+export const RESERVATION_BUYER_UNKNOWN = "Kupac";
+/** The chat strip, from the seller's side. `{days}` is replaced by the client,
+ *  because the number carries a Croatian plural ("2 dana", "1 dan") the string
+ *  itself cannot know. */
+export const RESERVATION_IS_ASKING = "Traži rezervaciju na {days}.";
+export const RESERVATION_IS_HOLDING = "Rezervacija je prihvaćena do";
+export const RESERVATION_DAYS_ASKED = "traži";
+export const RESERVATION_ERROR = "Radnja nije uspjela. Pokušajte ponovno.";
+/** What the API answers with when somebody else holds the listing; the composer
+ *  shows it verbatim, so it is a sentence rather than a code. */
+export const LISTING_RESERVED_MESSAGE = "Oglas je rezerviran; kontakt je moguć samo kupcu koji je rezervirao.";
+export const RESERVATION_HELD_BY_OTHER = "Oglas je rezerviran za drugog kupca. Možete ga sačuvati i javit ćemo vam kad ponovno bude slobodan.";
+
+// ── saving a listing ─────────────────────────────────────────────────────────
+export const SAVE_LISTING = "Sačuvaj oglas";
+export const SAVE_LISTING_ON = "Sačuvano";
+export const SAVE_LISTING_ADD = "Sačuvaj";
+export const SAVE_LISTING_REMOVE = "Ukloni iz sačuvanih";
+export const SAVE_ERROR = "Nije spremljeno. Pokušajte ponovno.";
+export const SAVE_CAP_HINT = "Imate najviše 500 sačuvanih oglasa. Uklonite neki prije nego što dodate novi.";
+export const SAVED_HEADING = "Sačuvani oglasi";
+export const SAVED_EMPTY = "Još nemate sačuvanih oglasa.";
+export const SAVED_EMPTY_HINT = "Kliknite srce na oglasu koji želite sačuvati i vratite mu se kasnije — čak i ako ga netko rezervira ili proda. Srce na kartici uklanja oglas s ovog popisa.";
+export const SAVED_ERROR = "Sačuvane oglase trenutačno nije moguće učitati.";
+export const SAVED_COUNT_ONE = "sačuvan oglas";
+export const SAVED_COUNT_MANY = "sačuvanih oglasa";
+// The number beside a heart, read out by a screen reader (the digits themselves
+// are the visible half). Croatian counts in threes from five — "1 put", "2
+// puta", "5 puta" — which is why the plural is not a `> 1` test.
+export const SAVED_TIMES_ONE = "put";
+export const SAVED_TIMES_MANY = "puta";
+
+// ── notification preferences (/account/settings) ────────────────────────────
+export const SETTINGS_NOTIFICATIONS = "Obavijesti";
+export const SETTINGS_NOTIFICATIONS_HINT =
+  "Odaberite što želite primati. Potvrde računa (potvrda adrese, promjena lozinke) šalju se uvijek.";
+export const SETTINGS_NOTIFY_SEARCH_ALERT = "Novi oglasi za moje pretrage";
+export const SETTINGS_NOTIFY_SEARCH_ALERT_HINT = "Kad se pojavi oglas koji odgovara spremljenoj pretrazi.";
+export const SETTINGS_NOTIFY_RESERVATION = "Rezervacije";
+export const SETTINGS_NOTIFY_RESERVATION_HINT = "Zahtjevi za rezervaciju, prihvaćanja i odbijanja.";
+export const SETTINGS_NOTIFY_SAVED_LISTING = "Sačuvani oglasi ponovno dostupni";
+export const SETTINGS_NOTIFY_SAVED_LISTING_HINT = "Kad rezervacija na oglasu koji ste sačuvali završi.";
+export const SETTINGS_NOTIFY_EMAIL = "E-pošta";
+export const SETTINGS_NOTIFY_PUSH = "Push";
+export const SETTINGS_NOTIFY_SAVED = "Obavijesti su spremljene.";
+export const SETTINGS_NOTIFY_ERROR = "Postavku nije bilo moguće spremiti.";
+export const SETTINGS_NOTIFY_LOADING = "Učitavam obavijesti…";
+export const LISTING_RESERVED_TITLE = "Oglas je rezerviran";
+/** The saved page's own line for an ad past its deadline. It is a WORD ON ITS
+ *  OWN there ("Isteklo 20. rujna"), where `EXPIRED_ON` is a fragment of a
+ *  sentence ("istekao 20. rujna") — Croatian capitalizes the first word of a
+ *  line, and reusing the fragment would start the line with a lowercase letter. */
+export const EXPIRED_LINE = "Isteklo";

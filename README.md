@@ -457,10 +457,12 @@ without `TEST_DATABASE_URL`).
 - `AGENTS.md` — conventions, architecture decisions, pitfalls (read before touching code)
 - `docs/plans/` — working design documents, one per piece of work. They are kept
   out of git deliberately (the directory is not tracked), and each one carries a
-  status line: it is deleted once the work it describes is in the code.
-  `listing-pins.md` (P3+ still open), the self-hosted map stack
-  (`maps.md`, `maps-selfhost.md`, `maps-mobile-parity.md`), and the current plan,
-  `notifications-saved-searches-and-vision.md`
+  status line: it is deleted once the work it describes is in the code. Two are
+  live today: `listing-pins.md` (P3+ still open — the mobile sell flow's street
+  autocomplete and pin drag) and `maps-mobile-parity.md` (B5, the device round).
+  The rest were deleted when their code landed: maps (web browsing and the
+  self-hosted tiles), notifications + saved searches + the vision model, and
+  saving a listing / reserving one.
 - `infrastructure.md` — target architecture
 
 ## Production migration path (deferred, not promised)

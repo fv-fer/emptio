@@ -20,15 +20,41 @@ import {
  *  confirm. Pressing it tells the LISTINGS service (the chat is only the place
  *  the question was asked); that service knows whether this person really is the
  *  named buyer, and only a confirmation from them counts towards the seller's
- *  record. */
+ *  record.
+ *
+ *  The seller's screen celebrates a confirmation when it ARRIVES — they are
+ *  usually somewhere else, so theirs is the poll in SaleCelebration — while the
+ *  buyer's celebrates it the second they press the button, because they are
+ *  looking right at it. Both ends pop the same paper. */
+/** ChatReservation sits under the thread's name; imported here rather than
+ *  inlined because it carries the whole reservation flow (see the component). */
+import { ChatReservation } from "@/components/chat-reservation";
+import { Confetti } from "@/components/sale-celebration";
+
+/** How long the paper stays in the tree. The animation is 2.5s, and the extra
+ *  second and a half is for the pieces that start late. Taking it OUT matters:
+ *  a receipt that kept its confetti mounted would replay it every time the
+ *  reader switched threads and came back. */
+const CELEBRATION_MS = 4000;
+
 function SaleConfirmation({ listingId, mine }: { listingId: string; mine: boolean }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  const [celebrate, setCelebrate] = useState(false);
+
+  useEffect(() => {
+    if (!celebrate) return;
+    const id = window.setTimeout(() => setCelebrate(false), CELEBRATION_MS);
+    return () => window.clearTimeout(id);
+  }, [celebrate]);
 
   async function confirm() {
     setState("busy");
     try {
       await gwClient().confirmSale(listingId);
       setState("done");
+      // An event, not a state: the celebration is for the person who just did
+      // the thing, once — never for a reload.
+      setCelebrate(true);
     } catch {
       // Already confirmed (a second click, or another tab) lands here too, and
       // saying so is better than an error the buyer cannot act on.
@@ -40,10 +66,13 @@ function SaleConfirmation({ listingId, mine }: { listingId: string; mine: boolea
 
   if (state === "done") {
     return (
-      <span className="sale-confirmed">
-        <strong>{SALE_CONFIRMED}</strong>
-        <span className="meta">{SALE_CONFIRMED_HINT}</span>
-      </span>
+      <>
+        {celebrate ? <Confetti /> : null}
+        <span className="sale-confirmed">
+          <strong>{SALE_CONFIRMED}</strong>
+          <span className="meta">{SALE_CONFIRMED_HINT}</span>
+        </span>
+      </>
     );
   }
   return (
@@ -238,6 +267,18 @@ function MessagesInner() {
       ? msgs.find((m) => m.sender_id && m.sender_id !== meId)?.sender_id
       : undefined;
   const threadName = nameOf(threadPeerId, names);
+
+  /** Am I the seller of the listing this thread is about?
+   *
+   *  The conversation row says it outright — messaging stores `buyer_id` and
+   *  `seller_id` on every thread — so this needs no listing read and survives
+   *  one failing; the loaded listing is the fallback for a payload from an older
+   *  service. It decides ONE thing: the reservation strip is a buyer asking the
+   *  seller for a hold, so the seller's side of it must never see the picker. */
+  const iAmSeller = Boolean(
+    meId && ((activeConv?.seller_id && activeConv.seller_id === meId)
+      || (listing?.seller_id && listing.seller_id === meId)),
+  );
 
   // Resolve the peers' display names once they are known: the ids the API
   // returns are opaque, and "eee6e226" is not who you were talking to. One
@@ -698,6 +739,21 @@ function MessagesInner() {
                   </a>
                 )}
               </div>
+
+              {/* The reservation, right under the other person's name: a
+                  reservation is a negotiation between these two people, and
+                  this is where they are. Whether the reader is the seller comes
+                  from the conversation ROW (it stores both sides) with the
+                  listing as the fallback — no extra read, and it cannot be
+                  wrong about which side of the deal this is. */}
+              {activeConv?.listing_id ? (
+                <ChatReservation
+                  listingId={activeConv.listing_id}
+                  counterpartId={threadPeerId}
+                  viewerIsSeller={iAmSeller}
+                  closed={listing ? listing.state !== undefined && listing.state !== "active" && listing.state !== "reserved" : false}
+                />
+              ) : null}
 
               <div className="msgs" aria-live="polite">
                 {rows}

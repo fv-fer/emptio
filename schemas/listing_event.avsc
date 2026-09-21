@@ -23,6 +23,7 @@
     {"name": "expires_at", "type": "long", "default": 0},
     {"name": "visible_until", "type": "long", "default": 0},
     {"name": "sold_at", "type": "long", "default": 0},
-    {"name": "paused_until", "type": "long", "default": 0}
+    {"name": "paused_until", "type": "long", "default": 0},
+    {"name": "reserved_until", "type": "long", "default": 0}
   ]
 }

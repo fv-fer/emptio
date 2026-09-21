@@ -329,7 +329,7 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 // knownKind and knownChannel validate the preference vocabulary.
 func knownKind(kind string) bool {
 	switch kind {
-	case model.KindSearchAlert, model.KindMarketing:
+	case model.KindSearchAlert, model.KindReservation, model.KindSavedListing, model.KindMarketing:
 		return true
 	}
 	return false

@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "ListingAvailableEvent",
+  "namespace": "emptio.events",
+  "fields": [
+    {"name": "listing_id", "type": "string"},
+    {"name": "reservation_id", "type": "string"},
+    {"name": "title", "type": "string"},
+    {"name": "price_cents", "type": "long", "default": 0},
+    {"name": "image_url", "type": "string", "default": ""},
+    {"name": "location_name", "type": "string", "default": ""},
+    {"name": "ends_at", "type": "long", "default": 0},
+    {"name": "user_ids", "type": {"type": "array", "items": "string"}, "default": []},
+    {"name": "at", "type": "long"}
+  ]
+}
