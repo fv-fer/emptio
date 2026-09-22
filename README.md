@@ -71,7 +71,8 @@ docker/              # compose fragments: infrastructure.yml · services.yml · 
 monitoring/          # prometheus.yml + grafana provisioning + emptio-overview dashboard
 vision/              # the model-side half of category suggestion: the HTTP server that
                      # runs on the machine with the GPU (deliberately NOT in compose)
-docs/plans/          # implementation plan + deep-dive design docs
+docs/                # architecture.md, adr/ (tracked docs); plans/ is gitignored — local
+                     # working notes, one per piece of work, deleted when it lands
 ```
 
 ## Prerequisites
@@ -84,8 +85,8 @@ docs/plans/          # implementation plan + deep-dive design docs
 ## Quick start
 
 ```bash
-make setup     # infra → dbs/topics → services → taxonomy seed (first boot, idempotent)
-make up        # (re)start everything + create dbs/topics
+make setup     # infra → dbs/topics → migrations → services → taxonomy seed (first boot, idempotent)
+make up        # (re)start everything + create dbs/topics + apply migrations
 make ps | make logs
 ```
 
@@ -121,7 +122,7 @@ comma/space-separated lists. Key entries:
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_FACEBOOK_APP_ID` | empty | The same client ids, for the BROWSER — baked into the web bundle at build time (`make up`). Empty = the sign-in buttons render disabled and say why |
 | `LISTINGS_SWEEP_INTERVAL` | `60s` | How often the listings daemon expires what is due. `0` disables it (drive the same pass with `make sweep`) |
 | `MAIL_*` / `APP_BASE_URL` | Mailpit / `http://localhost:3000` | The letters: SMTP transport and where their links point. Read by notification-service |
-| `UNSUBSCRIBE_SECRET` | falls back to `JWT_SECRET` | Signs the one-click unsubscribe links. Rotating it invalidates the links already in inboxes, which is why it is its own setting |
+| `UNSUBSCRIBE_SECRET` | falls back to `JWT_SECRET` | Signs the one-click unsubscribe links. Rotating it does **not** invalidate the links already in inboxes — a clicked token is resolved by a hash lookup, so the secret only matters when a link is minted |
 | `NOTIFICATION_DAILY_CAP` / `NOTIFICATION_ATTEMPTS` / `NOTIFICATION_RETENTION_DAYS` | `20` / `3` / `90` | Alerts per person per channel per day, sends per message before the DLQ, and how long the delivery log is kept |
 | `EXPO_PUSH_URL` / `EXPO_ACCESS_TOKEN` | Expo's push service / empty | Push transport. A public project needs no token |
 | `SMS_URL` | empty (feature off) | The SMS gateway, `POST`ed `{"to","from","body"}`. Empty = the `sms` channel refuses loudly, so phone verification is off and nothing else changes. `make sms-dev` then `SMS_URL=http://host.docker.internal:4001/v1/messages` is the development setup |
@@ -135,9 +136,13 @@ comma/space-separated lists. Key entries:
 
 | Target | What it does |
 |---|---|
-| `setup` | First-boot bootstrap: infra → dbs/topics → services → taxonomy + street lookup seeds |
+| `setup` | First-boot bootstrap: infra → dbs/topics → migrations → services → taxonomy + street lookup seeds |
 | `up` / `down` / `ps` / `logs` / `clean` | Stack lifecycle (includes the `maps-tiles` tile server the maps fetch from) |
 | `db` / `topics` | Create per-service databases + Kafka topics (idempotent, auto-create is off) |
+| `migrate` / `migrate-status` | Apply each service's schema migrations / show applied vs pending (applies nothing) |
+| `migrate-new SVC=listings NAME=add_foo` | Create the next migration file for one service |
+| `migrate-down SVC=listings` | Roll back that service's last migration (development only) |
+| `db-reset` | **Drops every volume** and rebuilds the databases from migrations + seeds (dev only) |
 | `seed-taxonomy` | Decrypt + load `seed/*.enc` categories/attributes/locations, publish `taxonomy.changed` (docker) |
 | `seed-vehicles` | Decrypt + load the model catalogs (`seed/catalogs/**/*.enc`) into listings |
 | `republish` | Re-emit `listings.updated` for every listing that owns a search document — refreshes the index after pin coordinates or the schema change (idempotent) |
@@ -147,7 +152,7 @@ comma/space-separated lists. Key entries:
 | `maps-*` | Map tile pipeline (`make maps` lists them): `download` / `tools` / `fonts` / `style` / `build` / `streets` / `up` / `down` / `logs` |
 | `seed-encrypt` / `seed-decrypt` | Seal/unseal EVERYTHING under `seed/` (plaintext `*.json` ⇄ `*.enc`; `SEED_PASSPHRASE`) |
 | `test` | `go test` in `internal/go` + every service's `tests/` (no infra needed) |
-| `test-repo` | Repository tests against real postgres (`TEST_DATABASE_URL`) |
+| `test-repo` | Repository tests against real postgres — one **migrated** database per service, so `make up` (or `make migrate`) has to have run |
 | `build` | `docker compose build` |
 | `tidy` / `gen-schemas` | Module housekeeping / regenerate Avro schemas from `schemas/` |
 | `sms-dev` | Run the local SMS simulator on the host (web inbox :4000, API :4001) — the Mailpit of SMS. Installs `@relay-works/sms-dev` into the gitignored `bin/` on first use |
@@ -431,7 +436,7 @@ listings sharing a location do not stack on one marker), and the search
 document's `_geo` only changes when a listing is published — so after any change
 to how pins are resolved (today: the spread radius/algorithm in
 `services/listings/internal/model/pin.go`), run `make republish` to refresh the
-index. See `docs/plans/listing-pins.md`.
+index.
 
 ## Tests
 
@@ -440,11 +445,13 @@ make test        # unit/black-box suites — no infra, fully offline
 make test-repo   # repository tests — requires `make up` (real postgres)
 ```
 
-`TEST_DATABASE_URL` decides which database they run against: the running stack, or
-a scratch one. The repository suites are written to pass on **either** — they build
-their own fixtures and assert on those, never on whatever the seed happens to
-contain — because a test that goes red when the seed is translated or the table
-grows is a test nobody trusts. The frontend has its own lifecycle
+`make test-repo` gives each suite the database its own service owns, migrated, and
+`TEST_DATABASE_URL` on its own picks one database for all of them. The repository
+suites are written to pass on **either** — they build their own fixtures and assert
+on those, never on whatever the seed happens to contain — because a test that goes
+red when the seed is translated or the table grows is a test nobody trusts. They do
+need the schema to exist: services no longer create their tables at start, so run
+`make migrate` (or `make up`) first. The frontend has its own lifecycle
 (`cd frontend && pnpm typecheck`, `pnpm build:web`), and the e-mail flows are
 exercised end to end against Mailpit rather than a mock.
 
@@ -454,16 +461,27 @@ without `TEST_DATABASE_URL`).
 
 ## Docs
 
-- `AGENTS.md` — conventions, architecture decisions, pitfalls (read before touching code)
-- `docs/plans/` — working design documents, one per piece of work. They are kept
-  out of git deliberately (the directory is not tracked), and each one carries a
-  status line: it is deleted once the work it describes is in the code. Two are
-  live today: `listing-pins.md` (P3+ still open — the mobile sell flow's street
-  autocomplete and pin drag) and `maps-mobile-parity.md` (B5, the device round).
-  The rest were deleted when their code landed: maps (web browsing and the
-  self-hosted tiles), notifications + saved searches + the vision model, and
-  saving a listing / reserving one.
-- `infrastructure.md` — target architecture
+Start with `AGENTS.md` (conventions and pitfalls — read before touching code) and
+`docs/architecture.md` (the map). Then, by question:
+
+| Question | Document |
+|---|---|
+| What does the API do, and what comes back? | `docs/api/` — one OpenAPI 3.1 file per service, checked against the gateway's routes by a drift test |
+| Which event goes where, and who reads it? | `docs/events.md` — the topic catalogue, DLQs included |
+| What is in each database? | `docs/data.md` — ERDs generated from the migrations |
+| How does a flow work end to end? | `docs/flows/` — listing lifecycle, reservations and chat, search projection, notifications, trust and media, events |
+| Why is it built this way? | `docs/adr/` — one file per decision that would otherwise be re-argued |
+| Something is broken | `docs/runbooks/` — migrations, incidents, secrets |
+| How do I add a thing? | `CONTRIBUTING.md` — the recipes (endpoint, event, letter, migration, noun, service) |
+| What changed, and what is promised? | `CHANGELOG.md`, including the API versioning rules |
+| What is being worked on? | `docs/plans/` — **untracked local notes**, deleted when the work lands |
+
+`docs/plans/` is the only part of `docs/` that is not in git (gitignored): working
+notes that carry a status line and are deleted once the work is in the code. A
+tracked file must therefore never link into them — the code path is the reference.
+
+`infrastructure.md` at the repository root is the aspirational target (Apollo
+GraphQL, Elasticsearch), not a description of what is built.
 
 ## Production migration path (deferred, not promised)
 
