@@ -41,13 +41,7 @@ type mockRepo struct {
 	createErr          error
 	getErr             error
 	listErr            error
-	updateErr          error
-	setStatusErr       error
 	createCount        int
-	updateCount        int
-	setCount           int
-	updated            *model.Listing
-	statusSet          []string
 	reportErr          error
 	reportCount        int
 	reportCountErr     error
@@ -586,13 +580,6 @@ func newSvc(repo *mockRepo, pub *mockPub) *service.Service {
 		// link to pages the WEB app serves, and a harness that left the two
 		// origins equal could not tell a link built from the wrong one.
 		service.Config{SiteURL: "https://emptio.test"})
-}
-
-func withLocation(listing *model.Listing) *model.Listing {
-	lat, lon := 45.5, 18.6
-	listing.Lat = &lat
-	listing.Lon = &lon
-	return listing
 }
 
 func TestCreateSuccess(t *testing.T) {
@@ -1561,7 +1548,7 @@ func TestStreetsPropagatesRepositoryErrors(t *testing.T) {
 // These tests pin the SERVICE side of the state machine: which transition a
 // request dispatches to, which states it refuses and with what status, and
 // what the payload it returns says. The deadline arithmetic itself lives in
-// SQL (repository/crud.go) and is asserted against a real Postgres in
+// SQL (repository/listing.go) and is asserted against a real Postgres in
 // tests/repository.
 
 func TestGetNotFound(t *testing.T) {

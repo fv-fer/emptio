@@ -102,7 +102,7 @@ func TestEncodeStringKey(t *testing.T) {
 }
 
 func TestAllSchemasParse(t *testing.T) {
-	for _, name := range []string{"listing_event", "user_event", "media_event", "message_event", "payment_event", "trust_event", "taxonomy_event"} {
+	for _, name := range []string{"listing_event", "user_event", "media_event", "message_event", "trust_event", "taxonomy_event"} {
 		if _, err := sharedavro.ParseSchema(name); err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}

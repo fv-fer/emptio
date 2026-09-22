@@ -14,9 +14,16 @@ import (
 
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
 	"github.com/fv-fer/emptio/internal/pkg/health"
-	"github.com/fv-fer/emptio/internal/pkg/logging"
 	"github.com/fv-fer/emptio/internal/pkg/middleware"
 )
+
+// newLogger is the process's one log sink: JSON on stdout, tagged with the service
+// name so a line from a mixed-up container is still attributable, at Info because
+// everything this platform logs below that is noise or a temporary investigation.
+func newLogger(serviceName string) *slog.Logger {
+	h := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	return slog.New(h).With("service", serviceName)
+}
 
 type ShutdownHook func(ctx context.Context) error
 
@@ -34,7 +41,7 @@ type Options struct {
 // Run blocks until SIGINT/SIGTERM, then shuts down gracefully.
 func Run(opts Options) error {
 	cfg := sharedconfig.Load()
-	logger := logging.New(opts.ServiceName)
+	logger := newLogger(opts.ServiceName)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

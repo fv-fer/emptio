@@ -1,9 +1,6 @@
-// Package avro provides embedded Avro schemas and generic encode/decode
-// helpers, plus the Confluent wire format ([0x00][4-byte schema ID][binary])
-// used on Kafka.
-//
-// The schema files (*.avsc) in schemas/ are generated: run `make gen-schemas`
-// at the project root to sync them from the canonical schemas/ directory.
+// Package avro provides the embedded Avro schemas and the Confluent wire format
+// ([0x00][4-byte schema ID][binary]) every Kafka payload uses. The .avsc files
+// here are copies: edit schemas/ and run `make gen-schemas`.
 package avro
 
 import (
@@ -19,8 +16,7 @@ var schemasFS embed.FS
 
 var schemaCache = map[string]*avro.RecordSchema{}
 
-// ParseSchema loads and caches a record schema by file base name
-// (e.g. "listing_event" → schemas/listing_event.avsc).
+// ParseSchema loads and caches a record schema by file base name.
 func ParseSchema(name string) (*avro.RecordSchema, error) {
 	if s, ok := schemaCache[name]; ok {
 		return s, nil
@@ -58,46 +54,36 @@ func ListingReportEventSchema() *avro.RecordSchema { return mustSchema("listing_
 // sale, so consumers must treat it as idempotent rather than as a counter bump.
 func SaleConfirmedEventSchema() *avro.RecordSchema { return mustSchema("sale_confirmed_event") }
 
-// ListingReservationEventSchema is a hold on a listing beginning, being answered
-// or ending (listings -> messaging). Consumers key it by listing_id and treat it
-// as a projection: the deadline it carries IS the fact, so a missed event can
-// only ever be too permissive.
+// ListingReservationEventSchema is a hold beginning, being answered or ending
+// (listings -> messaging). Consumers key it by listing_id and treat it as a
+// projection: the deadline IS the fact, so a missed event is only too permissive.
 func ListingReservationEventSchema() *avro.RecordSchema {
 	return mustSchema("listing_reservation_event")
 }
 func UserViewedEventSchema() *avro.RecordSchema { return mustSchema("user_viewed_event") }
 
-// ListingAvailableEventSchema is a BATCH: one hold ended on one listing, and
-// the people who saved it are told. It is its own topic rather than a bigger
-// listings.reservation_changed because it is a different fact to a different
-// audience — and because the notification service fans one event out into one
-// e-mail plus one push per device, which is not something a state-change topic
-// should carry.
+// ListingAvailableEventSchema is a BATCH: one hold ended on one listing and the
+// people who saved it are told. Its own topic rather than a bigger
+// listings.reservation_changed — see docs/flows/events-and-shared-packages.md.
 func ListingAvailableEventSchema() *avro.RecordSchema {
 	return mustSchema("listing_available_event")
 }
 func UserEventSchema() *avro.RecordSchema     { return mustSchema("user_event") }
 func MediaEventSchema() *avro.RecordSchema    { return mustSchema("media_event") }
 func MessageEventSchema() *avro.RecordSchema  { return mustSchema("message_event") }
-func PaymentEventSchema() *avro.RecordSchema  { return mustSchema("payment_event") }
 func TrustEventSchema() *avro.RecordSchema    { return mustSchema("trust_event") }
 func TaxonomyEventSchema() *avro.RecordSchema { return mustSchema("taxonomy_event") }
 
-// NotificationRequestedEventSchema is the one way anything asks for a letter,
-// a push or an SMS: a typed envelope (channel, template, address, when,
-// dedupe) around an untyped map of the letter's own fields, so a new letter
-// does not need a schema-registry change.
+// NotificationRequestedEventSchema is the one way anything asks for a letter, a
+// push or an SMS: a typed envelope around an untyped map of the letter's own
+// fields, so a new letter needs no schema-registry change.
 func NotificationRequestedEventSchema() *avro.RecordSchema {
 	return mustSchema("notification_requested_event")
 }
 
 // SearchAlertMatchedEventSchema is a saved search's sweep result
-// (search-service -> notification-service): the listings found in one window,
-// batched, so three new matches are one letter and not three.
-//
-// The name matches its topic: there is no notifications.sent event, because the
-// delivery log already holds one row per attempt and nothing consumed the
-// topic.
+// (search-service -> notification-service), batched so three new matches are one
+// letter. There is no notifications.sent event: see docs/flows/events-and-shared-packages.md.
 func SearchAlertMatchedEventSchema() *avro.RecordSchema {
 	return mustSchema("search_alert_matched_event")
 }

@@ -33,30 +33,15 @@ type SMSConfig struct {
 }
 
 // SMSSender is the provider seam: one method, so a test (or a provider with a
-// different wire format) is a small type rather than a second channel.
-//
-// SMS is a Channel; this is the thing underneath it. The split matters because
-// the HTTP shape below is the one this platform speaks, not the one every
-// vendor speaks — Twilio's form encoding with Basic auth and Infobip's nested
-// JSON each need an adapter here, and nothing else in the platform changes.
+// different wire format) is a small type rather than a second channel. Twilio's
+// form encoding and Infobip's nested JSON each need an adapter here.
 type SMSSender interface {
 	Send(ctx context.Context, to, body string) (providerID string, err error)
 }
 
-// SMS delivers a short message: the channel phone verification uses, and the
-// one to use for "your listing sold" once anybody wants that by text.
-//
-// It speaks one small HTTP contract, which is what most self-hosted bridges and
-// European aggregators implement (and what the development simulator in
-// bin/smsdev, @relay-works/sms-dev, implements exactly):
-//
-//	POST {SMS_URL}       Authorization: Bearer {SMS_TOKEN}
-//	{"to":"+385911234567","from":"emptio","body":"…"}
-//	→ 2xx {"id":"…"}     (the id is optional; it is recorded when present)
-//
-// The dev simulator is not a special case in this code: it is a gateway whose
-// URL happens to be localhost, which is the point — the path a code takes in
-// development is the path it takes in production.
+// SMS delivers a short message: the channel phone verification uses, and the one
+// to use for "your listing sold" once anybody wants that by text. It speaks one
+// small HTTP contract — see docs/flows/notifications.md.
 type SMS struct {
 	sender SMSSender
 	logger *slog.Logger
@@ -85,15 +70,6 @@ func NewSMS(cfg SMSConfig, logger *slog.Logger) Channel {
 		},
 		logger: logger,
 	}
-}
-
-// NewSMSWithSender is the seam tests use, and the one a deployment with a
-// vendor SDK would use.
-func NewSMSWithSender(sender SMSSender, logger *slog.Logger) *SMS {
-	if logger == nil {
-		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	}
-	return &SMS{sender: sender, logger: logger}
 }
 
 func (s *SMS) Name() string { return "sms" }
@@ -174,13 +150,10 @@ func (h *httpSender) Send(ctx context.Context, to, body string) (string, error) 
 }
 
 // segments is how many SMS one body costs, and in which alphabet it will travel.
-//
-// GSM-7 fits 160 characters in a single message (153 each once there is more
-// than one, because the concatenation header takes space). Any character
-// outside it — every Croatian diacritic, and the € sign — switches the ENTIRE
-// message to UCS-2, where a segment holds 70 (67 when concatenated). The count
-// is reported so that a copy change which doubles the bill is visible in the log
-// rather than only on the invoice.
+// GSM-7 fits 160 characters in one message (153 each once there is more than one);
+// any character outside it — every Croatian diacritic, and the € sign — switches the
+// ENTIRE message to UCS-2, where a segment holds 70 (67 when concatenated). Reported so
+// a copy change that doubles the bill is visible in the log, not only on the invoice.
 func segments(body string) (int, string) {
 	encoding := "gsm-7"
 	limit, joined := 160, 153

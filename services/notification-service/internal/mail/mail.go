@@ -1,14 +1,9 @@
-// Package mail sends transactional e-mail over SMTP.
+// Package mail sends transactional e-mail over SMTP. It is the TRANSPORT and nothing
+// else: no templates, no Croatian copy, no knowledge of verification tokens.
 //
-// It is deliberately the TRANSPORT and nothing else: no templates, no Croatian
-// copy, no knowledge of verification tokens or password resets. Those belong to
-// the service that owns them (auth-service/internal/notify), which builds a
-// Message and hands it here.
-//
-// SMTP rather than a vendor SDK because every provider (Brevo, Resend, SES,
-// Postmark) speaks it — so choosing a provider is configuration instead of code,
-// and a local inbox (Mailpit in docker/infrastructure.yml) makes the whole flow
-// testable without an account, an API key or an internet connection.
+// SMTP rather than a vendor SDK because every provider (Brevo, Resend, SES, Postmark)
+// speaks it: choosing one is configuration instead of code, and Mailpit in compose
+// makes the flow testable without an account or an internet connection.
 package mail
 
 import (
@@ -36,10 +31,10 @@ type Message struct {
 	Subject string
 	Text    string
 	HTML    string
-	// Headers are extra headers, written after the standard ones. They exist
-	// for List-Unsubscribe and its one-click companion, which Gmail and Yahoo
-	// require of bulk senders — but this package does not know what they mean,
-	// only that a header name is a token and a value is one line.
+	// Headers are extra headers, written after the standard ones. They exist for
+	// List-Unsubscribe and its one-click companion, which Gmail and Yahoo require of
+	// bulk senders — this package does not know what they mean, only that a name is a
+	// token and a value one line.
 	Headers map[string]string
 }
 
@@ -68,10 +63,9 @@ type Config struct {
 	Timeout time.Duration
 }
 
-// New returns a Sender for cfg. An empty Host yields a sender that refuses
-// every message with a clear error rather than silently doing nothing: a
-// deployment without mail configured should say so in the logs, not look like it
-// is sending letters.
+// New returns a Sender for cfg. An empty Host yields a sender that refuses every
+// message with a clear error rather than silently doing nothing: a deployment
+// without mail configured should say so in the logs, not look like it is sending.
 func New(cfg Config, logger *slog.Logger) Sender {
 	if cfg.Port == 0 {
 		cfg.Port = 587
@@ -174,28 +168,21 @@ func (s *smtpSender) Send(ctx context.Context, m Message) error {
 	return c.Quit()
 }
 
-// Render produces the exact RFC 5322 bytes a send would put on the wire. It is
-// exported because it is the only part worth testing without a server, and
-// because a deployment that has no SMTP configured can still log the letter it
-// would have sent.
+// Render produces the exact RFC 5322 bytes a send would put on the wire. Exported
+// because it is the only part worth testing without a server.
 func Render(cfg Config, m Message) ([]byte, error) {
 	return buildMessage(cfg, m)
 }
 
-// buildMessage renders the RFC 5322 bytes: a UTF-8 multipart/alternative when
-// there is HTML, a single quoted-printable text part otherwise.
-//
-// Kept separate from the SMTP conversation so it can be tested without a server
-// — the Croatian copy is full of diacritics, and getting the encoding wrong is
-// the difference between "Nastavite s Googleom" and mojibake in somebody's
-// inbox.
+// buildMessage renders the RFC 5322 bytes: a UTF-8 multipart/alternative when there
+// is HTML, a single quoted-printable text part otherwise. Separate from the SMTP
+// conversation so it can be tested without a server — the copy is full of diacritics,
+// and getting the encoding wrong is mojibake in somebody's inbox.
 func buildMessage(cfg Config, m Message) ([]byte, error) {
-	// The recipient is checked before a single byte is written. Go's net/smtp
-	// guards the ENVELOPE against a newline (validateLine on MAIL/RCPT), but the
-	// headers are ours to write — and a "\r\n" inside an address does not stay
-	// inside it: it ends the To line and starts another header, so a letter to
-	// "ana@example.com\r\nBcc: someone@else.com" arrives with a Bcc nobody wrote.
-	// Registration accepts the address as typed, so this is reachable input.
+	// The recipient is checked before a single byte is written. net/smtp guards the
+	// ENVELOPE against a newline, but the headers are ours — and a "\r\n" in an address
+	// ends the To line and starts another header, so a letter to
+	// "ana@example.com\r\nBcc: x@else.com" arrives with a Bcc nobody wrote.
 	if _, err := mail.ParseAddress(m.To); err != nil {
 		return nil, fmt.Errorf("mail: invalid recipient %q: %w", m.To, err)
 	}
@@ -210,10 +197,9 @@ func buildMessage(cfg Config, m Message) ([]byte, error) {
 	fmt.Fprintf(&buf, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&buf, "Message-ID: <%d.%s>\r\n", time.Now().UnixNano(), cfg.From)
 	buf.WriteString("MIME-Version: 1.0\r\n")
-	// Extra headers, in a fixed order so a test (and a mail archive) sees the
-	// same bytes twice. The name is checked as a token and the value goes
-	// through encodeHeader for the same reason every other value does: a
-	// newline in a header is a header injection, not an encoding detail.
+	// Extra headers, in a fixed order so a test (and a mail archive) sees the same
+	// bytes twice. The name is checked as a token, and the value goes through
+	// encodeHeader, because a newline in a header is injection, not encoding.
 	for _, name := range sortedKeys(m.Headers) {
 		if !headerToken(name) {
 			return nil, fmt.Errorf("mail: invalid header name %q", name)
@@ -263,11 +249,9 @@ func buildMessage(cfg Config, m Message) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// encodeHeader makes a header value safe to send. Croatian needs this —
-// "Potvrdite svoju e-poštu" has no business travelling raw — and so does every
-// header, for a reason that has nothing to do with alphabets: an encoded word
-// cannot contain a raw CRLF, so encoding is also what keeps a value from ending
-// its own header line and starting a new one.
+// encodeHeader makes a header value safe to send. Croatian needs this, and so does
+// every header for a reason with nothing to do with alphabets: an encoded word cannot
+// contain a raw CRLF, so encoding also stops a value ending its own header line.
 func encodeHeader(v string) string {
 	if headerSafe(v) {
 		return v
@@ -275,11 +259,9 @@ func encodeHeader(v string) string {
 	return mime.QEncoding.Encode("utf-8", v)
 }
 
-// headerSafe reports whether v can travel as it is: printable ASCII, no control
-// bytes. "7-bit" and "safe" are not the same test — a CR, a LF or a bare NUL is
-// ASCII too, and any of them written into a header is header injection rather
-// than an encoding question. Anything this rejects gets Q-encoded, which is a
-// correct answer for a diacritic and for a newline alike.
+// headerSafe reports whether v can travel as it is: printable ASCII, no control bytes.
+// "7-bit" and "safe" are not the same test — a CR, a LF or a bare NUL is ASCII too, and
+// any of them in a header is injection rather than an encoding question.
 func headerSafe(v string) bool {
 	for i := 0; i < len(v); i++ {
 		if c := v[i]; c < 0x20 || c >= 0x7f {
@@ -289,10 +271,9 @@ func headerSafe(v string) bool {
 	return true
 }
 
-// headerToken reports whether a header NAME is an RFC 5322 field name: one or
-// more printable ASCII characters that are not a colon or a space. Q-encoding
-// cannot rescue a bad name (there is no encoded-word form for one), so a name
-// that fails this is an error rather than something to escape.
+// headerToken reports whether a header NAME is an RFC 5322 field name: printable
+// ASCII, no colon or space. Q-encoding cannot rescue a bad name (there is no
+// encoded-word form for one), so this is an error rather than something to escape.
 func headerToken(name string) bool {
 	if name == "" {
 		return false

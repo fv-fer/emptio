@@ -1,6 +1,6 @@
-// Package consumer ingests user.viewed events: it upserts the durable
-// category/location counts (repository) and pushes the listing id into the
-// recent-views dedup cache (history).
+// views.go ingests user.viewed events: it upserts the durable category/location
+// counts (repository) and pushes the listing id into the recent-views dedup cache
+// (history).
 package consumer
 
 import (
@@ -23,7 +23,7 @@ const UserViewedTopic = "user.viewed"
 
 // ViewsProcessor is the consumer's view of the service.
 type ViewsProcessor interface {
-	RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string, viewedAt time.Time) error
+	RecordView(ctx context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string) error
 }
 
 // ViewsConsumer reads user.viewed events and records view profiles. It
@@ -67,13 +67,12 @@ func (c *ViewsConsumer) Run(ctx context.Context) error {
 			continue
 		}
 		evt := decodeViewed(data)
-		if err := c.Svc.RecordView(ctx, evt.UserID, evt.ListingID, evt.CategoryID, evt.LocationID, evt.Attrs, evt.ViewedAt); err != nil {
+		if err := c.Svc.RecordView(ctx, evt.UserID, evt.ListingID, evt.CategoryID, evt.LocationID, evt.Attrs); err != nil {
 			c.WriteDLQ(ctx, msg, err)
 		}
 	}
 }
 
-// decodeViewed maps a decoded UserViewedEvent map onto a flat struct.
 type viewedEvent struct {
 	UserID     string
 	ListingID  string

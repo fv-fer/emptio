@@ -13,16 +13,10 @@ import (
 // quiet-hours window, and being early is a smaller failure than being lost.
 const deferCap = 512
 
-// deferral holds requests whose not_before is in the future.
-//
-// The honest trade-off, in writing: this queue is in MEMORY, so a restart
-// loses whatever was waiting. The delivery-log row stays `queued` and startup
-// marks it `failed` ("interrupted"), which is true — no letter went out. The
-// alternative (persisting the request) would mean storing a verification link
-// in a database for as long as the deferral lasts, which is a worse trade for
-// the one letter that matters. Nothing in the platform sets not_before today:
-// the search-alert sweep does its own quiet-hours arithmetic and publishes when
-// it is allowed to.
+// deferral holds requests whose not_before is in the future. It is in MEMORY, so a
+// restart loses whatever was waiting: the log row stays `queued` and startup marks it
+// `failed` ("interrupted"), which is true — no letter went out. Persisting instead would
+// mean storing a verification link in a database for as long as the deferral lasts.
 type deferral struct {
 	mu      sync.Mutex
 	items   map[string]deferred
@@ -100,11 +94,4 @@ func (d *deferral) stop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.stopped = true
-}
-
-// size is the queue's current depth (used by tests and the health log).
-func (d *deferral) size() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return len(d.items)
 }

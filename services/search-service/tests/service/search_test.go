@@ -3,7 +3,6 @@ package service_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	sharedsearch "github.com/fv-fer/emptio/internal/pkg/search"
 	"github.com/fv-fer/emptio/services/search-service/internal/service"
@@ -50,7 +49,7 @@ func TestRecordViewIncrementsIndexViews(t *testing.T) {
 	}, nil)
 	idx := &indexerSearcher{}
 	svc := service.New(idx, store, nil, nil)
-	if err := svc.RecordView(context.Background(), "user-1", "lst-1", "cars", "loc-1", nil, time.Now()); err != nil {
+	if err := svc.RecordView(context.Background(), "user-1", "lst-1", "cars", "loc-1", nil); err != nil {
 		t.Fatalf("record view: %v", err)
 	}
 	if len(idx.increments) != 1 || idx.increments[0] != "listings_vehicles:lst-1" {
@@ -61,7 +60,7 @@ func TestRecordViewIncrementsIndexViews(t *testing.T) {
 func TestRecordViewSkipsUnknownCategoryIndex(t *testing.T) {
 	idx := &indexerSearcher{}
 	svc := service.New(idx, taxonomy.NewStore(), nil, nil)
-	if err := svc.RecordView(context.Background(), "user-1", "lst-1", "nope", "loc-1", nil, time.Now()); err != nil {
+	if err := svc.RecordView(context.Background(), "user-1", "lst-1", "nope", "loc-1", nil); err != nil {
 		t.Fatalf("record view: %v", err)
 	}
 	// Unknown category falls back to the legacy index.

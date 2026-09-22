@@ -7,11 +7,11 @@ import (
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
-	"net/mail"
+	netmail "net/mail"
 	"strings"
 	"testing"
 
-	sharedmail "github.com/fv-fer/emptio/internal/pkg/mail"
+	"github.com/fv-fer/emptio/services/notification-service/internal/mail"
 )
 
 // The Croatian copy is full of diacritics, so the encoding is not a detail: a
@@ -21,16 +21,16 @@ import (
 
 func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func cfg() sharedmail.Config {
-	return sharedmail.Config{From: "no-reply@emptio.test", FromName: "Emptio", Host: "localhost", Port: 1025, TLS: "none"}
+func cfg() mail.Config {
+	return mail.Config{From: "no-reply@emptio.test", FromName: "Emptio", Host: "localhost", Port: 1025, TLS: "none"}
 }
 
 // buildOver is the unexported builder reached through the package's own Send
 // path: New with an empty host refuses to send, so the renderer is exercised
 // through a local SMTP-free entry point instead.
-func render(t *testing.T, m sharedmail.Message) string {
+func render(t *testing.T, m mail.Message) string {
 	t.Helper()
-	raw, err := sharedmail.Render(cfg(), m)
+	raw, err := mail.Render(cfg(), m)
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
@@ -38,13 +38,13 @@ func render(t *testing.T, m sharedmail.Message) string {
 }
 
 func TestPlainTextLetterIsReadableAndDecodes(t *testing.T) {
-	raw := render(t, sharedmail.Message{
+	raw := render(t, mail.Message{
 		To:      "ana@example.com",
 		Subject: "Potvrdite svoju e-poštu",
 		Text:    "Bok Ana,\n\npotvrdite adresu na poveznici:\nhttps://emptio.test/verify-email?token=abc\n\nHvala!",
 	})
 
-	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	msg, err := netmail.ReadMessage(strings.NewReader(raw))
 	if err != nil {
 		t.Fatalf("the rendered letter must be a valid message: %v", err)
 	}
@@ -75,14 +75,14 @@ func TestPlainTextLetterIsReadableAndDecodes(t *testing.T) {
 }
 
 func TestHTMLLetterCarriesBothAlternatives(t *testing.T) {
-	raw := render(t, sharedmail.Message{
+	raw := render(t, mail.Message{
 		To:      "ana@example.com",
 		Subject: "Nova adresa e-pošte",
 		Text:    "tekstualna verzija",
 		HTML:    "<p>HTML verzija</p>",
 	})
 
-	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	msg, err := netmail.ReadMessage(strings.NewReader(raw))
 	if err != nil {
 		t.Fatalf("read message: %v", err)
 	}
@@ -112,8 +112,8 @@ func TestHTMLLetterCarriesBothAlternatives(t *testing.T) {
 }
 
 func TestUnconfiguredMailerRefusesInsteadOfPretending(t *testing.T) {
-	s := sharedmail.New(sharedmail.Config{}, testLogger())
-	err := s.Send(context.Background(), sharedmail.Message{To: "ana@example.com", Subject: "x", Text: "y"})
+	s := mail.New(mail.Config{}, testLogger())
+	err := s.Send(context.Background(), mail.Message{To: "ana@example.com", Subject: "x", Text: "y"})
 	if err == nil {
 		t.Fatal("a mailer with no MAIL_HOST must fail loudly, not silently do nothing")
 	}
@@ -126,7 +126,7 @@ func TestUnconfiguredMailerRefusesInsteadOfPretending(t *testing.T) {
 // (validateLine on MAIL/RCPT); the headers are written here, and a CRLF in an
 // address or a subject simply starts the next header.
 func TestAddressWithANewlineIsRefused(t *testing.T) {
-	raw, err := sharedmail.Render(cfg(), sharedmail.Message{
+	raw, err := mail.Render(cfg(), mail.Message{
 		To:      "ana@example.com\r\nBcc: victim@example.com",
 		Subject: "Potvrdite svoju e-poštu",
 		Text:    "tijelo",
@@ -140,13 +140,13 @@ func TestAddressWithANewlineIsRefused(t *testing.T) {
 }
 
 func TestSubjectWithANewlineCannotStartAHeader(t *testing.T) {
-	raw := render(t, sharedmail.Message{
+	raw := render(t, mail.Message{
 		To:      "ana@example.com",
 		Subject: "Potvrdite\r\nBcc: victim@example.com",
 		Text:    "tijelo",
 	})
 
-	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	msg, err := netmail.ReadMessage(strings.NewReader(raw))
 	if err != nil {
 		t.Fatalf("the rendered letter must still be a valid message: %v", err)
 	}

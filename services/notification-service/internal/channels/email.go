@@ -8,14 +8,12 @@ import (
 	"net/mail"
 	"strings"
 
-	sharedmail "github.com/fv-fer/emptio/internal/pkg/mail"
+	sharedmail "github.com/fv-fer/emptio/services/notification-service/internal/mail"
 )
 
-// Email delivers over SMTP (pkg/mail), which is the transport the platform
-// already had. The channel adds the two things a service needs from it: a
-// recipient check that happens BEFORE a letter is built, and error
-// classification, because "550 no such user" is not retried and "421 try again
-// later" is.
+// Email delivers over SMTP (internal/mail). The channel adds the two things a service
+// needs from it: a recipient check that happens BEFORE a letter is built, and error
+// classification — "550 no such user" is not retried and "421 try again later" is.
 type Email struct {
 	Sender sharedmail.Sender
 }
@@ -52,10 +50,10 @@ func (e *Email) Send(ctx context.Context, m Message) (string, error) {
 	return "", nil
 }
 
-// isPermanentSMTP separates "the server said no" from "we could not ask".
-// net/smtp reports a server reply as a plain error whose text starts with the
-// reply code, so a 5yz is read from the message; anything that failed before a
-// reply (dial, handshake, timeout) is transient and worth retrying.
+// isPermanentSMTP separates "the server said no" from "we could not ask". net/smtp
+// reports a server reply as a plain error whose text starts with the reply code, so a
+// 5yz is read from the message; anything that failed before a reply (dial, handshake,
+// timeout) is transient.
 func isPermanentSMTP(err error) bool {
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {

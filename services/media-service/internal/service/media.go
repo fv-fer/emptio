@@ -72,10 +72,10 @@ func (s *Service) ProcessUpload(ctx context.Context, listingID string, src io.Re
 	if err := s.storage.EnsureBucket(ctx, bucketMedia); err != nil {
 		return nil, nil, err
 	}
-	// The original is only consumed by the transcoder; after processing nothing
-	// reads it. Videos are NOT stored as originals — the 720p/30s mp4 is the
-	// only artifact kept, saving the raw upload's space. Images keep the
-	// original (cheap, and it's the source of truth for the webp variants).
+	// The original is only consumed by the transcoder, so nothing reads it after
+	// processing. Videos are NOT stored as originals — the 720p/30s mp4 is the only
+	// artifact kept, saving the raw upload's space; images keep theirs (cheap, and the
+	// source of truth for the WebP variants).
 	if !sharedmedia.IsVideoContentType(contentType) {
 		orig, err := os.Open(srcPath)
 		if err != nil {
@@ -206,21 +206,6 @@ func (s *Service) Content(ctx context.Context, id, size string) ([]byte, string,
 	default:
 		return nil, "", sharederrors.ErrInvalidInput("size must be thumb, web, hd, video or original")
 	}
-}
-
-func (s *Service) writeTemp(path string, src io.Reader) (int64, error) {
-	f, err := os.Create(path)
-	if err != nil {
-		return 0, fmt.Errorf("create temp file: %w", err)
-	}
-	n, err := io.Copy(f, src)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return 0, fmt.Errorf("copy upload: %w", err)
-	}
-	return n, nil
 }
 
 // contentTypeFor maps a processed file extension to its MIME type for the

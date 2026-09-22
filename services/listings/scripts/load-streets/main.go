@@ -1,22 +1,8 @@
-// Command load-streets loads the street-name lookup into Postgres from the
-// artifact `make maps-streets` produces out of the OSM extract
-// (docs/plans/listing-pins.md, stage P2). Run via `make load-streets` after
-// `make maps-streets`; requires `make up`. Idempotent — re-running converges the
-// table to the artifact (upsert + prune, like the seeders).
-//
-// Two things happen here that the extract deliberately does NOT do, because both
-// need the seeded taxonomy:
-//
-//  1. Assignment: every street way is attached to its nearest seeded city or
-//     neighbourhood. The sell page only offers seeded locations, so streets must
-//     be bucketed by the same vocabulary — a street is then suggested inside the
-//     city the seller actually picked. Ways farther than -cap-km from any seeded
-//     row are dropped.
-//
-//  2. Clustering: OSM splits one street into many ways. Ways sharing a name that
-//     lie within -cluster-m of each other become ONE street row whose point is
-//     the length-weighted mean of its pieces, so "Ilica" is one suggestion and
-//     not forty, while two genuinely separate same-named streets stay apart.
+// Command load-streets loads the street-name lookup into Postgres from the artifact
+// `make maps-streets` produces out of the OSM extract. Run via `make load-streets` after
+// `make maps-streets`; idempotent — re-running converges the table to the artifact
+// (upsert + prune, like the seeders). The assignment and clustering rules, and why they
+// need the seeded taxonomy, are in docs/flows/listing-lifecycle.md.
 package main
 
 import (
@@ -121,9 +107,9 @@ func main() {
 	fmt.Printf("done in %s\n", time.Since(started).Round(time.Second))
 }
 
-// assignmentTargets keeps the rows a street can belong to: cities and
-// neighbourhoods. Counties and the country are far too coarse, and the sell page
-// never offers a street for them.
+// assignmentTargets keeps the rows a street can belong to: cities and neighbourhoods.
+// Counties and the country are far too coarse, and the sell page never offers a street
+// for them.
 func assignmentTargets(locations []model.Location) []model.Location {
 	out := make([]model.Location, 0, len(locations))
 	for _, loc := range locations {
@@ -141,19 +127,13 @@ type buildStats struct {
 	assigned, tooFar, mergedPieces, cities int
 }
 
-// buildStreets assigns every way to a seeded location and merges nearby
-// same-named ways into single streets.
+// buildStreets assigns every way to a seeded location and merges nearby same-named ways
+// into single streets, by union-find over each (city, name) group: two ways join when they
+// lie within clusterM of each other, and each connected component becomes one street.
 //
-// The merge is a union-find over each (city, name) group: two ways join when
-// they lie within clusterM of each other, and each connected component becomes
-// one street. Greedy "attach to the nearest cluster so far" was tried first and
-// fragmented long streets — a 2.3 km street mapped as 35 pieces came out as
-// three suggestions, because whether two clusters merged depended on the order
-// the ways happened to arrive in (measured on Ilica in Zagreb). Union-find is
-// order-independent.
-//
-// Ids are derived from the sorted position within the name group, so the same
-// artifact always produces the same rows: re-running the loader is a no-op.
+// Ids come from the sorted position within the name group, so the same artifact always
+// produces the same rows and re-running the loader is a no-op. Why greedy clustering was
+// NOT enough is in docs/flows/listing-lifecycle.md.
 func buildStreets(ways []streetWay, targets []model.Location, capKm, clusterM float64) ([]model.Street, buildStats) {
 	var stats buildStats
 	capM := capKm * 1000
@@ -173,10 +153,9 @@ func buildStreets(ways []streetWay, targets []model.Location, capKm, clusterM fl
 			continue
 		}
 		stats.assigned++
-		// nameKey is a *grouping* key only — the matching form is computed by
-		// Postgres on insert — folding case, whitespace and the diacritics
-		// Croatian sellers routinely omit, so "Črnomerec" and "Crnomerec" end up
-		// as one suggestion instead of two.
+		// nameKey is a *grouping* key only — the matching form is computed by Postgres on
+		// insert — folding case, whitespace and the diacritics Croatian sellers routinely
+		// omit, so "Črnomerec" and "Crnomerec" end up as one suggestion instead of two.
 		key := target.ID + "\x00" + nameKey(w.Name)
 		if _, seen := groups[key]; !seen {
 			order = append(order, key)
@@ -196,8 +175,7 @@ func buildStreets(ways []streetWay, targets []model.Location, capKm, clusterM fl
 		for i := range parent {
 			parent[i] = i
 		}
-		var find func(int) int
-		find = func(i int) int {
+		var find func(int) int = func(i int) int {
 			for parent[i] != i {
 				parent[i] = parent[parent[i]]
 				i = parent[i]

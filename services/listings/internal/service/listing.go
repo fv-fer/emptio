@@ -1,6 +1,6 @@
 // Package service holds the listings business logic: validation, the six-state
-// lifecycle (including selling and the sweeper that materialises what time
-// does), and event publishing (publish-after-commit, failures logged not fatal).
+// lifecycle (including selling and the sweeper that materialises what time does),
+// and event publishing (publish-after-commit, failures logged not fatal).
 package service
 
 import (
@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,12 +20,8 @@ import (
 )
 
 // The service body, in three sections, plus the Repository interface it needs:
-//
-//   - listings and taxonomy: create, validate, read, publish, republish
-//   - the seller-facing lifecycle: edit, sold, pause, remove, renew, moderation,
-//     and the sweeper that materialises what time does
-//   - selling: mark sold, name the buyer, the buyer's confirmation, and the
-//     take-down quota
+// listings and taxonomy; the seller-facing lifecycle (edit, sold, pause, remove,
+// renew, moderation) and the sweeper; and selling, including the take-down quota.
 
 type Repository interface {
 	CreateListing(ctx context.Context, l *model.Listing) error
@@ -34,7 +29,7 @@ type Repository interface {
 	List(ctx context.Context, q model.BrowseQuery) ([]model.Listing, error)
 	ListByIDs(ctx context.Context, ids []string) ([]model.Listing, error)
 	// Lifecycle transitions. Each is one guarded statement (see the lifecycle
-	// section in repository/crud.go) and reports whether it applied; false means
+	// section in repository/listing.go) and reports whether it applied; false means
 	// the row had already moved on, which the service answers with 409.
 	UpdateEditable(ctx context.Context, id string, priceCents int64, description string, now time.Time) (bool, error)
 	SetSold(ctx context.Context, id, buyerID string) (bool, error)
@@ -77,10 +72,9 @@ type Repository interface {
 	EndOrphanedReservations(ctx context.Context, now *time.Time, limit int) ([]model.Reservation, error)
 	ClearStaleReservedUntil(ctx context.Context) (int, error)
 	// Saving a listing: a person's own bookmarks, and the reads the page and the
-	// hearts need. The saved page never touches Meilisearch — these rows are
-	// read through the same JOIN as every other listing read, so a saved card is
-	// the ordinary listing payload and nothing gains a way past the index's
-	// visibility filter.
+	// hearts need. The saved page never touches Meilisearch — these rows are read
+	// through the same JOIN as every other listing read, so nothing gains a way
+	// past the index's visibility filter.
 	InsertSaved(ctx context.Context, userID, listingID string, limit int) (bool, error)
 	DeleteSaved(ctx context.Context, userID, listingID string) (bool, error)
 	SavedByUser(ctx context.Context, userID, listingID string) (bool, error)
@@ -128,14 +122,12 @@ type Publisher interface {
 	PublishReported(ctx context.Context, evt model.ListingReportEvent) error
 	PublishViewed(ctx context.Context, evt model.UserViewedEvent) error
 	// PublishReservationChanged announces a hold beginning, being answered or
-	// ending. messaging-service is the consumer that matters: it freezes a
-	// listing's threads from this event and never asks listings-service whether
-	// a listing is held.
+	// ending. messaging-service freezes a listing's threads from this event and
+	// never asks listings-service whether a listing is held.
 	PublishReservationChanged(ctx context.Context, evt model.ListingReservationEvent) error
-	// PublishNotificationRequested asks the notification service for one letter
-	// (the reservation workflow's three). This service does not send anything:
-	// it names the letter and the account, and the service that owns the
-	// addresses, the templates and the switches does the rest.
+	// PublishNotificationRequested asks the notification service for one letter.
+	// This service does not send anything: it names the letter and the account, and
+	// the service that owns the addresses and the switches does the rest.
 	PublishNotificationRequested(ctx context.Context, req model.NotificationRequest) error
 	// PublishListingAvailable is the BATCH: one hold ended, and these people
 	// saved the listing. A different fact to a different audience, which is why
@@ -146,9 +138,9 @@ type Publisher interface {
 // Config is this service's own settings.
 type Config struct {
 	// SiteURL is the public SITE (APP_BASE_URL), not the API. The letters this
-	// service asks for link to listings, and a listing's address is the site's
-	// route: the gateway serves /api/v1 and no pages at all. Getting these two
-	// mixed up is exactly what put a Next.js 404 in the unsubscribe link.
+	// service asks for link to listings, and a listing's address is the site's route:
+	// the gateway serves /api/v1 and no pages at all. Mixing the two up is what put a
+	// Next.js 404 in the unsubscribe link.
 	SiteURL string
 }
 
@@ -161,9 +153,9 @@ type Service struct {
 
 func New(repo Repository, pub Publisher, logger *slog.Logger, cfg Config) *Service {
 	if cfg.SiteURL == "" {
-		// A dev default rather than an empty link: a letter that cannot be
-		// clicked is worse than one pointing at localhost, and the value is
-		// configured in one place (APP_BASE_URL, by cmd/main.go).
+		// A dev default rather than an empty link: a letter that cannot be clicked is
+		// worse than one pointing at localhost, and the value is configured in one
+		// place (APP_BASE_URL, by cmd/main.go).
 		cfg.SiteURL = "http://localhost:3000"
 	}
 	return &Service{repo: repo, pub: pub, logger: logger, cfg: cfg}
@@ -177,14 +169,12 @@ func (s *Service) listingURL(listingID string) string {
 func (s *Service) Create(ctx context.Context, sellerID, title, description, condition string, priceCents int64, categoryID, locationID, street string, pin *model.Pin, attributes map[string]string, imageURLs []string, durationDays *int) (*model.Listing, error) {
 	// Publishing is one of the two writes an unconfirmed address may not make
 	// (messaging a seller is the other): it is the abuse vector, and everything
-	// read-only stays open to the account. The claim rides in the access token,
-	// so this costs no round trip; an absent identity (an internal caller, a
-	// test) is not what the gate is about.
+	// read-only stays open. The claim rides in the access token, so this costs no
+	// round trip; an absent identity (an internal caller, a test) is not the gate.
 	if present, verified := sharedauth.VerifiedFromContext(ctx); present && !verified {
-		// ErrEmailUnverified, not ErrForbidden: the claim rides in the access
-		// token, so a client whose token predates the confirmation can fix this
-		// itself by trading the token in — which it can only know to do if the
-		// refusal is distinguishable from every other 403.
+		// ErrEmailUnverified, not ErrForbidden: a client whose token predates the
+		// confirmation can fix this itself by trading the token in, and can only know
+		// to do that if the refusal is distinguishable from every other 403.
 		return nil, sharederrors.ErrEmailUnverified("potvrdite e-poštu prije objave oglasa")
 	}
 	if err := validate(title, priceCents, categoryID, locationID); err != nil {
@@ -200,9 +190,9 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 	if err := validateCondition(condition); err != nil {
 		return nil, err
 	}
-	// The duration tier is the server's to decide: absent means the default 30
-	// days, and anything outside the published tiers is a 400 rather than a
-	// silently-accepted number the sell page could never have offered.
+	// The duration tier is the server's to decide: absent means the default, and
+	// anything outside the published tiers is a 400 rather than a silently-accepted
+	// number the sell page could never have offered.
 	duration := model.DurationDefault
 	if durationDays != nil {
 		duration = *durationDays
@@ -267,10 +257,8 @@ func (s *Service) Create(ctx context.Context, sellerID, title, description, cond
 }
 
 // Get returns one listing for a reader. A `removed` listing is only readable in
-// full by the person who removed it: anybody else gets the same state — so a
-// dead link explains itself instead of looking like a typo — with the content
-// (description, photos, attributes, exact street) stripped. There is no
-// session-less way to see a taken-down ad's text.
+// full by the person who removed it: anybody else gets the same state — so a dead
+// link explains itself instead of looking like a typo — with the content stripped.
 func (s *Service) Get(ctx context.Context, viewerID, id string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -292,11 +280,9 @@ func (s *Service) Get(ctx context.Context, viewerID, id string) (*model.Listing,
 
 // ReportedBy answers "has this person already reported this listing?".
 //
-// It is its own read rather than a flag on the listing payload, and that is a
-// correction to the plan: the listing page is a SERVER component, so its read
-// carries no viewer token and a flag there would never reach the browser. The
-// component that needs the answer runs in the browser, where the session lives,
-// so the answer is one indexed EXISTS on its own route.
+// Its own read rather than a flag on the listing payload: the listing page is a
+// SERVER component whose read carries no viewer token, so a flag there would never
+// reach the browser. The component that needs the answer runs in the session.
 func (s *Service) ReportedBy(ctx context.Context, userID, listingID string) (bool, error) {
 	if userID == "" {
 		return false, nil
@@ -358,12 +344,10 @@ func stripContent(l *model.Listing) {
 const minStreetQueryLen = 2
 
 // Streets suggests street names for the sell page's autocomplete, scoped to the
-// location the seller picked. A neighbourhood resolves to its parent city (the
-// streets are bucketed by city, and the query already widens to the city's
-// neighbourhoods), while a county or the country has no street scope at all —
-// both return an empty list rather than an error: nothing matching is a normal
-// answer to "which street is this?", and the seller can always just type their
-// own text and drag the pin (docs/plans/listing-pins.md).
+// location the seller picked. A neighbourhood resolves to its parent city, while a
+// county or the country has no street scope at all — both return an empty list
+// rather than an error, since the seller can always type their own text and drag
+// the pin.
 func (s *Service) Streets(ctx context.Context, locationID, q string, limit int) ([]model.Street, error) {
 	q = strings.TrimSpace(q)
 	if len([]rune(q)) < minStreetQueryLen {
@@ -397,15 +381,11 @@ func (s *Service) Streets(ctx context.Context, locationID, q string, limit int) 
 }
 
 // Report records a user's report on a listing and publishes listings.reported
-// (best-effort). The listing must exist; a duplicate report from the same
-// user surfaces as ErrConflict. Returns the report with the new total count.
+// (best-effort). A duplicate report from the same user surfaces as ErrConflict.
 //
-// Two rules the server owns rather than the UI:
-//   - you cannot report your own listing. Nothing stopped a seller from
-//     inflating their own report count before this, which is noise in the one
-//     number a moderator uses to sort by.
-//   - the note is optional, but capped, and trimmed: it is free text from a
-//     stranger and ends up on a moderator's screen.
+// Two rules the server owns: you cannot report your own listing (which used to inflate
+// the one number a moderator sorts by), and the note is optional but trimmed and capped —
+// it is free text from a stranger that ends up on a moderator's screen.
 func (s *Service) Report(ctx context.Context, userID, listingID, reason, note string) (*model.Report, error) {
 	l, err := s.repo.GetByID(ctx, listingID)
 	if err != nil {
@@ -455,9 +435,9 @@ func (s *Service) Report(ctx context.Context, userID, listingID, reason, note st
 	return rep, nil
 }
 
-// Reports is the moderator's read of a listing's reports, newest first. Only
-// the route's admin gate protects it (see cmd/main.go): the reports of one
-// listing are not something a seller, or the reported reporter, may enumerate.
+// Reports is the moderator's read of a listing's reports, newest first. Only the
+// route's admin gate protects it: the reports of one listing are not something a
+// seller, or the reported reporter, may enumerate.
 //
 // The listing does not have to exist any more — a report is a record of what
 // somebody saw, and deleting the ad must not delete the evidence.
@@ -471,10 +451,10 @@ func (s *Service) Reports(ctx context.Context, listingID string) ([]model.Report
 		// and "no reports" is not the same answer as "not loaded".
 		return []model.Report{}, nil
 	}
-	// ReportCount means "how many reports this LISTING has" everywhere else (it
-	// is what the POST response carries and what the fraud score compares), so
-	// the list stamps the same total on every row rather than leaving zeroes that
-	// look like a bug. One indexed count, on an admin screen.
+	// ReportCount means "how many reports this LISTING has" everywhere else (it is
+	// what the POST response carries and what the fraud score compares), so the list
+	// stamps the same total on every row rather than leaving zeroes that look like a
+	// bug. One indexed count, on an admin screen.
 	count, err := s.repo.CountReports(ctx, listingID)
 	if err != nil {
 		return nil, err
@@ -485,11 +465,10 @@ func (s *Service) Reports(ctx context.Context, listingID string) ([]model.Report
 	return reports, nil
 }
 
-// View records that a user viewed a listing. The unique view is persisted in
-// the listings DB (listing_views, at most once per person — see
-// repository.RecordView) and the user.viewed event is always published
-// (publish failures logged, not fatal): search-service keeps its recency +
-// recommendation profile on every event while deduplicating its own counter.
+// View records that a user viewed a listing. The unique view is persisted in the
+// listings DB (at most once per person) and the user.viewed event is always
+// published: search-service keeps its recency and recommendation profile on every
+// event while deduplicating its own counter.
 func (s *Service) View(ctx context.Context, userID, listingID string) error {
 	l, err := s.repo.GetByID(ctx, listingID)
 	if err != nil {
@@ -514,11 +493,10 @@ func (s *Service) View(ctx context.Context, userID, listingID string) error {
 	return nil
 }
 
-// ListMine returns the caller's own listings (every status, newest first)
-// with their unique-view counters — the /api/v1/me/listings read. Every row
-// carries its derived `state` and `days_left` as well as the raw deadlines, so
-// the "Moji oglasi" screen can show a countdown without deciding anything
-// itself: the server is the authority on what is still on offer.
+// ListMine returns the caller's own listings (every status, newest first) with
+// their unique-view counters. Every row carries its derived `state` and `days_left`
+// as well as the raw deadlines, so "Moji oglasi" shows a countdown without deciding
+// anything itself: the server is the authority on what is still on offer.
 func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listing, error) {
 	list, err := s.repo.ListBySeller(ctx, sellerID)
 	if err != nil {
@@ -536,10 +514,9 @@ func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listin
 	if err := s.enrichAll(ctx, list); err != nil {
 		return nil, err
 	}
-	// The reservation badge, in ONE extra query for the whole page: the seller
-	// has to be able to see that something is waiting for an answer without
-	// opening every ad. A failure here is not worth failing the page over — the
-	// badge is a convenience, and the panel on the listing page is the truth.
+	// The reservation badge, in ONE extra query for the whole page: the seller has
+	// to see that something is waiting without opening every ad. A failure here is
+	// not worth failing the page over — the panel on the listing page is the truth.
 	counts, err := s.repo.ReservationCounts(ctx, ids)
 	if err != nil {
 		s.logger.Error("reservation counts", "error", err, "rows", len(ids))
@@ -551,240 +528,20 @@ func (s *Service) ListMine(ctx context.Context, sellerID string) ([]model.Listin
 	return list, nil
 }
 
-func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) {
-	return s.repo.ListCategories(ctx)
-}
-
-func (s *Service) ListCities(ctx context.Context) ([]model.Location, error) {
-	return s.repo.ListCities(ctx)
-}
-
-// ListCounties returns the county rows (first level of the location drill).
-func (s *Service) ListCounties(ctx context.Context) ([]model.Location, error) {
-	return s.repo.ListCounties(ctx)
-}
-
-// ListNeighbourhoods returns the children of a location (a city's
-// neighbourhoods); unknown parents yield ErrNotFound so the API can answer 404.
-func (s *Service) ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error) {
-	exists, err := s.repo.LocationExists(ctx, parentID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	return s.repo.ListNeighbourhoods(ctx, parentID)
-}
-
-// validateLocation rejects an unknown location_id (neither a city nor a
-// neighbourhood in the unified locations table).
-func (s *Service) validateLocation(ctx context.Context, locationID string) error {
-	exists, err := s.repo.LocationExists(ctx, locationID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return sharederrors.ErrInvalidInput("unknown location_id")
-	}
-	return nil
-}
-
-// validateCategory rejects an unknown category_id and validates the listing's
-// attributes against the category's resolved (inherited) schema: required
-// attributes must be present, unknown keys are rejected, and values must match
-// the declared type. Categories with no registered schema accept any
-// attributes (backwards compatible with pre-schema listings).
-func (s *Service) validateCategory(ctx context.Context, categoryID string, attributes map[string]string) error {
-	exists, err := s.repo.CategoryExists(ctx, categoryID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return sharederrors.ErrInvalidInput("unknown category_id")
-	}
-	defs, err := s.repo.GetCategoryAttributes(ctx, categoryID)
-	if err != nil {
-		return err
-	}
-	if len(defs) == 0 {
-		return nil // no schema registered for this category
-	}
-
-	if attributes == nil {
-		attributes = map[string]string{}
-	}
-	byKey := make(map[string]model.AttributeDef, len(defs))
-	for _, d := range defs {
-		byKey[d.Key] = d
-	}
-
-	var missing []string
-	for _, d := range defs {
-		if !d.Required {
-			continue
-		}
-		if v, ok := attributes[d.Key]; !ok || v == "" {
-			missing = append(missing, d.Key)
-		}
-	}
-	if len(missing) > 0 {
-		return sharederrors.ErrInvalidInput("missing required attributes: " + strings.Join(missing, ", "))
-	}
-
-	var unknown []string
-	for k := range attributes {
-		if _, ok := byKey[k]; !ok {
-			unknown = append(unknown, k)
-		}
-	}
-	if len(unknown) > 0 {
-		return sharederrors.ErrInvalidInput("unknown attributes: " + strings.Join(unknown, ", "))
-	}
-
-	for k, v := range attributes {
-		if err := validateAttrValue(byKey[k].Type, v, byKey[k].Values); err != nil {
-			return sharederrors.ErrInvalidInput(fmt.Sprintf("attribute %q: %v", k, err))
-		}
-	}
-	return nil
-}
-
-// validateAttrValue checks a string value against the declared attribute type.
-// When values is non-empty the value must be one of the allowed set (e.g.
-// gearbox ∈ {Ručni, Automatski, Poluautomatski}).
-func validateAttrValue(t model.AttributeType, v string, values []string) error {
-	switch t {
-	case model.AttrTypeNumber:
-		if _, err := strconv.ParseFloat(v, 64); err != nil {
-			return fmt.Errorf("must be a number")
-		}
-	case model.AttrTypeBoolean:
-		if v != "true" && v != "false" {
-			return fmt.Errorf("must be true or false")
-		}
-	case model.AttrTypeString:
-		if len(values) > 0 {
-			for _, allowed := range values {
-				if v == allowed {
-					return nil
-				}
-			}
-			return fmt.Errorf("must be one of: %s", strings.Join(values, ", "))
-		}
-		// any non-empty string is fine
-	default:
-		return fmt.Errorf("unknown attribute type %q", t)
-	}
-	return nil
-}
-
-// CategoryAttributes returns the resolved (inherited) attribute schema for a
-// category. Unknown categories yield ErrNotFound.
-func (s *Service) CategoryAttributes(ctx context.Context, categoryID string) ([]model.AttributeDef, error) {
-	exists, err := s.repo.CategoryExists(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	defs, err := s.repo.GetCategoryAttributes(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if defs == nil {
-		defs = []model.AttributeDef{}
-	}
-	return defs, nil
-}
-
-// CategoryManufacturers returns the vehicle-catalog manufacturers offered for
-// a category. Unknown categories yield ErrNotFound; a known category without
-// a mapping yields an empty list.
-func (s *Service) CategoryManufacturers(ctx context.Context, categoryID string) ([]model.Manufacturer, error) {
-	exists, err := s.repo.CategoryExists(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	ms, err := s.repo.ListCategoryManufacturers(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if ms == nil {
-		ms = []model.Manufacturer{}
-	}
-	return ms, nil
-}
-
-// ManufacturerModels returns the models of a manufacturer within one
-// category (a manufacturer can span several categories — Apple makes phones
-// AND laptops — so model lists are scoped by category). Unknown categories
-// or manufacturers yield ErrNotFound.
-func (s *Service) ManufacturerModels(ctx context.Context, categoryID string, manufacturerID int64) ([]model.VehicleModel, error) {
-	exists, err := s.repo.CategoryExists(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	exists, err = s.repo.ManufacturerExists(ctx, manufacturerID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	ms, err := s.repo.ListManufacturerModels(ctx, categoryID, manufacturerID)
-	if err != nil {
-		return nil, err
-	}
-	if ms == nil {
-		ms = []model.VehicleModel{}
-	}
-	return ms, nil
-}
-
-// ModelEngines returns the engine variants of a model. Unknown models yield
-// ErrNotFound.
-func (s *Service) ModelEngines(ctx context.Context, modelID int64) ([]model.VehicleEngine, error) {
-	exists, err := s.repo.ModelExists(ctx, modelID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	es, err := s.repo.ListModelEngines(ctx, modelID)
-	if err != nil {
-		return nil, err
-	}
-	if es == nil {
-		es = []model.VehicleEngine{}
-	}
-	return es, nil
-}
-
-// publish emits the event. Publish failures are logged, not fatal. lat/lon on
-// the event come from the listing read-back (resolved via the JOIN).
+// publish emits the event. Publish failures are logged, not fatal; lat/lon on the
+// event come from the listing read-back (resolved via the JOIN).
 // defaultRepublishBatch is the page size of Republish when the caller passes
 // nothing sensible.
 const defaultRepublishBatch = 200
 
-// Republish re-emits every live listing as a listings.updated event so the
-// search index picks up coordinates the API has since re-resolved — the
-// per-listing pin spread today, a seller-placed or street-level pin later (see
-// docs/plans/listing-pins.md). Search documents only change when a listing is
-// (re-)published, so this is what makes /map and geo filters agree with the
-// listing endpoints after a pin change. One-shot and idempotent (the consumer
-// upserts); returns how many listings were re-published.
+// Republish re-emits every live listing as a listings.updated event so the search
+// index picks up coordinates the API has since re-resolved. A search document only
+// changes when a listing is (re-)published, so this is what makes /map and geo filters
+// agree with the listing endpoints after a pin change. Idempotent; returns how many
+// listings were re-published.
 //
-// Unlike publish(), failures here are returned rather than logged: a one-shot
-// tool must not report success after a partial run.
+// Unlike publish(), failures here are returned rather than logged: a one-shot tool
+// must not report success after a partial run.
 func (s *Service) Republish(ctx context.Context, batch int) (int, error) {
 	if batch <= 0 {
 		batch = defaultRepublishBatch
@@ -867,12 +624,11 @@ func validateStreet(street string) error {
 }
 
 // maxPinDistanceM is the coarse sanity cap between a submitted pin and the
-// listing's own location row. It is deliberately NOT the curated per-city radius
-// table (@emptio/geo owns that one, in TypeScript — duplicating it here is
-// exactly the cross-language drift the maps parity contract warns about): the
-// client draws the approximate-area circle and warns when a drag leaves it,
-// while the server only refuses the impossible, i.e. a "Zagreb" listing pinned
-// in Split. Nil pins (no pin at all) are always valid.
+// listing's own location row. Deliberately NOT the curated per-city radius table
+// (@emptio/geo owns that one, in TypeScript — duplicating it here is the
+// cross-language drift the maps parity contract warns about): the client draws the
+// approximate-area circle and warns when a drag leaves it, while the server only
+// refuses the impossible, i.e. a "Zagreb" listing pinned in Split.
 const maxPinDistanceM = 50_000.0
 
 // validatePin checks a submitted pin: finite, inside Croatia's sanity box,
@@ -904,9 +660,9 @@ func (s *Service) validatePin(ctx context.Context, pin *model.Pin, locationID st
 }
 
 // applyPin copies a validated pin onto the writable listing fields. A nil pin
-// clears them, which is how the sell page's "back to the suggested location"
-// works: the stored columns go back to NULL, so `pin_source IS NULL` stays the
-// one unambiguous test for "this listing has no pin".
+// clears them, which is how "back to the suggested location" works: the stored
+// columns go back to NULL, so `pin_source IS NULL` stays the one unambiguous test
+// for "this listing has no pin".
 func applyPin(l *model.Listing, pin *model.Pin) {
 	if pin == nil {
 		l.PinLat, l.PinLon, l.PinSourceStored = nil, nil, ""
@@ -961,22 +717,14 @@ func unixOrZero(t *time.Time) int64 {
 
 // --- the seller-facing lifecycle ---
 
-// The seller's own moves: edit a published listing, mark it sold, pause it
-// for a holiday, take it down, publish it again — plus the admin moderation
-// route and the sweeper that materialises what time does.
-//
-// Two rules run through all of it:
-//
-//   - Transitions are checked against the DERIVED state (model.StateOf), not the
-//     stored status, because that is the state the seller is looking at: a
-//     listing whose deadline passed a second ago already reads "istekao", so it
-//     must be renewable then and there, sweeper or no sweeper.
-//   - Ownership failures are 404, never 403 — another seller's listing should
-//     not even be confirmed to exist.
+// The seller's own moves: edit a published listing, mark it sold, pause it for a
+// holiday, take it down, publish it again — plus the admin moderation route and the
+// sweeper. Transitions are checked against the DERIVED state, because that is the state
+// the seller is looking at, and ownership failures are 404, never 403.
 
-// Counters exposed at /metrics. They are the reason a stuck sweeper is
-// visible: if `emptio_listings_expired_total` stops moving while listings keep
-// being published, the goroutine is off (or LISTINGS_SWEEP_INTERVAL is 0).
+// Counters exposed at /metrics. They are the reason a stuck sweeper is visible: if
+// `emptio_listings_expired_total` stops moving while listings keep being published,
+// the goroutine is off (or LISTINGS_SWEEP_INTERVAL is 0).
 var (
 	expiredCounter = health.NewCounter("emptio_listings_expired_total",
 		"Listings the sweeper moved from active to expired")
@@ -993,10 +741,9 @@ func (s *Service) Durations() []model.DurationOption {
 }
 
 // Edit applies a partial update to a seller's own listing. Only the fields the
-// request actually carries are considered; anything a published listing no
-// longer accepts (D5 — everything but price and description) is a 409, unless
-// the value sent is the one already stored, in which case it is a no-op and a
-// retry stays idempotent.
+// request carries are considered; anything a published listing no longer accepts is
+// a 409, unless the value sent is the one already stored, in which case it is a
+// no-op and a retry stays idempotent.
 func (s *Service) Edit(ctx context.Context, userID, id string, e model.EditRequest) (*model.Listing, error) {
 	l, err := s.owned(ctx, userID, id)
 	if err != nil {
@@ -1044,19 +791,13 @@ func (s *Service) Edit(ctx context.Context, userID, id string, e model.EditReque
 	return updated, nil
 }
 
-// SetStatus applies a seller's own state change (PATCH …/{id}/status).
+// SetStatus applies a seller's own state change (PATCH …/{id}/status): sold from active
+// or paused, paused from active with days ∈ {1,3,7}, active from paused (an early
+// return, handing back the unused days), and removed from anything except
+// removed/suspended — final.
 //
-//	status=sold     from active or paused — ends the offer, keeps the ad in
-//	                search for the 24 h grace window
-//	status=paused   from active, with days ∈ {1,3,7} — the holiday pause
-//	status=active   from paused — an early return, which hands back the unused
-//	                days of the pause
-//	status=removed  from anything except removed/suspended — final
-//
-// `expired` and `suspended` are rejected with 400 for everyone: a deadline
-// expires a listing, not a client, and suspension is a moderator's decision on
-// its own admin-only route (D7b). A suspended listing refuses every seller
-// change with 409 (it is under review; the seller has no move).
+// `expired` and `suspended` are rejected with 400 for everyone: a deadline expires a
+// listing, not a client, and suspension is a moderator's decision on its own route.
 func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days *int) (*model.Listing, error) {
 	if !model.SellerStatuses[status] {
 		if status == model.StatusExpired {
@@ -1085,9 +826,8 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		if !onOffer(l.State) && l.State != model.StatusPaused {
 			return nil, stateConflict(l.State, "prodati se može samo aktivan oglas")
 		}
-		// The status route is the shortcut: it marks the listing sold without
-		// naming a buyer ("sold to somebody else"). The full flow — picking one
-		// of the people who messaged you — is POST /listings/{id}/sale.
+		// The status route is the shortcut: it marks the listing sold without naming
+		// a buyer ("sold to somebody else"). The full flow is POST /listings/{id}/sale.
 		applied, err = s.repo.SetSold(ctx, id, "")
 	case model.StatusPaused:
 		if !onOffer(l.State) {
@@ -1099,11 +839,10 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		if !model.ValidPauseDays(*days) {
 			return nil, sharederrors.ErrInvalidInput("days must be 1, 3 or 7")
 		}
-		// Pausing a RESERVED listing is allowed, and it ends the hold: the
-		// seller is away, the buyer's promise cannot be kept, and the buyer is
-		// told (endHold below) rather than left holding a listing that is not on
-		// the board. Refusing the pause would trap the seller in a hold they can
-		// no longer honour.
+		// Pausing a RESERVED listing is allowed, and it ends the hold: the buyer is
+		// told (endHold below) rather than left holding a listing that is not on the
+		// board. Refusing the pause would trap the seller in a hold they can no
+		// longer honour.
 		applied, err = s.repo.SetPaused(ctx, id, *days)
 	case model.StatusActive:
 		if l.State != model.StatusPaused {
@@ -1114,11 +853,10 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		if l.State == model.StatusRemoved {
 			return nil, stateConflict(l.State, "oglas je već uklonjen")
 		}
-		// A SOLD listing is not the seller's to erase. Its record is what the
-		// buyer was asked to confirm — deleting the ad right after somebody put
-		// their name on it would make the confirmation meaningless — and it
-		// leaves the board by itself once the retention window passes. The API
-		// refuses for the same reason the interface stops offering the button.
+		// A SOLD listing is not the seller's to erase: its record is what the buyer
+		// was asked to confirm, and deleting the ad right after somebody put their
+		// name on it would make the confirmation meaningless. It leaves the board by
+		// itself once the retention window passes.
 		if l.State == model.StatusSold {
 			return nil, sharederrors.ErrConflictMsg(
 				"prodani oglas se uklanja automatski i ne može se ručno ukloniti")
@@ -1146,10 +884,9 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 		// the guarded single statement exists to lose safely.
 		return nil, sharederrors.ErrConflict
 	}
-	// A listing that has left the board cannot be held: a hold on an ad nobody
-	// can buy is not a hold. `sold` and `removed` are the two states that end
-	// the offer here (`paused` too — the seller is away, and the buyer who was
-	// holding it has to be told either way, which is what ending the row does).
+	// A listing that has left the board cannot be held: a hold on an ad nobody can
+	// buy is not a hold. `paused` ends it too — the seller is away, and the buyer who
+	// was holding it has to be told either way, which is what ending the row does.
 	switch status {
 	case model.StatusSold:
 		s.endHold(ctx, id, model.ReasonSold)
@@ -1159,10 +896,9 @@ func (s *Service) SetStatus(ctx context.Context, userID, id, status string, days
 	return s.reload(ctx, "status_changed", id)
 }
 
-// Renew publishes an expired listing again (D7) with a fresh duration — the
-// listing's own tier unless the body asks for another one. Only an expired
-// listing renews: `removed` is final (publish a new listing instead), and
-// everything else is already live.
+// Renew publishes an expired listing again with a fresh duration — the listing's
+// own tier unless the body asks for another one. Only an expired listing renews:
+// `removed` is final (publish a new listing instead) and everything else is live.
 func (s *Service) Renew(ctx context.Context, userID, id string, durationDays *int) (*model.Listing, error) {
 	l, err := s.owned(ctx, userID, id)
 	if err != nil {
@@ -1190,8 +926,8 @@ func (s *Service) Renew(ctx context.Context, userID, id string, durationDays *in
 }
 
 // Moderation is the moderator's side of the same state machine, on its own
-// admin-only route (D7b): a suspend hides a listing and stops its clock, an
-// approve restores exactly the days it had, a reject removes it for good.
+// admin-only route: a suspend hides a listing and stops its clock, an approve
+// restores exactly the days it had, a reject removes it for good.
 func (s *Service) Moderate(ctx context.Context, id, action, reason string) (*model.Listing, error) {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -1241,18 +977,14 @@ func (s *Service) Moderate(ctx context.Context, id, action, reason string) (*mod
 	return s.reload(ctx, "status_changed", id)
 }
 
-// SweepDue runs one sweeper pass: expire what is due and end the holidays that
-// are over, then publish the change for every affected row so the search index
-// follows (a lost publish costs tidiness, never correctness — the read paths
-// already decide by deadline, D1).
+// SweepDue runs one sweeper pass: expire what is due, end the holidays that are over,
+// retire the sold ads past retention and close the reservation rows each of those
+// implies — then publish the change for every affected row. A lost publish costs
+// tidiness, never correctness: the read paths already decide by deadline.
 //
 // `now` pins the reference instant so tests can sweep weeks into the future in
-// microseconds; the zero value means "the database clock decides", which is
-// what production uses, so the comparison happens inside the same statement
-// that reads the deadlines (D3).
-//
-// The whole pass is guarded by a Postgres advisory lock: a second replica
-// simply skips its tick instead of racing the first.
+// microseconds; the zero value means "the database clock decides". The whole pass is
+// guarded by a Postgres advisory lock, so a second replica skips its tick, not races.
 func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed int, err error) {
 	release, ok, err := s.repo.TrySweepLock(ctx)
 	if err != nil {
@@ -1275,11 +1007,9 @@ func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed
 	if err != nil {
 		return 0, 0, err
 	}
-	// The third — and last — thing time does to a listing: a sold ad that has
-	// been sold for a month is finished, so it leaves the working set (and the
-	// index) for good. This is the "logic to remove the sold listing" the user
-	// asked for, and it is deliberate that it does NOT spend the seller's
-	// take-down quota.
+	// The third — and last — thing time does to a listing: a sold ad that has been
+	// sold for a month is finished, so it leaves the working set (and the index) for
+	// good. It is deliberate that this does NOT spend the seller's take-down quota.
 	var retiredIDs []string
 	if soldRetention > 0 {
 		retiredIDs, err = s.repo.RemoveStaleSold(ctx, pinned, soldRetention, sweepBatch)
@@ -1292,15 +1022,12 @@ func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed
 	expiredCounter.Add(int64(expired))
 	resumedCounter.Add(int64(resumed))
 
-	// The reservations, in the same pass and in this order: the holds whose
-	// deadline passed, the asks nobody answered, then the rows whose listing has
-	// left the board — the last one AFTER the expiry above, because a listing
-	// that just expired is exactly what it is looking for.
+	// The reservations, in this order: the holds whose deadline passed, the asks nobody
+	// answered, then the rows whose listing has left the board — the last one AFTER the
+	// expiry above, because a listing that just expired is what it looks for.
 	//
-	// None of this is what ENDS a hold: every reader compares ends_at against
-	// its own clock, so the hold is over the second the deadline passes with
-	// every worker down. This is what makes the row agree, and what publishes
-	// the fact the letters and the messaging projection are built on.
+	// None of this is what ENDS a hold: every reader compares ends_at against its own
+	// clock. This makes the row agree, and publishes what the letters are built on.
 	endedHolds, herr := s.repo.EndDueReservations(ctx, pinned, sweepBatch)
 	if herr != nil {
 		return expired, resumed, herr
@@ -1313,9 +1040,8 @@ func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed
 	if oerr != nil {
 		return expired, resumed, oerr
 	}
-	// The invariant net: reserved_until is set exactly while an `active` row
-	// exists. Cheap (the partial index only covers the rows that carry one) and
-	// idempotent, so a half-finished write heals instead of leaving a card
+	// The invariant net: reserved_until is set exactly while an `active` row exists.
+	// Cheap and idempotent, so a half-finished write heals instead of leaving a card
 	// badged "Rezervirano" for good.
 	if n, cerr := s.repo.ClearStaleReservedUntil(ctx); cerr != nil {
 		s.logger.Error("clear stale reserved_until", "error", cerr)
@@ -1327,11 +1053,10 @@ func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed
 			s.publishReservation(ctx, &group[i])
 		}
 	}
-	// The savers are told about ONE of those three groups, and only when the
-	// listing really is back on the board: a hold that ended because the thing
-	// was sold is not "available again". The letters are published after the
-	// rows are closed and the listing's deadline is cleared, so the payload
-	// describes the listing as it is now.
+	// The savers are told about ONE of those three groups, and only when the listing
+	// really is back on the board: a hold that ended because the thing was sold is
+	// not "available again". Published after the rows are closed and the listing's
+	// deadline is cleared, so the payload describes the listing as it is now.
 	s.notifySaversOfEndedHolds(ctx, endedHolds)
 	if len(endedHolds) > 0 || len(expiredAsks) > 0 || len(orphans) > 0 {
 		s.logger.Info("sweep reservations", "ended_holds", len(endedHolds),
@@ -1363,25 +1088,6 @@ func (s *Service) SweepDue(ctx context.Context, now time.Time) (expired, resumed
 		}
 	}
 	return expired, resumed, nil
-}
-
-// publishSale announces a buyer's confirmation. Publish-after-commit, failures
-// logged: a lost event costs the seller a badge until the next confirmation,
-// never a wrong number — the count is a projection of DISTINCT buyers, and the
-// listings row remains the authority.
-func (s *Service) publishSale(ctx context.Context, l *model.Listing) {
-	if l.SoldToUserID == nil || l.SaleConfirmedAt == nil {
-		return
-	}
-	evt := model.SaleConfirmedEvent{
-		ListingID:   l.ID,
-		SellerID:    l.SellerID,
-		BuyerID:     *l.SoldToUserID,
-		ConfirmedAt: *l.SaleConfirmedAt,
-	}
-	if err := s.pub.PublishSaleConfirmed(ctx, evt); err != nil {
-		s.logger.Error("publish sales.confirmed", "listing_id", l.ID, "error", err)
-	}
 }
 
 // sweepBatch caps how many rows one statement of a pass flips; the ticker
@@ -1420,12 +1126,10 @@ func (s *Service) reload(ctx context.Context, eventType, id string) (*model.List
 	return l, nil
 }
 
-// onOffer reports whether a listing is still on the board as far as its own
-// seller is concerned: `active`, or `reserved` — a hold does not take the listing
-// away from its seller, it only stops OTHER buyers writing about it. Every
-// guard that used to ask "is this active?" asks this instead, because the
-// derived state grew a third answer and a seller who could not sell a reserved
-// listing would be trapped by their own kindness.
+// onOffer reports whether a listing is still on the board as far as its seller is
+// concerned: `active` or `reserved` — a hold does not take the listing away from its
+// seller, it only stops OTHER buyers writing. Every guard that used to ask "is this
+// active?" asks this instead, because the derived state grew a third answer.
 func onOffer(state string) bool {
 	return state == model.StatusActive || state == model.StatusReserved
 }
@@ -1442,154 +1146,17 @@ func stateConflict(state, want string) error {
 // plus the take-down quota that nudges sellers towards "prodano" instead of
 // "ukloni".
 
-// removalQuota is how many listings one seller may take down by hand inside
-// removalWindow. The user's rule: "we should limit that to 5 times per month so
-// users don't remove their listings often rather marked them as sold". A removed
-// listing is final and invisible everywhere, while a sold one keeps its history
-// and tells buyers the item is gone — so the quota makes the honest action the
-// cheap one. It is a quota on the SELLER's manual removals only: the automatic
-// cleanup of stale sold listings never touches it.
+// removalQuota is how many listings one seller may take down by hand inside removalWindow.
+// A removed listing is final and invisible everywhere, while a sold one keeps its history
+// and tells buyers the item is gone — so the quota makes the honest action the cheap one.
+// It rations manual removals only: the cleanup of stale sold listings never touches it.
 const (
 	removalQuota  = 5
 	removalWindow = 30 * 24 * time.Hour
 )
 
 // soldRetention is how long a sold listing stays in the working set before the
-// sweeper removes it for good. It is the answer to "there is no logic to remove
-// the sold listing": a finished ad has done its job, and leaving it (and its
-// search document) around forever is what makes the catalogue grow without
+// sweeper removes it for good: a finished ad has done its job, and leaving it (and
+// its search document) around forever is what makes the catalogue grow without
 // bound. 0 disables the pass.
 const soldRetention = 30 * 24 * time.Hour
-
-// Sale marks a listing sold on behalf of its seller, optionally naming the buyer
-// they picked from the people who messaged them. Naming is a claim, not proof:
-// only that buyer's own confirmation counts (see ConfirmSale), which is what
-// keeps the verified-sale record honest.
-//
-// `buyerID == ""` means "sold to somebody else" — the user asked for that option
-// explicitly, and it is not a lesser outcome: plenty of sales happen over the
-// phone or in person.
-func (s *Service) Sale(ctx context.Context, sellerID, listingID, buyerID string) (*model.Listing, error) {
-	l, err := s.owned(ctx, sellerID, listingID)
-	if err != nil {
-		return nil, err
-	}
-	l.Derive(time.Now())
-	if l.Status == model.StatusSuspended {
-		return nil, sharederrors.ErrConflictMsg("oglas je na pregledu")
-	}
-	if !onOffer(l.State) && l.State != model.StatusPaused {
-		return nil, stateConflict(l.State, "prodati se može samo aktivan oglas")
-	}
-	buyerID = strings.TrimSpace(buyerID)
-	if buyerID == sellerID {
-		return nil, sharederrors.ErrInvalidInput("buyer_id cannot be the seller")
-	}
-	applied, err := s.repo.SetSold(ctx, listingID, buyerID)
-	if err != nil {
-		return nil, err
-	}
-	if !applied {
-		return nil, sharederrors.ErrConflict
-	}
-	// The hold, if there was one, ends here: the listing has just been sold, and
-	// the buyer who was holding it is the first person who needs to know.
-	s.endHold(ctx, listingID, model.ReasonSold)
-	return s.reload(ctx, "status_changed", listingID)
-}
-
-// ConfirmSale is the buyer's side: the person the seller named confirms in the
-// chat that the transaction really happened. It is the only thing that earns a
-// verified sale, and it can only ever be done by the named buyer, once.
-//
-// A caller who is not the buyer gets 403 rather than 404: the listing is public,
-// so hiding it would be theatre — and "you are not the buyer of this ad" is a
-// sentence the interface can show.
-func (s *Service) ConfirmSale(ctx context.Context, buyerID, listingID string) (*model.Listing, error) {
-	l, err := s.repo.GetByID(ctx, listingID)
-	if err != nil {
-		return nil, err
-	}
-	if l == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	if l.Status != model.StatusSold {
-		return nil, stateConflict(l.State, "potvrditi se može samo prodan oglas")
-	}
-	if l.SoldToUserID == nil || *l.SoldToUserID != buyerID {
-		return nil, sharederrors.ErrForbidden("niste kupac ovog oglasa")
-	}
-	applied, err := s.repo.ConfirmSale(ctx, listingID, buyerID)
-	if err != nil {
-		return nil, err
-	}
-	confirmed, err := s.repo.GetByID(ctx, listingID)
-	if err != nil {
-		return nil, err
-	}
-	if confirmed == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	confirmed.Derive(time.Now())
-	if applied {
-		// Publish-after-commit, once: a repeated confirmation is a no-op above,
-		// so auth-service cannot be told twice about the same pair.
-		s.publishSale(ctx, confirmed)
-		s.logger.Info("sale confirmed", "listing_id", listingID, "seller_id", confirmed.SellerID, "buyer_id", buyerID)
-	}
-	return confirmed, nil
-}
-
-// MySales lists the caller's confirmed sales newer than `since` — the read
-// behind the confetti: the seller sits on their account page, the buyer
-// confirms in the chat, and the next poll brings the news.
-func (s *Service) MySales(ctx context.Context, sellerID string, since time.Time) ([]model.ConfirmedSale, error) {
-	sales, err := s.repo.ConfirmedSalesSince(ctx, sellerID, since)
-	if err != nil {
-		return nil, err
-	}
-	if sales == nil {
-		sales = []model.ConfirmedSale{}
-	}
-	return sales, nil
-}
-
-// RemovalQuota returns how many take-downs the caller has left this month.
-func (s *Service) RemovalQuota(ctx context.Context, sellerID string) (*model.RemovalQuota, error) {
-	now := time.Now()
-	windowStart := now.Add(-removalWindow)
-	used, err := s.repo.CountRemovalsSince(ctx, sellerID, windowStart)
-	if err != nil {
-		return nil, err
-	}
-	remaining := removalQuota - used
-	if remaining < 0 {
-		remaining = 0
-	}
-	return &model.RemovalQuota{
-		Limit: removalQuota, Used: used, Remaining: remaining,
-		WindowDays: int(removalWindow.Hours() / 24),
-		// The oldest removal in the window is the one that frees a slot.
-		ResetsAt: now.Add(removalWindow),
-	}, nil
-}
-
-// checkRemovalQuota refuses a take-down once the seller has used their five.
-// The sentence names the alternative, because the rule exists to push sellers
-// towards it.
-func (s *Service) checkRemovalQuota(ctx context.Context, sellerID string) error {
-	used, err := s.repo.CountRemovalsSince(ctx, sellerID, time.Now().Add(-removalWindow))
-	if err != nil {
-		return err
-	}
-	if used >= removalQuota {
-		return sharederrors.ErrConflictMsg(
-			"dosegnut je mjesečni limit od 5 uklanjanja. Označite oglas kao prodano ili pokušajte sljedeći mjesec.")
-	}
-	return nil
-}
-
-// RemovalQuotaLeft is the repository count exposed for the service to reuse.
-func (s *Service) removalUsed(ctx context.Context, sellerID string) (int, error) {
-	return s.repo.CountRemovalsSince(ctx, sellerID, time.Now().Add(-removalWindow))
-}

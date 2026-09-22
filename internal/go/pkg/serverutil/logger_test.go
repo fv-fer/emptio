@@ -1,12 +1,10 @@
-package logging_test
+package serverutil
 
 import (
 	"encoding/json"
 	"io"
 	"os"
 	"testing"
-
-	sharedlogging "github.com/fv-fer/emptio/internal/pkg/logging"
 )
 
 func TestNewTagsServiceName(t *testing.T) {
@@ -18,7 +16,7 @@ func TestNewTagsServiceName(t *testing.T) {
 	os.Stdout = w
 	t.Cleanup(func() { os.Stdout = old })
 
-	logger := sharedlogging.New("test-svc")
+	logger := newLogger("test-svc")
 	logger.Info("hello", "k", "v")
 
 	_ = w.Close()

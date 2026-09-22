@@ -23,11 +23,10 @@ type mockViewsSvc struct {
 type viewCall struct {
 	userID, listingID, categoryID, locationID string
 	attrs                                     map[string]string
-	viewedAt                                  time.Time
 }
 
-func (m *mockViewsSvc) RecordView(_ context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string, viewedAt time.Time) error {
-	m.views = append(m.views, viewCall{userID, listingID, categoryID, locationID, attrs, viewedAt})
+func (m *mockViewsSvc) RecordView(_ context.Context, userID, listingID, categoryID, locationID string, attrs map[string]string) error {
+	m.views = append(m.views, viewCall{userID, listingID, categoryID, locationID, attrs})
 	return m.err
 }
 
@@ -88,9 +87,6 @@ func TestViewsConsumerDecodesAndRecords(t *testing.T) {
 	v := svc.views[0]
 	if v.userID != "user-1" || v.listingID != "lst-1" || v.categoryID != "vehicles" || v.locationID != "osijek" {
 		t.Fatalf("view = %+v", v)
-	}
-	if !v.viewedAt.Equal(viewedAt) {
-		t.Fatalf("viewed_at = %v, want %v", v.viewedAt, viewedAt)
 	}
 	if v.attrs["make"] != "BMW" || v.attrs["model"] != "3 Series" {
 		t.Fatalf("attrs = %v, want make=BMW model=3 Series", v.attrs)
