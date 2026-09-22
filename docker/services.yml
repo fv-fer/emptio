@@ -10,6 +10,23 @@
 # dockerfile paths are relative to the context (repo root).
 
 services:
+  # One-shot schema migration (make migrate). Nothing that owns a database starts
+  # until this container has exited 0, so a service can never serve traffic
+  # against a schema older than the code it is running. Idempotent: a run with
+  # nothing to do costs a container start.
+  #
+  # This is the ONLY thing that changes a schema — services check the version
+  # they need and refuse to start when they are behind (internal/pkg/migrate).
+  migrate:
+    build:
+      context: ..
+      dockerfile: internal/go/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_BASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432
+    depends_on:
+      postgres:
+        condition: service_healthy
   auth-service:
     build:
       context: ..
@@ -33,6 +50,8 @@ services:
     ports:
       - "8091:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
@@ -62,6 +81,8 @@ services:
     ports:
       - "8092:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
@@ -218,6 +239,11 @@ services:
       context: ..
       dockerfile: services/search-service/Dockerfile
     environment:
+      # This service validates tokens ITSELF (the personal search routes and the
+      # optional auth on /recommendations), so it needs the same secret as the
+      # gateway — without it, it silently runs on the code's dev default and
+      # rejects every real token the moment JWT_SECRET is set.
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       LISTEN_ADDR: :8080
       DATABASE_URL: postgres://emptio:${PG_PASSWORD:-emptio}@postgres:5432/search?sslmode=disable
       REDIS_ADDR: redis:6379
@@ -238,6 +264,8 @@ services:
     ports:
       - "8093:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
@@ -263,6 +291,8 @@ services:
     ports:
       - "8094:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
@@ -292,6 +322,8 @@ services:
     ports:
       - "8095:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
@@ -337,6 +369,8 @@ services:
     ports:
       - "8097:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
@@ -412,6 +446,8 @@ services:
     ports:
       - "8096:8080"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redpanda:
