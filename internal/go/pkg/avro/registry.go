@@ -10,11 +10,8 @@ import (
 )
 
 // EnsureSubject returns the schema ID for subject (Confluent-compatible API),
-// registering `schemaJSON` when the subject is missing OR its latest schema
-// differs from `schemaJSON` — schema evolution re-registers, so producers
-// always write with their current schema and consumers resolve older writers
-// through the registry. Retries transient errors so callers can depend on it
-// during startup.
+// registering schemaJSON when the subject is missing or its latest schema
+// differs — schema evolution re-registers, so producers write their current schema.
 func EnsureSubject(registryURL, subject, schemaJSON string) (int32, error) {
 	latest, err := fetchLatestSchema(registryURL, subject)
 	if err == errSchemaNotFound {
@@ -23,10 +20,9 @@ func EnsureSubject(registryURL, subject, schemaJSON string) (int32, error) {
 	if err != nil {
 		return 0, err
 	}
-	// The registry stores the schema as a stringified JSON document — compare
-	// it verbatim with the canonical file so whitespace differences still
-	// count as identical. Registering the same schema is harmless (the
-	// registry dedupes by fingerprint), but skipping it avoids churn.
+	// Compare verbatim: the registry stores the schema as a stringified JSON
+	// document, so whitespace differences count. Re-registering is harmless
+	// (dedupe by fingerprint) but skipping it avoids churn.
 	if latest.schema == schemaJSON {
 		return latest.id, nil
 	}
@@ -48,7 +44,6 @@ func FetchSchemaID(registryURL, subject string) (int32, error) {
 	return 0, fmt.Errorf("fetch schema id %s: %w", subject, lastErr)
 }
 
-// fetchSchemaID returns the id of the subject's latest schema version.
 func fetchSchemaID(registryURL, subject string) (int32, error) {
 	latest, err := fetchLatestSchema(registryURL, subject)
 	if err != nil {
@@ -59,7 +54,6 @@ func fetchSchemaID(registryURL, subject string) (int32, error) {
 
 var errSchemaNotFound = fmt.Errorf("schema not found")
 
-// latestSchema is the registry's latest version of a subject.
 type latestSchema struct {
 	id      int32
 	schema  string

@@ -1,7 +1,6 @@
 // Package search wraps the Meilisearch client: index config, document
-// upsert/delete, and filtered search (text, city, category, price range, geo
-// radius). Isolates the engine behind one package so Elasticsearch can be
-// swapped in later without touching services.
+// upsert/delete and filtered search, behind one package so the engine can be
+// replaced without touching services.
 package search
 
 import (
@@ -20,12 +19,10 @@ import (
 type Filters struct {
 	LocationID string
 	CategoryID string
-	// Condition filters on the listing condition (new | used). Empty means
-	// no condition filter.
+	// Condition filters on the listing condition (new | used); empty disables it.
 	Condition string
-	// LocationIDs is an explicit ID list (city expanded to its neighbourhoods
-	// by the client). When set it takes precedence over LocationID and
-	// renders as a Meilisearch IN filter.
+	// LocationIDs is an explicit id list (city expanded to its neighbourhoods by
+	// the client); when set it takes precedence over LocationID.
 	LocationIDs []string
 	CategoryIDs []string
 	PriceMin    *int64
@@ -35,9 +32,8 @@ type Filters struct {
 	RadiusKm    float64
 	Page        int
 	PerPage     int
-	// Offset overrides the page-derived Meilisearch offset (used by
-	// recommendation cursors, which carry the raw offset). 0 (default)
-	// keeps (Page-1)*PerPage semantics.
+	// Offset overrides the page-derived Meilisearch offset (recommendation
+	// cursors carry the raw offset). 0 keeps (Page-1)*PerPage semantics.
 	Offset int
 	// AttrMin/AttrMax filter on category attributes (attrs.<key> >=/<= v).
 	AttrMin map[string]float64
@@ -47,27 +43,17 @@ type Filters struct {
 	// Sort is the Meilisearch sort expression list (e.g. ["views:desc"]).
 	// Empty means the engine's default ranking rules (relevance first).
 	Sort []string
-	// IDs restricts the query to specific listing ids (an IN filter), which is
-	// how "resolve these ids to cards" is answered without one request per id —
-	// the order of the result is the index's, so a caller that needs its own
-	// order re-sorts in Go (see ViewedCards).
+	// IDs restricts the query to an IN filter, which is how "resolve these ids to
+	// cards" is answered without one request per id. The result keeps the index's
+	// order, so a caller that needs its own re-sorts in Go (see ViewedCards).
 	IDs []string
-	// CreatedAfter filters to listings published after an instant (unix
-	// seconds), and is how a saved search's sweep asks "what is new since I
-	// last looked". 0 means no bound.
-	//
-	// created_at is a FILTERABLE attribute on every index (numeric, unix
-	// seconds) for exactly this: without it the sweep would have to fetch and
-	// sort a window and compare in Go, which silently misses listings whenever
-	// the window is smaller than the burst (see the plan's risk 4).
+	// CreatedAfter filters to listings published after an instant (unix seconds)
+	// — how a saved search's sweep asks "what is new since I last looked". 0 means
+	// no bound; created_at is FILTERABLE on every index for exactly this.
 	CreatedAfter int64
 	// Now is the reference instant (unix seconds) the visibility terms are
-	// compared against. 0 means "use this process's clock", which is only a
-	// convenience for callers that have no reason to pin it (tests do).
-	//
-	// Visibility is decided HERE, at query time, and not by the documents'
-	// status: an expired listing disappears at its deadline even if every
-	// worker is down, because the filter — not a job — is what hides it.
+	// compared against; 0 means this process's clock. Visibility is decided HERE,
+	// at query time — an expired listing disappears with every worker down.
 	Now int64
 }
 
@@ -108,13 +94,9 @@ func (c *Client) Delete(ctx context.Context, index string, ids []string) error {
 	return nil
 }
 
-// IncrementViews bumps the views counter of one document by one. The document
-// is read first and the listing skipped when it is not in the index (e.g. it
-// was archived and deleted since the view was recorded) — an unconditional
-// write would recreate phantom documents with no listing fields. A listing
-// whose doc lacks the field starts at 1. The write uses the update (merge)
-// endpoint so the rest of the document survives. Failures are returned for
-// the caller to log; the view profile itself is unaffected.
+// IncrementViews bumps one document's views by one. The document is read first
+// and a missing one skipped — an unconditional write would recreate a phantom
+// document with no listing fields. Merges, so the rest of the doc survives.
 func (c *Client) IncrementViews(ctx context.Context, index, id string) error {
 	var doc map[string]any
 	if err := c.mc.Index(index).GetDocumentWithContext(ctx, id, nil, &doc); err != nil {
@@ -138,15 +120,10 @@ func (c *Client) Search(ctx context.Context, index, query string, f Filters) (hi
 	return c.SearchIndexes(ctx, []string{index}, query, f, nil)
 }
 
-// SearchIndexes searches one or more indexes. A single index uses the plain
-// search endpoint; multiple indexes use federated MultiSearch with the same
-// pagination applied across the union. Returns the merged hits and the total.
-//
-// allowedAttr maps an index name to the attribute keys filterable on it (the
-// index's filterable attrs.* set). When non-nil, attr filters are only sent to
-// indexes that allow that key — filtering by mileage on a global search must
-// not fail the realestate index, which does not expose attrs.mileage_km.
-// Nil means every attr filter is sent to every index.
+// SearchIndexes searches one or several indexes (federated MultiSearch with the
+// same pagination across the union). allowedAttr maps an index to the attribute
+// keys filterable on it: an attr filter is only sent where that key exists, or
+// mileage would fail the realestate index. Nil sends every attr filter everywhere.
 func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query string, f Filters, allowedAttr map[string][]string) (hits []map[string]any, total int64, err error) {
 	if len(indexes) == 0 {
 		return nil, 0, nil
@@ -158,8 +135,6 @@ func (c *Client) SearchIndexes(ctx context.Context, indexes []string, query stri
 	if perPage < 1 || perPage > 100 {
 		perPage = 20
 	}
-	// An explicit offset overrides the page-derived one (recommendation
-	// cursors carry the raw Meilisearch offset).
 	offset := (page - 1) * perPage
 	if f.Offset > 0 {
 		offset = f.Offset
@@ -236,20 +211,10 @@ func (f Filters) now() time.Time {
 	return time.Now()
 }
 
-// DecorateHits stamps the DERIVED state onto every hit, at READ time.
-//
-// It is deliberately not a field the consumer writes into the document. A
-// listing's state is a deadline compared against a clock — that is the whole
-// reason an expired ad disappears with every worker down — and a boolean or a
-// word baked in at projection time would go stale the second a hold ended, a
-// pause ran out or a deadline passed, leaving a card badged "Rezervirano" until
-// the next event happened to rewrite it. The document carries the raw deadlines;
-// the rule that turns them into a word is the SHARED one
-// (internal/pkg/listingstate), so this is not a second implementation either.
-//
-// `state` also rides on every hit for the cards' sake: the grey treatment and
-// the corner badge are drawn from it everywhere in the product, and a card from
-// the index has to look like a card from listings-service.
+// DecorateHits stamps the DERIVED state onto every hit at READ time, never into
+// the document: a state baked in at projection time goes stale the second a hold
+// ends. The rule is listingstate's, and every card in the product draws its badge
+// and grey treatment from this field. See docs/adr/0004-deadlines-compared-where-they-are-read.md.
 func DecorateHits(hits []map[string]any, now time.Time) {
 	for _, h := range hits {
 		if h == nil {
@@ -295,16 +260,15 @@ func unixSeconds(v any) *time.Time {
 	return &t
 }
 
-// BuildFilter renders the Meilisearch filter string (exported for tests).
-// Every attribute filter is included.
+// BuildFilter renders the filter string with every attribute filter included
+// (exported for tests).
 func BuildFilter(f Filters) string {
 	return BuildFilterFor(f, nil)
 }
 
 // BuildFilterFor renders the Meilisearch filter string, but only includes
 // attribute filters (attrs.<key> ...) for keys listed in allowedAttr. Base
-// filters (location/category/price/geo) are always included. A nil
-// allowedAttr allows every attribute filter — the legacy behavior.
+// filters (location/category/price/geo) are always included; nil allows all.
 func BuildFilterFor(f Filters, allowedAttr []string) string {
 	allowed := map[string]bool{}
 	for _, k := range allowedAttr {
@@ -318,23 +282,10 @@ func BuildFilterFor(f Filters, allowedAttr []string) string {
 	}
 
 	var parts []string
-	// Visibility first, and in every query: it is the one term that must never
-	// be forgotten by a new caller (recommendations, maps, a future feed all go
-	// through here). The index keeps one document per non-removed listing, so a
-	// hidden listing is FILTERED, not deleted:
-	//
-	//   hidden            true for expired/paused/suspended — present but not
-	//                     advertised (D6)
-	//   hidden_until      when a pause ends and the listing returns BY ITSELF;
-	//                     0 means no auto-return exists (a suspension, or an
-	//                     expiry), and only a decision or a renewal brings
-	//                     those back
-	//   visible_until     when advertising stops for a listing that IS listed;
-	//                     0 means "until the seller acts" (unlimited duration)
-	//
-	// A document written before these fields existed has neither, which is why
-	// `make republish` is a required step of the release that introduced them:
-	// Meilisearch excludes a document whose filtered field is missing.
+	// Visibility first, and in every query: it is the one term a new caller must
+	// never forget. The index keeps one document per non-removed listing, so a
+	// hidden listing is FILTERED, not deleted — see
+	// docs/flows/events-and-shared-packages.md for the three fields' meanings.
 	parts = append(parts, fmt.Sprintf("(hidden = false OR (hidden_until > 0 AND hidden_until <= %d))", now))
 	parts = append(parts, fmt.Sprintf("(visible_until = 0 OR visible_until > %d)", now))
 	if f.LocationID != "" {
@@ -379,8 +330,6 @@ func BuildFilterFor(f Filters, allowedAttr []string) string {
 	if f.Lat != nil && f.Lon != nil && f.RadiusKm > 0 {
 		parts = append(parts, fmt.Sprintf("_geoRadius(%f, %f, %d)", *f.Lat, *f.Lon, int(f.RadiusKm*1000)))
 	}
-	// Attribute filters render against the nested attrs object
-	// (attrs.<key> >= v / <= v / = "v").
 	attrKeys := make(map[string]bool)
 	for k := range f.AttrMin {
 		attrKeys[k] = true

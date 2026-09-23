@@ -20,10 +20,9 @@ type Config struct {
 	MinioSecretKey    string
 	MeiliURL          string
 	MeiliAPIKey       string
-	// Mail is the SMTP transport for transactional e-mail (verification links,
-	// password resets). MAIL_HOST empty means "not configured" — the mailer then
-	// refuses loudly instead of silently doing nothing. AppBaseURL is the public
-	// site the links in those letters point at.
+	// Mail is the SMTP transport for transactional e-mail. MAIL_HOST empty means
+	// "not configured" — the mailer then refuses loudly instead of silently doing
+	// nothing. AppBaseURL is the public site those letters' links point at.
 	MailHost     string
 	MailPort     int
 	MailUser     string
@@ -32,17 +31,13 @@ type Config struct {
 	MailFromName string
 	MailTLS      string
 	AppBaseURL   string
-	// APIBaseURL is the public origin that serves /api/v1 — the gateway. It is a
-	// SECOND setting rather than a reuse of AppBaseURL because the two are
-	// different hosts in every deployment: the site (emptio.hr) renders pages,
-	// the API (api.emptio.hr) answers them, and a link that mixes the two is a
-	// link that 404s. The one place it is needed today is the unsubscribe link,
-	// which points at a page only the API can serve.
+	// APIBaseURL is the public origin that serves /api/v1 — the gateway. A SECOND
+	// setting rather than a reuse of AppBaseURL, because the site and the API are
+	// different hosts in every deployment and a link that mixes them 404s.
 	APIBaseURL string
 	// BrandName is the PRODUCT's name — what the letters and their From line say.
-	// The web app keeps the same value in front of the browser
-	// (frontend/packages/i18n, BRAND_NAME); these two must agree, and each side
-	// spells it once.
+	// The web app keeps the same value in front of the browser (frontend/packages
+	// /i18n); the two must agree, and each side spells it once.
 	BrandName           string
 	AuthServiceURL      string
 	ListingsServiceURL  string
@@ -55,9 +50,8 @@ type Config struct {
 	// the caller's own settings plus a signed unsubscribe link.
 	NotificationServiceURL string
 	// Vision is OPTIONAL infrastructure: a local model on another machine that
-	// looks at a seller's photo and suggests a category (vision/ in this repo is
-	// the half that runs there). VISION_URL empty means the feature is off and
-	// the title heuristic answers, which is what happens without a GPU.
+	// suggests a category from a seller's photo (vision/ is the half that runs
+	// there). VISION_URL empty means the title heuristic answers.
 	VisionURL string
 	// VisionToken is the shared secret the model server checks (its --token).
 	// Empty means no Authorization header, which is fine on a trusted LAN and

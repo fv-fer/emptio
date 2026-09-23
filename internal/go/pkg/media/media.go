@@ -11,10 +11,9 @@ import (
 	"strings"
 )
 
-// Processor converts the source file at srcPath into output files under
-// outDir, returning a size→output-file-path map (e.g. {"thumb": .../thumb.webp}).
-// contentType is the upload's Content-Type and selects the pipeline: image/*
-// → WebP sizes, video/* → poster + MP4.
+// Processor converts the source file at srcPath into output files under outDir,
+// returning a size→output-file-path map. contentType selects the pipeline:
+// image/* → WebP sizes, video/* → poster + MP4.
 type Processor interface {
 	Process(ctx context.Context, srcPath, outDir, contentType string) (map[string]string, error)
 }
@@ -78,8 +77,7 @@ func (p *FFmpegProcessor) processImage(ctx context.Context, srcPath, outDir stri
 	return out, nil
 }
 
-// processVideo extracts a poster frame and transcodes the clip to
-// 720p/30fps/H.264 MP4 capped at VideoTargetSeconds. Audio is kept (AAC).
+// processVideo extracts a poster frame and transcodes the clip, keeping audio (AAC).
 func (p *FFmpegProcessor) processVideo(ctx context.Context, srcPath, outDir string) (map[string]string, error) {
 	poster := filepath.Join(outDir, videoPosterName+".webp")
 	if err := p.convertPoster(ctx, srcPath, poster); err != nil {
@@ -124,9 +122,8 @@ func (p *FFmpegProcessor) convertWebP(ctx context.Context, srcPath, dst string, 
 	return nil
 }
 
-// convertMP4 transcodes to H.264 MP4: max VideoTargetSeconds, 720p height
-// (aspect preserved), constant 30 fps, yuv420p for browser playback, AAC
-// audio, faststart for streaming.
+// convertMP4 transcodes to H.264 MP4. yuv420p and faststart are for browser
+// playback; the sizes come from the VideoTarget* constants.
 func (p *FFmpegProcessor) convertMP4(ctx context.Context, srcPath, dst string) error {
 	cmd := exec.CommandContext(ctx, "ffmpeg",
 		"-y", "-i", srcPath,

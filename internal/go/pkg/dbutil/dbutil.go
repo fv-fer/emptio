@@ -1,4 +1,6 @@
-// Package dbutil creates pgx pools and runs idempotent schema init DDL.
+// Package dbutil creates pgx pools. InitSchema survives from when services built
+// their own schema at start; the schema is a migration series now — see
+// docs/adr/0006-schema-migrations.md — and nothing calls it.
 package dbutil
 
 import (

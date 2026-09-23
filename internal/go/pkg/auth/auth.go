@@ -41,22 +41,20 @@ type claims struct {
 	Role        string    `json:"role"`
 	AccountType string    `json:"act"`
 	// EmailVerified travels with the token so the services that gate on it
-	// (publishing a listing, messaging a seller) do not have to call
-	// auth-service on a write path. It is a snapshot: a person who verifies
-	// mid-session keeps the old claim until the access token refreshes, exactly
-	// like `role`.
+	// (publishing a listing, messaging a seller) do not have to call auth-service
+	// on a write path. It is a snapshot: verifying mid-session keeps the old claim
+	// until the access token refreshes, exactly like `role`.
 	EmailVerified bool `json:"ev"`
 	// TokenVersion is the account's users.token_version at issue time. A password
 	// reset bumps the column, so every token issued before it stops being
-	// refreshable — which is what makes "I reset my password" mean "nobody else
-	// is still signed in".
+	// refreshable — "I reset my password" means "nobody else is still signed in".
 	TokenVersion int `json:"ver"`
 	jwt.RegisteredClaims
 }
 
-// User is the authenticated identity: ID plus the role/account-type claims,
+// User is the authenticated identity: the ID and the role/account-type claims,
 // whether the account's e-mail has been confirmed, and the token version it was
-// issued with (which a password reset retires).
+// issued with.
 type User struct {
 	ID            string
 	Role          string
@@ -165,10 +163,9 @@ func AuthMiddleware(secret string) func(http.Handler) http.Handler {
 	}
 }
 
-// OptionalAuthMiddleware validates the Bearer access token when present and
-// injects the identity into the request context. Requests without a token —
-// or with an invalid one — pass through unauthenticated instead of 401, so
-// handlers can serve public fallbacks (e.g. trending recommendations).
+// OptionalAuthMiddleware injects the identity when a valid Bearer token is
+// present and passes a request through unauthenticated otherwise — missing OR
+// invalid — so handlers can serve public fallbacks (e.g. trending recommendations).
 func OptionalAuthMiddleware(secret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -221,11 +218,9 @@ func UserIDFromContext(ctx context.Context) string {
 }
 
 // VerifiedFromContext answers the question the two gated writes ask: is there an
-// authenticated user here, and has that account confirmed its e-mail?
-//
-// `present` is false for an unauthenticated request — which internal callers and
-// tests legitimately are — and the caller must then decide for itself; the gate
-// is about a KNOWN, unverified person, not about the absence of a token.
+// authenticated user here, and has that account confirmed its e-mail? `present` is
+// false for an unauthenticated request — which internal callers and tests
+// legitimately are — and the caller must then decide for itself.
 func VerifiedFromContext(ctx context.Context) (present, verified bool) {
 	u, ok := UserFromContext(ctx)
 	if !ok || u == nil {
