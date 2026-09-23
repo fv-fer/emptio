@@ -9,7 +9,7 @@ SERVICE_DBS := auth-service:auth listings:listings search-service:search \
                notification-service:notifications
 TOPICS := listings.created listings.updated listings.status_changed listings.reported listings.reservation_changed sales.confirmed user.viewed users.created users.updated media.processed messages.created trust.flagged trust.category_suggested taxonomy.changed notifications.requested search_alert_matched listing_available search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq auth-service-dlq notification-service-dlq notification-service-alerts-dlq notification-service-users-dlq notification-service-listing-available-dlq messaging-service-reservations-dlq
 
-.PHONY: check-layers comment-density up down clean clean-cache db-reset migrate migrate-status migrate-down migrate-new ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas sms-dev build run maps maps-assets
+.PHONY: check-layers check-nouns comment-density up down clean clean-cache db-reset migrate migrate-status migrate-down migrate-new ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas sms-dev build run maps maps-assets
 
 up: maps-assets ## start all infra + services (incl. the map tiles), then create databases + topics
 	@# Infra first, and the databases before anything else starts: the migrate
@@ -208,6 +208,22 @@ comment-density: ## comment lines as a share of production code, per module (tar
 	@# fixtures, which is a different job.
 	@printf "%-30s %8s %8s %8s\n" module comment code density; \
 	tc=0; tk=0; 	for m in internal/go $(SERVICES); do 	  files=$$(find "$$m" -name '*.go' ! -name '*_test.go' ! -path '*/tests/*'); 	  [ -n "$$files" ] || continue; 	  c=$$(cat $$files | grep -c '^[[:space:]]*//'); 	  k=$$(cat $$files | grep -v '^[[:space:]]*//' | grep -cve '^[[:space:]]*$$'); 	  tc=$$((tc + c)); tk=$$((tk + k)); 	  awk -v m="$$m" -v c="$$c" -v k="$$k" 'BEGIN { printf "%-30s %8d %8d %7.1f%%\n", m, c, k, 100*c/(c+k) }'; 	done; 	awk -v c="$$tc" -v k="$$tk" 'BEGIN { printf "%-30s %8d %8d %7.1f%%\n", "TOTAL", c, k, 100*c/(c+k) }'
+
+check-nouns: ## fail when a file under internal/ is named for a KIND instead of a noun
+	@# One file per noun, and the noun is the same at every layer (AGENTS.md). A file
+	@# named for a kind is the file that grows: crud.go reached 1,402 lines because
+	@# it was the only allowed home for a new query. The four load-bearing names
+	@# (repository/postgres.go, repository/sql.go, handler/http.go) are not on this
+	@# list on purpose.
+	@bad=$$(find services/*/internal -name '*.go' ! -name '*_test.go' \
+	  \( -name 'model.go' -o -name 'crud.go' -o -name 'service.go' -o -name 'repository.go' \
+	     -o -name 'types.go' -o -name 'helpers.go' -o -name 'utils.go' -o -name 'misc.go' \
+	     -o -name 'common.go' -o -name 'store.go' -o -name 'handlers.go' \) 2>/dev/null); \
+	if [ -n "$$bad" ]; then \
+	  echo "named for a kind, not a noun (see the AGENTS.md repository rule):"; \
+	  echo "$$bad" | sed 's/^/    /'; exit 1; \
+	fi; \
+	echo "check-nouns: every internal/ file is named for a noun"
 
 check-layers: ## fail when a layer imports across a boundary it must not (model never imports service, ...)
 	@# One direction per layer: model knows nothing below it, repository knows

@@ -153,3 +153,5 @@ jobs:
           done
       - name: layer boundaries
         run: make check-layers
+      - name: file names are nouns, not kinds
+        run: make check-nouns
