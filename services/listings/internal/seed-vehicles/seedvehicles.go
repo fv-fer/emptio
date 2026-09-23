@@ -1,26 +1,9 @@
-// Package seedvehicles loads the manufacturer/model catalogs into the
-// listings database (manufacturers → models → engines + the
-// category_manufacturers mapping that decides which manufacturers apply to
-// which category). All seed files are per-category model catalogs, both
-// idempotent:
+// Package seedvehicles loads the manufacturer/model catalogs into the listings database
+// (manufacturers → models → engines + the category_manufacturers mapping).
 //
-//   - seed/catalogs/<categoryId>/*.json.enc — one file per manufacturer per
-//     category, for categories whose sellers pick a model (cars, phones,
-//     laptops). The file's DIRECTORY pins the category (UpsertForCategory),
-//     so a manufacturer spanning several categories — Apple → phones +
-//     laptops — simply ships one model file per category. Engine rows are
-//     created whenever a file carries generations/engines, which today only
-//     cars files do; models-only files create none.
-//
-// Categories that only need a brand/manufacturer picker (televisions, tools,
-// white goods, ...) ship NO model files: the curated
-// category_manufacturers mapping alone registers their manufacturers
-// (UpsertCategoryManufacturers creates rows for brands without files).
-//
-// Every model row carries its category_id, so model lists always resolve per
-// category. The seed files are decrypted on the fly with the SEED_PASSPHRASE
-// passphrase; run via `make seed-vehicles` (scripts/seed-vehicles), a
-// SEPARATE seeder from seed-taxonomy (locations + categories + attributes).
+// Both seeders are idempotent, and a catalog file's DIRECTORY pins its category, so a
+// manufacturer spanning several categories (Apple → phones + laptops) ships one file per
+// category. The normalization rules are in docs/flows/listing-lifecycle.md.
 package seedvehicles
 
 import (
@@ -37,10 +20,9 @@ import (
 
 // ── seed file shapes ────────────────────────────────────────────────────────
 
-// EngineFile is one seed file: a group holding one or more makes. Per-make
-// car files trimmed from the ODbL vehicle-makes-models dataset (see
-// seed/README.md) carry generations/engines; the curated phones/laptops
-// catalogs carry models only.
+// EngineFile is one seed file: a group holding one or more makes. Per-make car files
+// trimmed from the ODbL vehicle-makes-models dataset carry generations/engines; the
+// curated phones/laptops catalogs carry models only.
 type EngineFile struct {
 	Group string       `json:"group"`
 	Makes []SourceMake `json:"makes"`
@@ -119,12 +101,9 @@ func ParseCategoryManufacturers(data []byte) (CategoryManufacturers, error) {
 	return cm, nil
 }
 
-// SeedPaths lists the canonical files of one seed directory (e.g.
-// seed/catalogs/cars): one path per catalog entry. The encrypted
-// *.json.enc is canonical; a plaintext *.json next to it is only an editing
-// leftover and must not be processed twice (decrypting it would double every
-// stat and could diverge from the committed ciphertext). Sorted for
-// deterministic seeding.
+// SeedPaths lists the canonical files of one seed directory. The encrypted
+// *.json.enc is canonical; a plaintext *.json next to it is only an editing leftover
+// and must not be processed twice. Sorted for deterministic seeding.
 func SeedPaths(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -153,17 +132,11 @@ func SeedPaths(dir string) ([]string, error) {
 	return paths, nil
 }
 
-// UpsertForCategory loads one catalog file idempotently (one transaction per
-// file). Every model row is pinned to the given marketplace category, which
-// mirrors the seed directories (seed/catalogs/<categoryId>/*.json.enc) where
-// the directory IS the category — manufacturers spanning several categories
-// (Apple → phones + laptops) simply ship one model file per category. Engine
-// rows are created whenever the file carries generations/engines (today only
-// cars files do); models-only entries create no engine rows. Engine column
-// values are normalized: fuel/gearbox/drive_type hold the Croatian enum
-// strings from category_attributes (empty when the source value cannot be
-// mapped — the seller then picks manually), numbers are rounded to integers
-// where the attribute is integer-typed.
+// UpsertForCategory loads one catalog file idempotently (one transaction per file).
+// Every model row is pinned to the given marketplace category, mirroring the seed
+// directories where the directory IS the category. Engine values are normalized: the
+// Croatian enums from category_attributes, empty when the source cannot be mapped (the
+// seller then picks manually), numbers rounded where the attribute is integer-typed.
 func UpsertForCategory(ctx context.Context, pool *pgxpool.Pool, file EngineFile, categoryID string) (Stats, error) {
 	var stats Stats
 	tx, err := pool.Begin(ctx)
@@ -245,14 +218,12 @@ func UpsertForCategory(ctx context.Context, pool *pgxpool.Pool, file EngineFile,
 	return stats, nil
 }
 
-// UpsertCategoryManufacturers (re)loads the curated category mapping. For
-// every listed category the existing mapping is replaced by the file's list
-// (the file is the single source of truth); unknown categories are hard
-// errors. A listed manufacturer WITHOUT a model file anywhere (brand-only
-// categories — televisions, tools, white goods, ...) is registered here as a
-// manufacturers row on its own (group_name = category id); brands that came
-// from model files keep their file's group_name. The whole load runs in one
-// transaction.
+// UpsertCategoryManufacturers (re)loads the curated category mapping. For every listed
+// category the existing mapping is replaced by the file's list (the file is the single
+// source of truth); unknown categories are hard errors. A listed manufacturer WITHOUT a
+// model file anywhere (brand-only categories) is registered here as its own
+// manufacturers row, group_name = category id; brands from model files keep their
+// group_name. The whole load runs in one transaction.
 func UpsertCategoryManufacturers(ctx context.Context, pool *pgxpool.Pool, cm CategoryManufacturers) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -302,7 +273,6 @@ func UpsertCategoryManufacturers(ctx context.Context, pool *pgxpool.Pool, cm Cat
 //
 // The allowed strings below mirror the values lists in category_attributes.json
 // (motor-vehicles: fuel/gearbox/drive_type). Keep both in sync when editing.
-
 const (
 	FuelGasoline     = "Benzin"
 	FuelDiesel       = "Dizel"

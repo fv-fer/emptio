@@ -1,16 +1,10 @@
-// Command republish re-emits every live listing as a listings.updated event so
-// the search index picks up the coordinates the API currently resolves — today
-// the deterministic per-listing pin spread (docs/plans/listing-pins.md), later
-// a seller-placed or street-level pin.
+// Command republish re-emits every live listing as a listings.updated event so the search
+// index picks up the coordinates the API currently resolves.
 //
-// Why it is needed: a Meilisearch document (and the _geo the map pins and
-// _geoRadius filters read) only changes when a listing is published. Every
-// already-published listing therefore keeps its old point until it is
-// re-published — which is this tool. Run it after any change to how pins are
-// resolved (including a PinSpreadVersion bump). Idempotent: the consumer
-// upserts, so re-running is safe.
-//
-// Run via `make republish` (requires `make up`).
+// A Meilisearch document (and the _geo the map pins and _geoRadius filters read) only
+// changes when a listing is published, so an already-published listing keeps its old point
+// until it is re-published — which is this tool. Run it after any change to how pins are
+// resolved, including a PinSpreadVersion bump. Idempotent; run via `make republish`.
 package main
 
 import (

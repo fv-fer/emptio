@@ -14,41 +14,6 @@ func (s *Service) ListCategories(ctx context.Context) ([]model.Category, error) 
 	return s.repo.ListCategories(ctx)
 }
 
-func (s *Service) ListCities(ctx context.Context) ([]model.Location, error) {
-	return s.repo.ListCities(ctx)
-}
-
-// ListCounties returns the county rows (first level of the location drill).
-func (s *Service) ListCounties(ctx context.Context) ([]model.Location, error) {
-	return s.repo.ListCounties(ctx)
-}
-
-// ListNeighbourhoods returns the children of a location (a city's
-// neighbourhoods); unknown parents yield ErrNotFound so the API can answer 404.
-func (s *Service) ListNeighbourhoods(ctx context.Context, parentID string) ([]model.Location, error) {
-	exists, err := s.repo.LocationExists(ctx, parentID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	return s.repo.ListNeighbourhoods(ctx, parentID)
-}
-
-// validateLocation rejects an unknown location_id (neither a city nor a
-// neighbourhood in the unified locations table).
-func (s *Service) validateLocation(ctx context.Context, locationID string) error {
-	exists, err := s.repo.LocationExists(ctx, locationID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return sharederrors.ErrInvalidInput("unknown location_id")
-	}
-	return nil
-}
-
 // validateCategory rejects an unknown category_id and validates the listing's
 // attributes against the category's resolved (inherited) schema: required attributes
 // present, unknown keys rejected, values type-checked. A category with no registered
@@ -155,73 +120,4 @@ func (s *Service) CategoryAttributes(ctx context.Context, categoryID string) ([]
 		defs = []model.AttributeDef{}
 	}
 	return defs, nil
-}
-
-// CategoryManufacturers returns the vehicle-catalog manufacturers offered for a
-// category. Unknown categories yield ErrNotFound; a known category without a mapping
-// yields an empty list.
-func (s *Service) CategoryManufacturers(ctx context.Context, categoryID string) ([]model.Manufacturer, error) {
-	exists, err := s.repo.CategoryExists(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	ms, err := s.repo.ListCategoryManufacturers(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if ms == nil {
-		ms = []model.Manufacturer{}
-	}
-	return ms, nil
-}
-
-// ManufacturerModels returns the models of a manufacturer within one category — a
-// manufacturer can span several (Apple makes phones AND laptops), so model lists are
-// scoped by category. Unknown categories or manufacturers yield ErrNotFound.
-func (s *Service) ManufacturerModels(ctx context.Context, categoryID string, manufacturerID int64) ([]model.VehicleModel, error) {
-	exists, err := s.repo.CategoryExists(ctx, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	exists, err = s.repo.ManufacturerExists(ctx, manufacturerID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	ms, err := s.repo.ListManufacturerModels(ctx, categoryID, manufacturerID)
-	if err != nil {
-		return nil, err
-	}
-	if ms == nil {
-		ms = []model.VehicleModel{}
-	}
-	return ms, nil
-}
-
-// ModelEngines returns the engine variants of a model. Unknown models yield
-// ErrNotFound.
-func (s *Service) ModelEngines(ctx context.Context, modelID int64) ([]model.VehicleEngine, error) {
-	exists, err := s.repo.ModelExists(ctx, modelID)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, sharederrors.ErrNotFound
-	}
-	es, err := s.repo.ListModelEngines(ctx, modelID)
-	if err != nil {
-		return nil, err
-	}
-	if es == nil {
-		es = []model.VehicleEngine{}
-	}
-	return es, nil
 }

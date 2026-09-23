@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/fv-fer/emptio/services/listings/internal/repository"
-	"github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
-	"github.com/fv-fer/emptio/services/listings/internal/seed-vehicles"
+	seedtaxonomy "github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
+	seedvehicles "github.com/fv-fer/emptio/services/listings/internal/seed-vehicles"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

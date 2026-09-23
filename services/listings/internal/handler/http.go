@@ -77,22 +77,21 @@ type listingBody struct {
 	Street      string            `json:"street"`
 	Attributes  map[string]string `json:"attributes"`
 	ImageURLs   []string          `json:"image_urls"`
-	// Optional seller-placed point (docs/plans/listing-pins.md). Absent or null
-	// on both coordinates = no pin: the listing's marker falls back to the
-	// deterministic spread around its location centroid.
+	// Optional seller-placed point. Absent or null on both coordinates = no pin: the
+	// marker falls back to the deterministic spread around the location centroid.
 	PinLat    *float64 `json:"pin_lat"`
 	PinLon    *float64 `json:"pin_lon"`
 	PinSource string   `json:"pin_source"`
-	// DurationDays is the tier from GET /api/v1/listings/durations: 30, 60, 90
-	// or 0 for unlimited. Absent means the default (30 days), which is why it
-	// is a pointer: an explicit 0 is a real choice, not a missing key.
+	// The tier from GET /api/v1/listings/durations: 30, 60, 90 or 0 for unlimited.
+	// Absent means the default (30 days), which is why it is a pointer: an explicit 0
+	// is a real choice, not a missing key.
 	DurationDays *int `json:"duration_days"`
 }
 
-// patchBody is a TRUE partial update: every field is a pointer, so absent and
-// zero are different things. A published listing only accepts price_cents and
-// description (D5) — the rest are here so that re-sending one with its stored
-// value is a recognised no-op rather than an unknown key.
+// patchBody is a TRUE partial update: every field is a pointer, so absent and zero are
+// different things. A published listing only accepts price_cents and description — the
+// rest are here so that re-sending one with its stored value is a recognised no-op
+// rather than an unknown key.
 type patchBody struct {
 	Title        *string            `json:"title"`
 	Description  *string            `json:"description"`
@@ -173,17 +172,16 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, l)
 }
 
-// List is the public browse read: only the advertised listings (active, and
-// sold inside its grace window), newest first. ?limit= caps the page and
-// ?cursor_created_at=&cursor_id= walk to the next one (keyset paging, so the
-// cost of page 500 is the cost of page 1).
+// List is the public browse read: only the advertised listings, newest first.
+// ?limit= caps the page and ?cursor_created_at=&cursor_id= walk to the next one
+// (keyset paging, so page 500 costs what page 1 costs).
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	bq := model.BrowseQuery{
 		LocationID: q.Get("location_id"),
 		CategoryID: q.Get("category_id"),
-		// ?seller_id= is what a seller's public page reads: the same advertised
-		// listings anybody sees, narrowed to one person.
+		// ?seller_id= is what a seller's public page reads: the same advertised listings
+		// anybody sees, narrowed to one person.
 		SellerID: q.Get("seller_id"),
 		Now:      time.Now(),
 	}
@@ -202,9 +200,9 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		bq.IDs = ids
-		// The response order of an IN list is the database's; the caller asked
-		// for specific ids (a view history, in order), so keep its order here
-		// rather than making every caller re-sort.
+		// The response order of an IN list is the database's; the caller asked for
+		// specific ids (a view history, in order), so keep its order here rather than
+		// making every caller re-sort.
 		if bq.Limit < len(ids) {
 			bq.Limit = len(ids)
 		}
@@ -259,10 +257,10 @@ func orderByIDs(list []model.Listing, ids []string) []model.Listing {
 	return out
 }
 
-// Update handles PATCH /api/v1/listings/{id}: a partial edit that a published
-// listing only accepts for price_cents and description (D5). Anything else it
-// tries to change is a 409 carrying the sentence the UI shows; an identical
-// value is a no-op, so a retry is safe.
+// Update handles PATCH /api/v1/listings/{id}: a partial edit that a published listing
+// only accepts for price_cents and description. Anything else it tries to change is a
+// 409 carrying the sentence the UI shows; an identical value is a no-op, so a retry is
+// safe.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -332,11 +330,10 @@ func (h *Handler) Renew(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, l)
 }
 
-// Moderate handles PATCH /api/v1/listings/{id}/moderation — the one route in
-// the product a seller cannot call. It is mounted behind adminMiddleware inside
-// this service as well as at the gateway, because the service port is reachable
-// on the host network and "the gateway checks it" is not a security boundary
-// (D7b).
+// Moderate handles PATCH /api/v1/listings/{id}/moderation — the one route in the
+// product a seller cannot call. Mounted behind adminMiddleware inside this service as
+// well as at the gateway, because the service port is reachable on the host network and
+// "the gateway checks it" is not a security boundary.
 func (h *Handler) Moderate(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Action string `json:"action"`
@@ -354,10 +351,9 @@ func (h *Handler) Moderate(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, l)
 }
 
-// Sale handles POST /api/v1/listings/{id}/sale — the seller marks the listing
-// sold and, optionally, names the buyer they picked from the people who
-// messaged them. An absent/empty buyer_id means "sold to somebody else", which
-// is a first-class answer: plenty of sales happen over the phone.
+// Sale handles POST /api/v1/listings/{id}/sale — the seller marks the listing sold and,
+// optionally, names the buyer they picked from the people who messaged them. An
+// absent/empty buyer_id means "sold to somebody else", a first-class answer.
 func (h *Handler) Sale(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -380,10 +376,9 @@ func (h *Handler) Sale(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, l)
 }
 
-// ConfirmSale handles POST /api/v1/listings/{id}/confirm-sale: the buyer the
-// seller named confirms in the chat that the transaction happened. This is the
-// only thing that earns a verified sale; anybody who is not the named buyer gets
-// 403 (the listing is public, so a 404 would be theatre).
+// ConfirmSale handles POST /api/v1/listings/{id}/confirm-sale: the buyer the seller
+// named confirms in the chat that the transaction happened — the only thing that earns
+// a verified sale. Anybody else gets 403 (the listing is public, so a 404 is theatre).
 func (h *Handler) ConfirmSale(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -454,10 +449,9 @@ func (h *Handler) ReservationOptions(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, map[string][]model.ReservationOption{"options": h.svc.ReservationOptions()})
 }
 
-// Reservation handles GET /api/v1/listings/{id}/reservation: the listing's
-// hold as the CALLER sees it. It sits behind optional auth because the answer
-// has a viewer-shaped part (`mine`, `my_request`) and the listing page is a
-// server component that carries no token — the same reason MyReport exists.
+// Reservation handles GET /api/v1/listings/{id}/reservation: the listing's hold as the
+// CALLER sees it. Behind optional auth because the answer has a viewer-shaped part
+// (`mine`, `my_request`) and the listing page carries no token.
 func (h *Handler) Reservation(w http.ResponseWriter, r *http.Request) {
 	st, err := h.svc.ReservationState(r.Context(), sharedauth.UserIDFromContext(r.Context()), r.PathValue("id"))
 	if err != nil {
@@ -556,8 +550,7 @@ func (h *Handler) WithdrawReservation(w http.ResponseWriter, r *http.Request) {
 
 // SaveListing handles PUT /api/v1/me/saved-listings/{listingId}: 204, no body,
 // idempotent. The heart is optimistic, so pressing it twice must not look like a
-// failure — and a listing that does not exist is a 404 rather than a bookmark to
-// nothing.
+// failure.
 func (h *Handler) SaveListing(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -614,10 +607,9 @@ func (h *Handler) SavedListings(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, page)
 }
 
-// SavedIDs handles GET /api/v1/me/saved-listings/ids?ids=a,b,c: which of these
-// listings the caller has saved, and in what state each of them is. It is one
-// small request for a grid of forty cards, which is why it carries no card
-// fields.
+// SavedIDs handles GET /api/v1/me/saved-listings/ids?ids=a,b,c: which of these listings
+// the caller has saved, and in what state each is. One small request for a grid of forty
+// cards, which is why it carries no card fields.
 func (h *Handler) SavedIDs(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -643,14 +635,12 @@ func (h *Handler) SavedIDs(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, map[string][]model.SavedID{"ids": saved})
 }
 
-// SaveCounts handles GET /api/v1/listings/save-counts?ids=a,b,c: how many people
-// have saved each of these listings.
+// SaveCounts handles GET /api/v1/listings/save-counts?ids=a,b,c: how many people have
+// saved each of these listings.
 //
-// It is the saved-listing feature's only PUBLIC read, and the difference is the
-// whole point: SavedIDs above answers for the CALLER (their own bookmarks, behind
-// auth), this one answers for the LISTING — the same number for every reader,
-// which is what lets a grid of cards show how wanted an ad is without anyone
-// learning who wants it.
+// The saved-listing feature's only PUBLIC read: SavedIDs answers for the CALLER, this
+// one for the LISTING — the same number for every reader, which is what lets a grid show
+// how wanted an ad is without anyone learning who wants it.
 func (h *Handler) SaveCounts(w http.ResponseWriter, r *http.Request) {
 	var ids []string
 	if raw := r.URL.Query().Get("ids"); raw != "" {
@@ -696,11 +686,10 @@ func (h *Handler) Report(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSONStatus(w, rep, http.StatusCreated)
 }
 
-// MyReport handles GET /api/v1/listings/{id}/report (JWT): has THIS caller
-// already reported this listing? It is what the page reads to render
-// "Prijavljeno" instead of a button whose only possible answer is 409, and it is
-// deliberately its own route — the listing read is a server-side call with no
-// viewer token, so a flag there could never reach the browser.
+// MyReport handles GET /api/v1/listings/{id}/report (JWT): has THIS caller already
+// reported this listing? What the page reads to render "Prijavljeno" instead of a button
+// whose only possible answer is 409 — its own route, because the listing read is a
+// server-side call with no viewer token.
 func (h *Handler) MyReport(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -715,10 +704,9 @@ func (h *Handler) MyReport(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, map[string]bool{"reported": reported})
 }
 
-// Reports handles GET /api/v1/listings/{id}/reports (JWT + ADMIN at the route,
-// see cmd/main.go). It is the moderator's read: the reasons people gave, in
-// their own words, newest first. A report outlives its listing on purpose —
-// deleting the ad must not delete the evidence.
+// Reports handles GET /api/v1/listings/{id}/reports (JWT + ADMIN at the route): the
+// moderator's read, the reasons people gave in their own words, newest first. A report
+// outlives its listing on purpose — deleting the ad must not delete the evidence.
 func (h *Handler) Reports(w http.ResponseWriter, r *http.Request) {
 	reports, err := h.svc.Reports(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -728,8 +716,7 @@ func (h *Handler) Reports(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, reports)
 }
 
-// View handles POST /api/v1/listings/{id}/view (JWT). Records the view via a
-// user.viewed event; returns 204 with no body.
+// View handles POST /api/v1/listings/{id}/view (JWT). Records the view; returns 204.
 func (h *Handler) View(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -743,8 +730,8 @@ func (h *Handler) View(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Mine handles GET /api/v1/me/listings (JWT): the caller's own listings
-// (every status, newest first) with their unique-view counters.
+// Mine handles GET /api/v1/me/listings (JWT): the caller's own listings (every status,
+// newest first) with their unique-view counters.
 func (h *Handler) Mine(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -796,10 +783,8 @@ func (h *Handler) CategoryManufacturers(w http.ResponseWriter, r *http.Request) 
 }
 
 // ManufacturerModels is a public vehicle-catalog endpoint: the models of one
-// manufacturer inside one category (GET
-// /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models). A
-// manufacturer can span several categories, so the category is part of the
-// route. Unknown categories/manufacturers → 404.
+// manufacturer inside one category. A manufacturer can span several categories, so the
+// category is part of the route. Unknown categories/manufacturers → 404.
 func (h *Handler) ManufacturerModels(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("manufacturerId"), 10, 64)
 	if err != nil {

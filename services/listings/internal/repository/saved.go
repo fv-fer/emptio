@@ -13,27 +13,18 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// The saved-listing queries. The struct, the constructor and the schema live in
-// postgres.go; the reservation queries are in reservations.go.
+// The saved-listing queries; the struct, constructor and schema live in postgres.go.
 //
-// There is no visibility predicate anywhere below, and that is deliberate rather
-// than lax: the caller's own saved ids ARE the filter, and a listing somebody
-// saved is one they have already seen. What this read must NOT become is a way
-// to see a listing the public reads hide — which is why nothing here is
-// reachable with somebody else's id, and why the saved page renders `state`
-// instead of pretending a removed listing is still for sale.
+// There is no visibility predicate anywhere below, deliberately: the caller's own
+// saved ids ARE the filter, and nothing here is reachable with somebody else's id.
+// The saved page renders `state` rather than pretending a removed listing is for sale.
+// See docs/flows/listing-lifecycle.md.
 
-// InsertSaved records one bookmark, idempotently. It answers whether this call
-// is what created it, because the caller needs to tell "already saved" (a 204,
-// the button was pressed twice) from "refused" (the account is at its cap).
-//
-// The cap is applied INSIDE the statement rather than by a count and an insert:
-// two taps in flight would otherwise both pass the check. `limit <= 0` means no
-// cap.
-//
-// A listing that does not exist is a foreign-key violation (23503) and reports
-// as a not-found: a bookmark pointing at nothing is a broken row, not a
-// silently-accepted one.
+// InsertSaved records one bookmark, idempotently, answering whether this call created it
+// — the caller must tell "already saved" (a 204) from "refused" (the account is at its
+// cap). The cap is applied INSIDE the statement, since two taps in flight would otherwise
+// both pass a separate check. A listing that does not exist is a 23503, reported as
+// not-found: a bookmark pointing at nothing is a broken row. `limit <= 0` means no cap.
 func (r *PostgresRepository) InsertSaved(ctx context.Context, userID, listingID string, limit int) (bool, error) {
 	var out string
 	err := r.pool.QueryRow(ctx,
@@ -69,9 +60,8 @@ func (r *PostgresRepository) DeleteSaved(ctx context.Context, userID, listingID 
 }
 
 // SavedByUser reports whether one listing is in this account's bookmarks. It is
-// the second half of InsertSaved's answer (did it fail because of the cap, or
-// because it was already saved), and the caller only reaches for it in the
-// branch where the insert did nothing.
+// the second half of InsertSaved's answer (cap, or already saved) and the caller
+// only reaches for it where the insert did nothing.
 func (r *PostgresRepository) SavedByUser(ctx context.Context, userID, listingID string) (bool, error) {
 	var exists bool
 	if err := r.pool.QueryRow(ctx,
@@ -82,19 +72,13 @@ func (r *PostgresRepository) SavedByUser(ctx context.Context, userID, listingID 
 	return exists, nil
 }
 
-// ListSaved returns one keyset page of an account's saved listings, most
-// recently saved first.
+// ListSaved returns one keyset page of an account's saved listings, most recently saved
+// first. The read is the ordinary JOIN read — same column list, same scanListing, same
+// resolved pins — so a saved card carries what any other listing payload carries; the
+// cursor is (saved_at, listing_id) because that is this page's order.
 //
-// The read is the ordinary JOIN read — the same column list, the same
-// scanListing, the same resolved pins and display names as `List` and
-// `ListBySeller` — so a saved card carries exactly what any other listing
-// payload carries. The cursor is (saved_at, listing_id) rather than
-// (created_at, id): the page is ordered by when the person saved it, so that is
-// what has to be compared.
-//
-// One extra column rides at the FRONT of the select list (the row's saved_at),
-// which is why the rows go through savedRow rather than straight into
-// scanListing: the listing's own column order must not move for this.
+// One extra column rides at the FRONT of the select list, which is why the rows go
+// through savedRow: the listing's own column order must not move for this.
 func (r *PostgresRepository) ListSaved(ctx context.Context, userID string, limit int, before *time.Time, beforeID string) ([]model.SavedListing, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT s.saved_at, `+listingSelectCols+`
@@ -134,19 +118,13 @@ func (s *savedRow) Scan(dest ...any) error {
 	return s.rows.Scan(append([]any{s.savedAt}, dest...)...)
 }
 
-// SaveCounts answers the one question about bookmarks that is NOT the account's
-// own: how many people have saved each of these listings.
+// SaveCounts answers the one question about bookmarks that is NOT the account's own: how
+// many people have saved each of these listings.
 //
-// It counts ROWS rather than reading a counter column, and that is the whole
-// design: a heart count is a public number that a card, a listing page and the
-// search index would each be showing a copy of, and copies drift. `saved_listings`
-// is the only place a save exists, so this is the only place the number comes
-// from — and `idx_saved_listings_listing` already serves exactly this shape.
-//
-// The ids are the ORDER and the universe, not a filter: `unnest` gives back one
-// row per id asked about, LEFT JOINed to the grouped counts, so a listing nobody
-// has saved answers 0 instead of being missing. A client can therefore zip the
-// answer straight onto the cards it asked about, with no map and no default.
+// It counts ROWS rather than reading a counter column, and that is the design: a heart
+// count is a public number a card, a listing page and the search index would each hold a
+// copy of, and copies drift. The ids are the ORDER and the universe, not a filter — a
+// listing nobody has saved answers 0 rather than being missing.
 func (r *PostgresRepository) SaveCounts(ctx context.Context, listingIDs []string) (map[string]int64, error) {
 	if len(listingIDs) == 0 {
 		return map[string]int64{}, nil
@@ -180,10 +158,9 @@ func (r *PostgresRepository) SaveCounts(ctx context.Context, listingIDs []string
 	return out, rows.Err()
 }
 
-// SavedIDs answers "which of these listings are saved, and what state is each
-// in" for the ids a grid is already rendering. It never returns a row that is
-// not the caller's, which is the whole point: the ids come from the client, and
-// the user id is what filters them.
+// SavedIDs answers "which of these listings are saved, and what state is each in"
+// for the ids a grid is already rendering. It never returns a row that is not the
+// caller's, which is the point: the ids come from the client.
 func (r *PostgresRepository) SavedIDs(ctx context.Context, userID string, listingIDs []string) (map[string]string, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT s.listing_id, l.status, l.expires_at, l.paused_until, l.reserved_until
@@ -214,14 +191,10 @@ func (r *PostgresRepository) SavedIDs(ctx context.Context, userID string, listin
 
 // SavedUserIDs answers the fan-out's one question: who saved this listing?
 //
-// It is the reason the saved-listing rows live in this database rather than in
-// search-service: this service is the only one that knows both that a hold ended
-// AND who was waiting for the listing to come back. Newest save first, so a
-// truncated batch reaches the people who cared most recently.
-//
-// The person who HELD the listing is left out: they acted, the savers were
-// waiting, and "it is available again" addressed to somebody who just let it go
-// is noise. limit <= 0 means no cap.
+// It is why the saved-listing rows live in this database: this service is the only
+// one that knows both that a hold ended AND who was waiting for the listing to come
+// back. Newest save first, so a truncated batch reaches the people who cared most
+// recently. The person who HELD the listing is left out. limit <= 0 means no cap.
 func (r *PostgresRepository) SavedUserIDs(ctx context.Context, listingID string, limit int, excludeUserID string) ([]string, error) {
 	if limit <= 0 {
 		limit = 1000

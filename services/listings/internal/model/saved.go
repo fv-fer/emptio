@@ -4,16 +4,10 @@ import "time"
 
 // Saving a listing: a signed-in account keeps a listing for later.
 //
-// The rows live in THIS service, beside the listings they point at, and that is
-// the decision the whole feature turns on. A saved SEARCH is a query — its
-// vocabulary is search-service's, and its alerts can only come from the index
-// sweep. A saved LISTING is a reference to a listing, and everything the saved
-// page must render (the six states, the derived state, what a stranger may see
-// of a removed row, the hold) is this service's knowledge. The index is built
-// not to answer "show me this listing anyway": it deletes removed documents and
-// filters the other hidden states out of every query — so the saved page reads
-// the same JOIN every other listing read uses, and nothing gains a way to look
-// past the filter.
+// The rows live in THIS service, beside the listings they point at: a saved SEARCH is a
+// query (search-service's vocabulary, its index sweep) while a saved LISTING is a
+// reference, read through the same JOIN every other listing read uses.
+// See docs/flows/listing-lifecycle.md.
 
 // SavedListing is one row of the saved page: the listing exactly as any other
 // read returns it (state and card_attrs included), plus when it was saved — the
@@ -33,10 +27,9 @@ type SavedPage struct {
 // SavedID is one entry of the saved-ids answer: which of the ids a grid is
 // rendering are already saved, and what state each of them is in.
 //
-// The endpoint exists so a page of forty cards can draw forty hearts from ONE
-// request instead of forty, which is why the payload carries no card fields —
-// the client already has the cards, it only needs to know which hearts are
-// filled.
+// It exists so a page of forty cards can draw forty hearts from ONE request,
+// which is why the payload carries no card fields — the client already has the
+// cards, it only needs to know which hearts are filled.
 type SavedID struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
@@ -45,10 +38,9 @@ type SavedID struct {
 // SaveCount is how many people have saved one listing — the number beside the
 // heart on a card.
 //
-// It is PUBLIC, unlike everything else about bookmarks: who saved a listing is
-// nobody's business, how many people did is the listing's own standing, and it
-// is the same number for every reader. That is also why it is not part of
-// SavedID above: that answer is the CALLER's, this one is everybody's.
+// PUBLIC, unlike everything else about bookmarks: who saved a listing is nobody's
+// business, how many did is the listing's own standing. That is also why it is not
+// part of SavedID — that answer is the CALLER's, this one is everybody's.
 type SaveCount struct {
 	ID    string `json:"id"`
 	Saves int64  `json:"saves"`

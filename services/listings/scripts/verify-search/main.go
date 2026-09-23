@@ -1,21 +1,10 @@
-// Command verify-search checks that the search index still mirrors the listings
-// table, by counting.
+// Command verify-search checks that the search index still mirrors the listings table, by
+// counting: the index keeps exactly ONE document per listing that is not `removed`, so per
+// root category the document count must equal the non-removed listings in its subtree.
+// Fewer means a lost publish or an eager delete; more means documents for listings that no
+// longer exist.
 //
-// The projection is deliberately shaped so that this check is possible: the
-// index keeps exactly ONE document per listing that is not `removed` — a paused,
-// expired or suspended listing is hidden by a filter, not deleted (D6). So for
-// every root category the number of index documents must equal the number of
-// non-removed listings in that category's subtree. Fewer documents than rows
-// means a publish was lost or a delete was too eager; more means documents for
-// listings that no longer exist.
-//
-// This is the reconciliation layer under the two that keep expiry honest: the
-// deadline decides visibility at query time (always right, even with every
-// worker down), the sweeper makes the stored status agree, and this says out
-// loud when the index has drifted.
-//
-// Run via `make verify-search` (requires `make up`). Exit code 1 on a mismatch,
-// so it can gate a release.
+// Run via `make verify-search`. Exit code 1 on a mismatch, so it can gate a release.
 package main
 
 import (
@@ -35,9 +24,8 @@ import (
 )
 
 // indexPrefix mirrors the search consumer's per-category index naming
-// (listings_<root category id>). It is duplicated rather than imported: the
-// consumer lives in another service, and this tool's whole job is to check that
-// the two agree.
+// (listings_<root category id>). Duplicated rather than imported: the consumer lives in
+// another service, and this tool's whole job is to check that the two agree.
 const indexPrefix = "listings_"
 
 func main() {
@@ -84,10 +72,9 @@ func main() {
 		}
 		fmt.Printf("%-28s %8d %8d  %s\n", index, rows, docs, mark)
 	}
-	// The legacy fallback index holds documents whose category was unknown when
-	// the event arrived (bootstrap ordering). It is reported but never counted
-	// as a mismatch: a listing that later lands in its category index has a
-	// document in both until the fallback is pruned.
+	// The legacy fallback index holds documents whose category was unknown when the event
+	// arrived (bootstrap ordering). Reported but never counted as a mismatch: a listing
+	// that later lands in its category index has a document in both until it is pruned.
 	if docs, err := documentCount(ctx, client, *meili, *apiKey, "listings"); err == nil && docs > 0 {
 		fmt.Printf("%-28s %8s %8d  legacy fallback index\n", "listings", "-", docs)
 	}

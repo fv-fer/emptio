@@ -1,12 +1,10 @@
 // Command sweep runs one expiry pass over the listings table and exits.
 //
-// The service sweeps on a ticker (LISTINGS_SWEEP_INTERVAL, default 60 s); this
-// is the same pass, once, on demand — so verifying that expiry works never
-// means waiting for a deadline or for the next tick. It flips what is due
-// (`active` → `expired`, and holidays that ended `paused` → `active`), then
-// publishes the change for each affected listing so the search index follows.
+// The service sweeps on a ticker; this is the same pass, once, on demand — so verifying
+// that expiry works never means waiting for a deadline or the next tick. It flips what is
+// due and publishes the change for each affected listing so the search index follows.
 //
-// Run via `make sweep` (requires `make up`).
+// Run via `make sweep`.
 package main
 
 import (

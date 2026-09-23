@@ -1,11 +1,8 @@
-// Command seed-taxonomy loads the canonical category + attribute schema
-// definitions (seed/category_attributes.json.enc) and the canonical location
-// hierarchy (seed/locations.json.enc) into the listings database, and
-// publishes a taxonomy.changed event so downstream consumers (search) learn
-// the per-category attribute schemas.
-//
-// The seed files are AES-GCM encrypted at rest (seedencrypt); the passphrase
-// comes from SEED_PASSPHRASE (root .env, never committed).
+// Command seed-taxonomy loads the canonical category + attribute schema definitions
+// (seed/category_attributes.json.enc) and the canonical location hierarchy
+// (seed/locations.json.enc) into the listings database, and publishes a taxonomy.changed
+// event. The seed files are AES-GCM encrypted at rest; the passphrase comes from
+// SEED_PASSPHRASE (root .env, never committed).
 package main
 
 import (
@@ -16,7 +13,7 @@ import (
 	"os"
 
 	"github.com/fv-fer/emptio/internal/pkg/seedencrypt"
-	"github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
+	seedtaxonomy "github.com/fv-fer/emptio/services/listings/internal/seed-taxonomy"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -66,10 +63,9 @@ func main() {
 	}
 	fmt.Printf("seeded %d categories\n", len(cats))
 
-	// Converge: drop categories the seed file no longer defines (removed or
-	// renamed categories) so re-runs converge to the file's content. A
-	// category is kept while data still references it (listings rows, model
-	// catalogs, child categories — stale children are removed first).
+	// Converge: drop categories the seed file no longer defines, so re-runs converge to
+	// the file's content. A category is kept while data still references it (listings
+	// rows, model catalogs, child categories — stale children are removed first).
 	if err := pruneStaleCategories(ctx, pool, cats); err != nil {
 		log.Fatalf("prune stale categories: %v", err)
 	}
@@ -81,13 +77,11 @@ func main() {
 		fmt.Printf("seeded %d locations\n", len(locs))
 	}
 
-	// Publish the DATABASE's category list, not the file's. A category the file
-	// no longer defines is kept while listings reference it — and if the
-	// snapshot omitted it, the search consumer could not route its documents:
-	// they would quietly land in the legacy fallback index and disappear from
-	// category search (found exactly that way: one listing in a kept category,
-	// 35 rows against 34 documents). The file stays the authority on attributes;
-	// the database is the authority on what exists.
+	// Publish the DATABASE's category list, not the file's. A category the file no longer
+	// defines is kept while listings reference it, and a snapshot that omitted it would
+	// leave the search consumer unable to route its documents — they land quietly in the
+	// legacy fallback index and vanish from category search. The file stays the authority
+	// on attributes; the database is the authority on what exists.
 	snapshot, err := seedtaxonomy.ListCategories(ctx, pool)
 	if err != nil {
 		log.Fatalf("read categories for the snapshot: %v", err)
@@ -109,11 +103,10 @@ func envOr(key, def string) string {
 	return def
 }
 
-// pruneStaleCategories deletes categories missing from the seed file,
-// deepest-first (a stale parent goes only after its stale children), after
-// cleaning their category_attributes and category_manufacturers rows (both
-// FK to categories with no cascade). Categories still referenced by listing
-// rows or model catalogs are kept and reported.
+// pruneStaleCategories deletes categories missing from the seed file, deepest-first (a
+// stale parent goes only after its stale children), after cleaning their
+// category_attributes and category_manufacturers rows (both FK to categories with no
+// cascade). Categories still referenced by listing rows or model catalogs are kept.
 func pruneStaleCategories(ctx context.Context, pool *pgxpool.Pool, cats []seedtaxonomy.CategoryDef) error {
 	keep := make([]string, 0, len(cats))
 	for _, c := range cats {

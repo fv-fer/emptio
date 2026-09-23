@@ -1,16 +1,13 @@
 package model
 
-// Street is one named street of a city, derived from the OpenStreetMap extract
-// by `make maps-streets` and loaded by `make load-streets`
-// (docs/plans/listing-pins.md, stage P2). It is the vocabulary the sell page
-// suggests street names from, and the thing a typed street resolves against —
-// there is no geocoder in the stack.
+// Street is one named street of a city, derived from the OpenStreetMap extract by
+// `make maps-streets` and loaded by `make load-streets`: the vocabulary the sell page
+// suggests from and what a typed street resolves against — there is no geocoder in the
+// stack. See docs/flows/listing-lifecycle.md.
 //
-// NameNorm is the matching form of Name (lower-case, unaccented, collapsed
-// whitespace) computed by Postgres on insert, so a seller may type
-// "crnomerec" for "Črnomerec" and still land on the right street. Lat/Lon are
-// the point at half the street's polyline length: a better "where is this
-// street" answer than a bounding-box centre.
+// NameNorm is the matching form of Name (lower-case, unaccented, collapsed whitespace)
+// computed by Postgres on insert, so "crnomerec" lands on "Črnomerec". Lat/Lon are the
+// point at half the street's polyline length, a better answer than a bbox centre.
 type Street struct {
 	ID string `json:"id"`
 	// CityID is the seeded `locations` row the street was assigned to (a city,

@@ -12,30 +12,20 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// The reservation queries. The struct, the constructor and the schema live in
-// postgres.go; the saved-listing queries are in saved.go.
+// The reservation queries; saved.go holds the saved-listing ones and postgres.go the
+// struct, constructor and schema.
 //
-// Three rules shape every statement here, and they are the same three the
-// lifecycle transitions follow:
-//
-//   - ONE statement per transition, whose WHERE clause names the state it
-//     expects to find. Two writers on the same row (two buyers asking at once,
-//     the seller accepting while the sweeper runs) then serialise instead of
-//     losing an update, and a retry is harmless.
-//   - The deadline is computed by the DATABASE clock wherever it is compared
-//     (D3), so `ends_at` and the comparison that ends it come from one clock.
-//     Callers may PIN that clock for a test, never set it.
-//   - The row is the truth for WHO, `listings.reserved_until` is the truth for
-//     WHEN — and the two are written in the SAME statement, because a row that
-//     says `active` on a listing whose column is empty is a listing that reads
-//     as available while nobody may write on it.
+// Three rules shape every statement here: one statement per transition, its WHERE
+// naming the state it expects; the deadline computed by the DATABASE clock wherever it
+// is compared; and the row written together with `listings.reserved_until` in the SAME
+// statement, or a listing reads as available while nobody may write on it.
+// See docs/flows/listing-lifecycle.md.
 const reservationCols = `id, listing_id, seller_id, buyer_id, days, status, reason, source, price_cents,
 	requested_at, decided_at, ends_at, created_at, updated_at`
 
-// reservationColsQ is the same list qualified with the alias `res`, for the
-// RETURNING clause of an UPDATE that also reads FROM another table (a CTE of the
-// rows to touch). There an unqualified `id` is ambiguous between the row and its
-// CTE, and Postgres refuses the whole statement.
+// reservationColsQ is the same list qualified with the alias `res`, for an
+// UPDATE ... FROM another table: there an unqualified `id` is ambiguous between
+// the row and its CTE, and Postgres refuses the whole statement.
 const reservationColsQ = `res.id, res.listing_id, res.seller_id, res.buyer_id, res.days, res.status, res.reason, res.source, res.price_cents,
 	res.requested_at, res.decided_at, res.ends_at, res.created_at, res.updated_at`
 
@@ -55,9 +45,7 @@ func scanReservation(row pgx.Row) (*model.Reservation, error) {
 
 // CreateReservation inserts one ask. The two partial unique indexes are the
 // database's own answer to "one hold per listing, one pending ask per buyer per
-// listing": the service checks first (so the person gets a sentence rather than
-// a constraint name), and a 23505 here is the race it lost, reported as the
-// conflict it is.
+// listing": the service checks first, so a 23505 here is the race it lost.
 func (r *PostgresRepository) CreateReservation(ctx context.Context, res *model.Reservation) error {
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO listing_reservations
@@ -85,10 +73,9 @@ func (r *PostgresRepository) GetReservation(ctx context.Context, id string) (*mo
 		`SELECT `+reservationCols+` FROM listing_reservations WHERE id = $1`, id))
 }
 
-// ActiveReservation returns the one hold that is running on a listing, or nil.
-// At most one row can match — that is what uq_reservations_active is for — and
-// the ORDER BY is there to make the query deterministic anyway rather than to
-// pick a winner.
+// ActiveReservation returns the one hold running on a listing, or nil. At most one
+// row can match — that is what the partial unique index is for — and the ORDER BY
+// only makes the query deterministic.
 func (r *PostgresRepository) ActiveReservation(ctx context.Context, listingID string) (*model.Reservation, error) {
 	return scanReservation(r.pool.QueryRow(ctx,
 		`SELECT `+reservationCols+` FROM listing_reservations
@@ -145,10 +132,8 @@ func (r *PostgresRepository) CountPendingReservations(ctx context.Context, listi
 
 // AcceptReservation turns one request into the running hold, and writes the
 // deadline onto the listing, in ONE statement. The `candidate` CTE is the guard:
-// the request must still be pending AND the listing must still be on offer at
-// that instant, so an acceptance that arrives a moment after the ad sold or
-// expired changes nothing and reports "not applied" (the service answers 409)
-// instead of freezing a listing nobody can buy.
+// the request must still be pending AND the listing still on offer at that instant,
+// so an acceptance arriving a moment after the ad sold or expired changes nothing.
 //
 // now is nil in production (the database clock decides) and pinned by tests.
 func (r *PostgresRepository) AcceptReservation(ctx context.Context, id string, endsAt time.Time, now *time.Time) (*model.Reservation, bool, error) {
@@ -190,12 +175,11 @@ func (r *PostgresRepository) AcceptReservation(ctx context.Context, id string, e
 
 // CloseReservation closes one live row: the seller declining an ask, the buyer
 // withdrawing one, or the seller ending their own hold. WHICH of those it was is
-// the caller's decision (the status, the reason, and the statuses it may move
-// from) — that is a business rule, and this is a guarded statement.
+// the caller's decision (status, reason, allowed source statuses) — this is a
+// guarded statement.
 //
-// When the row may have been the running hold (clearHold), the listing's
-// deadline is cleared in the SAME statement: the row and the column must never
-// disagree, or a listing reads as held while anybody may write on it.
+// When the row may have been the running hold, the listing's deadline is cleared in
+// the SAME statement: the two must never disagree.
 func (r *PostgresRepository) CloseReservation(ctx context.Context, id, status, reason string, from []string, clearHold bool) (*model.Reservation, bool, error) {
 	query := `WITH closed AS (
 		   UPDATE listing_reservations
@@ -223,9 +207,8 @@ func (r *PostgresRepository) CloseReservation(ctx context.Context, id, status, r
 }
 
 // ClosePendingReservations auto-declines every OTHER unanswered request on a
-// listing once one of them has been accepted (D6: many requests, one hold). It
-// returns the rows it closed, because each of them is a buyer waiting for an
-// answer who is about to get one.
+// listing once one of them has been accepted: many requests, one hold. It returns
+// the rows it closed, because each is a buyer waiting for an answer about to get one.
 func (r *PostgresRepository) ClosePendingReservations(ctx context.Context, listingID, keepID, status, reason string) ([]model.Reservation, error) {
 	rows, err := r.pool.Query(ctx,
 		`UPDATE listing_reservations
@@ -240,8 +223,8 @@ func (r *PostgresRepository) ClosePendingReservations(ctx context.Context, listi
 
 // EndHoldsForListing ends every live row of one listing, for a listing that has
 // left the board (sold, expired, paused, suspended or removed). A hold on an ad
-// nobody can buy is not a hold — and this is what the callers use to say so the
-// moment it happens rather than when the next sweep notices.
+// nobody can buy is not a hold. This is what callers use to say so the moment it
+// happens, rather than when the next sweep notices.
 func (r *PostgresRepository) EndHoldsForListing(ctx context.Context, listingID, reason string) ([]model.Reservation, error) {
 	rows, err := r.pool.Query(ctx,
 		`WITH ended AS (
@@ -264,14 +247,12 @@ func (r *PostgresRepository) EndHoldsForListing(ctx context.Context, listingID, 
 // ── the sweeper's three reservation passes ─────────────────────────────────
 //
 // The sweeper does NOT end a hold: every reader compares ends_at against its own
-// clock, so the hold is over the second the deadline passes with every worker
-// down. What the sweeper does is make the ROW agree with that, and publish the
-// fact — which is what the letters and the messaging projection are built on.
+// clock. What it does is make the ROW agree and publish the fact, which is what
+// the letters and the messaging projection are built on.
 
-// EndDueReservations closes the holds whose deadline has passed, and clears the
-// listing column in the same statement. A nil now means "the database decides"
-// (production: one clock); a pinned one is how a test runs weeks into the future
-// without waiting.
+// EndDueReservations closes the holds whose deadline has passed, clearing the
+// listing column in the same statement. A nil now means "the database decides";
+// a pinned one lets a test run weeks into the future without waiting.
 func (r *PostgresRepository) EndDueReservations(ctx context.Context, now *time.Time, limit int) ([]model.Reservation, error) {
 	if limit <= 0 {
 		limit = defaultSweepBatch
@@ -327,11 +308,10 @@ func (r *PostgresRepository) ExpireDueRequests(ctx context.Context, now *time.Ti
 	return collectReservations(rows)
 }
 
-// EndOrphanedReservations ends live rows whose listing is no longer on offer.
-// It is the sweeper's net under every path that takes a listing off the board:
-// those paths end their holds directly (EndHoldsForListing), so this exists for
-// the ones that do not — a listing suspended by a moderator on a replica that
-// crashed mid-request, or a future transition somebody forgets to wire up.
+// EndOrphanedReservations ends live rows whose listing is no longer on offer. The
+// paths that take a listing off the board end their holds directly, so this is the
+// net under the ones that do not — a crash mid-request, or a future transition
+// somebody forgets to wire up.
 func (r *PostgresRepository) EndOrphanedReservations(ctx context.Context, now *time.Time, limit int) ([]model.Reservation, error) {
 	if limit <= 0 {
 		limit = defaultSweepBatch
@@ -364,11 +344,10 @@ func (r *PostgresRepository) EndOrphanedReservations(ctx context.Context, now *t
 }
 
 // ClearStaleReservedUntil enforces the invariant the whole feature leans on:
-// `listings.reserved_until` is set exactly while an `active` reservation exists.
-// It is one idempotent statement, cheap because the partial index only covers
-// the rows that carry a deadline, and it is what makes a half-finished write
-// (a row closed by some future path that forgot the column) heal by itself
-// instead of leaving a card badged "Rezervirano" for good.
+// `listings.reserved_until` is set exactly while an `active` reservation exists. One
+// idempotent statement, cheap because the partial index covers only the rows that
+// carry a deadline, and what makes a half-finished write heal by itself instead of
+// leaving a card badged "Rezervirano" for good.
 func (r *PostgresRepository) ClearStaleReservedUntil(ctx context.Context) (int, error) {
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE listings l SET reserved_until = NULL, updated_at = l.updated_at
@@ -396,14 +375,12 @@ func collectReservations(rows pgx.Rows) ([]model.Reservation, error) {
 	return out, rows.Err()
 }
 
-// ReservationCounts is how many OUTSTANDING rows (an ask waiting for an answer
-// or a hold that is running) each of these listings carries.
+// ReservationCounts is how many OUTSTANDING rows each of these listings carries.
 //
-// It is one query for a whole page rather than a subquery in the listing read:
-// the public browse endpoint returns a hundred cards at a time and has no
-// business counting other people's requests, while "Moji oglasi" is one
-// seller's own rows and wants exactly this number. A listing with nothing
-// outstanding is simply absent from the map.
+// One query for a whole page rather than a subquery in the listing read: the public
+// browse endpoint returns a hundred cards and has no business counting other
+// people's requests, while "Moji oglasi" is one seller's own rows and wants exactly
+// this. A listing with nothing outstanding is absent from the map.
 func (r *PostgresRepository) ReservationCounts(ctx context.Context, listingIDs []string) (map[string]int, error) {
 	if len(listingIDs) == 0 {
 		return map[string]int{}, nil

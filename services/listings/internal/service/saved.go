@@ -11,15 +11,14 @@ import (
 	"github.com/fv-fer/emptio/services/listings/internal/model"
 )
 
-// Saving a listing, and the card chips the saved page needs to look like every
-// other page. The two live in one file because they landed together and because
-// the second exists for the first: the saved page is what made the missing
-// card_attrs visible.
+// Saving a listing, and the card chips the saved page needs to look like every other
+// page. The two live in one file because the second exists for the first: the saved
+// page is what made the missing card_attrs visible.
 
 const (
-	// maxSavedListings is how many listings one account may keep. Beyond it a
-	// save is refused with a sentence rather than silently dropping the oldest:
-	// a bookmark that disappears on its own is worse than a button that says no.
+	// maxSavedListings is how many listings one account may keep. Beyond it a save is
+	// refused with a sentence rather than silently dropping the oldest: a bookmark
+	// that disappears on its own is worse than a button that says no.
 	maxSavedListings = 500
 	// defaultSavedPage / maxSavedPage bound one page of the saved list. 50 fits
 	// a phone twice over; 100 is the ceiling a client may ask for.
@@ -42,10 +41,9 @@ func (s *Service) SaveListing(ctx context.Context, userID, listingID string) err
 	if created {
 		return nil
 	}
-	// The insert did nothing, which means one of two things: the listing was
-	// already saved (fine — 204, the button was pressed twice), or the account is
-	// at its cap (a sentence, because the alternative is a heart that fills and
-	// then empties itself).
+	// The insert did nothing, which means one of two things: the listing was already
+	// saved (fine — 204, the button was pressed twice), or the account is at its cap
+	// (a sentence, because the alternative is a heart that fills and then empties).
 	saved, err := s.repo.SavedByUser(ctx, userID, listingID)
 	if err != nil {
 		return err
@@ -67,10 +65,9 @@ func (s *Service) UnsaveListing(ctx context.Context, userID, listingID string) e
 // SavedListings returns one page of the caller's saved listings, most recently
 // saved first.
 //
-// Every row is a full listing payload — state and card_attrs included — because
-// it goes through the same JOIN read as everything else, which is what lets the
-// page render a removed listing as title + price + "Uklonjeno" without a
-// snapshot table and without asking the index anything.
+// Every row is a full listing payload — state and card_attrs included — because it
+// goes through the same JOIN read as everything else, which is what lets the page
+// render a removed listing as title + price + "Uklonjeno" without a snapshot table.
 func (s *Service) SavedListings(ctx context.Context, userID string, limit int, cursor string) (*model.SavedPage, error) {
 	if limit <= 0 || limit > maxSavedPage {
 		limit = defaultSavedPage
@@ -92,11 +89,10 @@ func (s *Service) SavedListings(ctx context.Context, userID string, limit int, c
 	now := time.Now()
 	listings := make([]*model.Listing, 0, len(rows))
 	for i := range rows {
-		// What the reader may see is decided here, the same way Get decides it:
-		// a removed listing is title + price + state to anybody who is not its
-		// seller, photos and text gone. The saved page invents no rule of its
-		// own for a state the rest of the API already has one for — which is
-		// also why there is no snapshot table anywhere in this feature.
+		// What the reader may see is decided here, the same way Get decides it: a
+		// removed listing is title + price + state to anybody who is not its seller.
+		// The saved page invents no rule of its own for a state the rest of the API
+		// already has one for.
 		rows[i].Derive(now)
 		if rows[i].State == model.StatusRemoved && userID != rows[i].SellerID {
 			stripContent(&rows[i].Listing)
@@ -117,12 +113,11 @@ func (s *Service) SavedListings(ctx context.Context, userID string, limit int, c
 	return page, nil
 }
 
-// SavedIDs answers which of the given listings this account has saved, and in
-// what state each of them is. It is what lets a grid of cards draw forty hearts
-// from one request.
+// SavedIDs answers which of the given listings this account has saved, and in what
+// state each is. It is what lets a grid of cards draw forty hearts from one request.
 //
-// The ids come from the client and are only ever a filter — the account is what
-// selects the rows — so the answer can never contain somebody else's bookmark.
+// The ids come from the client and are only ever a filter — the account selects the
+// rows — so the answer can never contain somebody else's bookmark.
 func (s *Service) SavedIDs(ctx context.Context, userID string, listingIDs []string) ([]model.SavedID, error) {
 	if len(listingIDs) > maxSavedIDLookup {
 		return nil, sharederrors.ErrInvalidInput(
@@ -143,18 +138,12 @@ func (s *Service) SavedIDs(ctx context.Context, userID string, listingIDs []stri
 	return out, nil
 }
 
-// SaveCounts answers how many people have saved each of these listings — the
-// number beside the heart on a card.
+// SaveCounts answers how many people have saved each of these listings — the number
+// beside the heart on a card.
 //
-// It is a PUBLIC read, and that is the difference between it and SavedIDs above:
-// SavedIDs answers for the caller (their own bookmarks, behind auth), this one
-// answers for the listing, identically for everybody. Who saved something stays
-// private; how many people did is the listing's own standing, and a marketplace
-// where that number is visible is one where a card can say "12 people want this"
-// without anybody learning WHO.
-//
-// Every id asked about comes back, with 0 when nobody has saved it, so a grid
-// can zip the answer straight onto its cards instead of defaulting each one.
+// A PUBLIC read, and that is the difference between it and SavedIDs above: SavedIDs
+// answers for the CALLER (their own bookmarks, behind auth), this one for the LISTING,
+// identically for everybody. Every id asked about comes back, 0 included.
 func (s *Service) SaveCounts(ctx context.Context, listingIDs []string) ([]model.SaveCount, error) {
 	if len(listingIDs) > maxSavedIDLookup {
 		return nil, sharederrors.ErrInvalidInput(
@@ -171,9 +160,9 @@ func (s *Service) SaveCounts(ctx context.Context, listingIDs []string) ([]model.
 	return out, nil
 }
 
-// parseSavedCursor decodes the opaque page cursor: "<RFC3339Nano>|<listing id>".// An empty cursor is the first page. A malformed one is a 400 rather than a
-// silent first page — a client that mangles the cursor should be told, not shown
-// page one again forever.
+// parseSavedCursor decodes the opaque page cursor: "<RFC3339Nano>|<listing id>".
+// An empty cursor is the first page. A malformed one is a 400 rather than a silent
+// first page — a client that mangles the cursor should be told.
 func parseSavedCursor(cursor string) (*time.Time, string, error) {
 	cursor = strings.TrimSpace(cursor)
 	if cursor == "" {
@@ -204,20 +193,13 @@ type categoryCards struct {
 	curated []string
 }
 
-// enrichCardAttrs stamps the card chips onto the listings a read is about to
-// return.
+// enrichCardAttrs stamps the card chips onto the listings a read is about to return.
 //
-// It is called by every read that hands listings to a client — not because the
-// chips are always drawn, but because "some payloads have them and some do not"
-// is exactly the difference a person notices: the recently-viewed row showed
-// chips when you were signed in (it came from the search index) and none when
-// you were not (it came from here).
-//
-// The schema is resolved ONCE per category per request and remembered for the
-// length of the call: GetCategoryAttributes is a recursive CTE, and a page of 24
-// cars must not run it 24 times. The memo deliberately does not outlive the
-// request — a cache would need invalidating on taxonomy.changed, and the
-// taxonomy seed is a command somebody runs by hand.
+// Every read that hands listings to a client calls it, because "some payloads have chips
+// and some do not" is the difference a person notices. The schema is resolved once per
+// category per request — the query is a recursive CTE, and a page of 24 cars must not run
+// it 24 times — and the memo does not outlive the call: a cache would need invalidating
+// on taxonomy.changed.
 func (s *Service) enrichCardAttrs(ctx context.Context, listings []*model.Listing) error {
 	if len(listings) == 0 {
 		return nil
