@@ -228,10 +228,9 @@ func (h *Handler) UnlinkProvider(w http.ResponseWriter, r *http.Request) {
 	h.writeProfile(w, user)
 }
 
-// SellerProfile handles GET /api/v1/sellers/{id} — the public seller card on a
-// listing page, and the one route here that needs no session: a stranger must be
-// able to call about an ad. The service returns the buyer-facing view, which
-// omits the phone unless the seller published it and never carries an e-mail.
+// SellerProfile handles GET /api/v1/sellers/{id} — the public seller card on a listing page,
+// and the one route here that needs no session: a stranger must be able to call about an ad.
+// The view omits the phone unless the seller published it, and never carries an e-mail.
 func (h *Handler) SellerProfile(w http.ResponseWriter, r *http.Request) {
 	profile, err := h.svc.GetSellerProfile(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -254,8 +253,8 @@ func (h *Handler) authUserID(w http.ResponseWriter, r *http.Request) (string, bo
 }
 
 // writeProfile answers with the owner's view of the user — the same shape GET
-// /api/v1/auth/me returns, so a client can replace its state with the response
-// of any settings write instead of re-fetching.
+// /api/v1/auth/me returns, so a client can replace its state with the response of
+// any settings write instead of re-fetching.
 func (h *Handler) writeProfile(w http.ResponseWriter, user *model.User) {
 	_ = httphelper.EncodeJSON(w, model.NewProfile(user))
 }
@@ -271,11 +270,8 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 
 // --- e-mail verification, password resets, address changes ------------------
 //
-// Two rules every one of these handlers follows:
-//   - a request that could reveal whether an address has an account answers the
-//     same thing either way (202, same body);
-//   - a link that cannot be spent answers ONE sentence, whatever is wrong with
-//     it (see the service's errBadToken).
+// Two rules here: an answer that could reveal whether an address has an account is the same
+// either way (202, same body), and an unusable link gets ONE sentence. Why: docs/flows/accounts-and-sessions.md.
 
 // VerifyEmail handles POST /api/v1/auth/verify-email (public: the link in the
 // letter is the credential).
@@ -310,12 +306,10 @@ func (h *Handler) ResendVerification(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// ForgotPassword handles POST /api/v1/auth/password/forgot (public).
-//
-// ALWAYS 202 with the same body: whether the address exists, is verified, or
-// belongs to a Google-only account is not something an unauthenticated caller
-// gets to learn — and the service's own rate limit is silent for the same
-// reason, or the limit itself would be the oracle.
+// ForgotPassword handles POST /api/v1/auth/password/forgot (public). ALWAYS 202 with
+// the same body: whether the address exists, is verified, or belongs to a Google-only
+// account is not something an unauthenticated caller gets to learn — and the service's
+// rate limit is silent for the same reason, or the limit itself becomes the oracle.
 func (h *Handler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email string `json:"email"`
@@ -396,16 +390,12 @@ func (h *Handler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
 
 // --- the phone code ----------------------------------------------------------
 //
-// Two differences from the e-mail flows above, and both are on purpose. These
-// routes are JWT-only: a code is asked for by somebody who is already signed in,
-// so there is no address to be an oracle about, and the number is not a lookup
-// key — the answer is the same whether or not it is on file. And the request
-// half is honest about its refusals (409 when the number is verified already or
-// the rate limit is spent), because the only caller is the account's owner.
+// Two differences from the e-mail flows: these routes are JWT-only (the caller is signed in,
+// so there is no address to be an oracle about), and the request half refuses with a 409.
 
 // RequestPhoneCode handles POST /api/v1/auth/phone/request (JWT): "text me a
 // code". It answers 202 — the code itself is in the message, never in the
-// response, and never in this service's log.
+// response and never in this service's log.
 func (h *Handler) RequestPhoneCode(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.authUserID(w, r)
 	if !ok {

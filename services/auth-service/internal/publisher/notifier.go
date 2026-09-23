@@ -12,17 +12,9 @@ import (
 	"github.com/fv-fer/emptio/services/auth-service/internal/model"
 )
 
-// Notifier asks the notification service for auth-service's four letters.
-//
-// It used to BE the mailer — it rendered templates and spoke SMTP inside a
-// request handler. It is now a request: the token is still minted here (this
-// service owns auth_tokens), the link is still built here, and everything from
-// rendering to retrying to the delivery log belongs to
-// services/notification-service. See docs/plans/notifications-saved-searches-
-// and-vision.md §1.
-//
-// It lives in the publisher package because that is what it does: publishes
-// notifications.requested.
+// Notifier asks the notification service for auth-service's letters: the token is minted
+// here (this service owns auth_tokens) and so is the link, while rendering, retrying and the
+// delivery log belong to services/notification-service. It publishes notifications.requested.
 type Notifier struct {
 	Pub   RequestPublisher
 	Brand string
@@ -82,18 +74,11 @@ func (n *Notifier) WrongProvider(ctx context.Context, userID, to, name, provider
 	}, "")
 }
 
-// VerifyPhone sends the 6-digit code that proves a phone number. It goes by SMS
-// rather than e-mail because the device that receives it is the thing being
-// proved.
-//
-// It carries NO explicit dedupe key, unlike the letters, and that is the whole
-// point of the difference: their key is the token's hash, which is unique per
-// letter, while a six-digit code repeats across people by design — a million
-// possibilities and thousands of codes a day means collisions are routine. A key
-// built from the code would make the second person's code look like a
-// redelivery of the first and DROP the message. The request id is the honest
-// identity of "this SMS" (the log falls back to it), and it still makes a
-// redelivered Kafka event harmless.
+// VerifyPhone sends the 6-digit code that proves a phone number, by SMS. It carries NO
+// dedupe key, unlike the letters, whose key is the token's hash — unique per letter,
+// while a six-digit code repeats across people by design, so a key built from the code
+// would make the second person's code look like a redelivery and DROP the message.
+// The request id identifies "this SMS" and is redelivery-safe.
 func (n *Notifier) VerifyPhone(ctx context.Context, userID, to, name, code string) error {
 	return n.request(ctx, "sms", userID, to, TemplateVerifyPhone, map[string]string{
 		"name": name,
@@ -101,10 +86,9 @@ func (n *Notifier) VerifyPhone(ctx context.Context, userID, to, name, code strin
 	}, "")
 }
 
-// Template names, which are also the notification service's template
-// directories. They are duplicated here on purpose: this service names a
-// letter, and a typo has to fail loudly at the far end rather than render
-// nothing.
+// Template names, which are also the notification service's template directories.
+// Duplicated here on purpose: this service names a letter, and a typo has to fail
+// loudly at the far end rather than render nothing.
 const (
 	TemplateVerifyEmail   = "verify_email"
 	TemplateResetPassword = "reset_password"
@@ -115,8 +99,7 @@ const (
 
 // request publishes one notification request. The brand goes in the data rather
 // than being assumed by the far end, so the letters keep saying whatever this
-// deployment says (and the notification service fills it in anyway if a caller
-// forgets).
+// deployment says.
 func (n *Notifier) request(ctx context.Context, channel, userID, to, template string, data map[string]string, dedupeKey string) error {
 	if n.Pub == nil {
 		n.Logger.Warn("no notification publisher — message not requested",
@@ -145,9 +128,9 @@ func (n *Notifier) request(ctx context.Context, channel, userID, to, template st
 	return nil
 }
 
-// dedupe builds the key that makes a redelivered event harmless. The token's
-// HASH is used rather than the token: the key ends up in a database column, and
-// the plaintext of a verification link has no business being there.
+// dedupe builds the key that makes a redelivered event harmless. The token's HASH
+// is used rather than the token: the key ends up in a database column, and the
+// plaintext of a verification link has no business being there.
 func dedupe(template, token string) string {
 	if token == "" {
 		return ""

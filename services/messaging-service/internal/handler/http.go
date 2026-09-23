@@ -65,18 +65,8 @@ func (h *Handler) CreateConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListConversations handles GET /api/v1/conversations: one page, most recent
-// activity first.
-//
-// ?limit= caps the page (default 50, max 200) and
-// ?before_activity_at=&before_id= walk to the next one — the keyset cursor the
-// listings browse already uses, so page 20 costs what page 1 costs and the order
-// cannot shift under the reader while they scroll.
-//
-// The cursor is the row's ACTIVITY time (its newest message, or its creation for
-// an empty thread), not its creation: the list is ordered by activity, so a
-// cursor on creation would skip conversations that were quiet at the top of the
-// previous page and then answered. `ConversationSummary.last_message_at` is that
-// value, which is what a client passes back.
+// activity first, walked with the ?before_activity_at=&before_id= keyset cursor —
+// on ACTIVITY, because a cursor on creation skips threads that were quiet.
 func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	q := r.URL.Query()
@@ -132,9 +122,8 @@ func (h *Handler) MarkRead(w http.ResponseWriter, r *http.Request) {
 }
 
 // Unread handles GET /api/v1/conversations/unread: the nav badge's one number,
-// plus the per-conversation breakdown. Cheap enough to poll (one indexed query
-// over the caller's conversations), which is what makes a badge on every page
-// possible without a socket.
+// plus the per-conversation breakdown. Cheap enough to poll (one indexed query),
+// which is what makes a badge on every page possible without a socket.
 func (h *Handler) Unread(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	total, err := h.svc.Unread(r.Context(), userID)
@@ -146,9 +135,8 @@ func (h *Handler) Unread(w http.ResponseWriter, r *http.Request) {
 }
 
 // SendMessage handles POST /api/v1/conversations/{id}/messages. `kind` +
-// `listing_id` post a sale-confirmation request: the chat draws a "confirm
-// this sale" button on that message and the confirmation itself is recorded by
-// the listings service.
+// `listing_id` post a sale-confirmation request: the chat draws a "confirm this
+// sale" button on it, and listings-service records the confirmation itself.
 func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	var req sendMessageReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

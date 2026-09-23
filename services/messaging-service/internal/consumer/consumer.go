@@ -1,19 +1,7 @@
-// Package consumer ingests listings.reservation_changed into the hold
-// projection this service freezes threads from.
-//
-// It is messaging-service's first consumer, and it exists because of a decision
-// taken on the other side of the wire: messaging learns about a hold from an
-// EVENT, never from a synchronous call to listings-service. A phone call on the
-// path of writing a message would put a second service's availability inside
-// this one's latency and failure modes; a projection that can only ever be too
-// permissive is a much smaller thing to own.
-//
-// "Too permissive" is exact: the row's meaning is its deadline, so a missed
-// event leaves a buyer able to write during a hold (annoying, bounded by the
-// hold itself, healed by the next event for that listing or by a consumer
-// restart — the group starts at FirstOffset and replays), while the opposite
-// mistake — a missed END — cannot freeze a thread at all, because the deadline
-// unfreezes it.
+// Package consumer ingests listings.reservation_changed into the hold projection
+// this service freezes threads from. It learns about a hold from an EVENT, never
+// from a call to listings-service, so the projection can only ever be too
+// permissive — see docs/flows/chat-and-reservations.md.
 package consumer
 
 import (
@@ -104,9 +92,8 @@ func newBase(logger *slog.Logger, dlq sharedkafka.MessageWriter, dlqSchemaID int
 var Schema *avro.RecordSchema = sharedavro.ListingReservationEventSchema()
 
 // Run reads until ctx is cancelled, forwarding decode and processing failures to
-// the DLQ. The offset moves on regardless: a reservation event that cannot be
-// projected must not block the ones behind it, and the deadline bounds what a
-// lost event costs.
+// the DLQ, and the offset moves on: an event that cannot be projected must not
+// block the ones behind it, and the deadline bounds what a lost event costs.
 func (c *Consumer) Run(ctx context.Context) error {
 	for {
 		msg, err := c.Reader.ReadMessage(ctx)

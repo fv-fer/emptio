@@ -1,9 +1,8 @@
-// Package channels delivers a rendered letter: e-mail over SMTP, push through
-// Expo, SMS not yet.
+// Package channels delivers a rendered letter: e-mail over SMTP, push through Expo,
+// SMS over one HTTP contract (docs/flows/notifications.md).
 //
-// A channel's only job is transport. It does not decide whether something
-// should be sent (that is the service's rules), and it does not know what a
-// template is — it receives text and an address and reports what happened.
+// A channel is transport and nothing else: it does not decide whether something should
+// be sent (that is the service's rules), and it does not know what a template is.
 package channels
 
 import (
@@ -69,9 +68,9 @@ func IsPermanent(err error) bool {
 	return errors.As(err, &p)
 }
 
-// Unconfigured is the channel returned when a provider is missing. It exists so
-// that a deployment without SMS still has an sms channel that refuses loudly,
-// rather than a nil the caller has to remember to check.
+// Unconfigured is the channel returned when a provider is missing, so a deployment
+// without SMS still has an sms channel that refuses loudly rather than a nil the
+// caller has to remember to check.
 type Unconfigured struct{ Kind string }
 
 func (u Unconfigured) Name() string { return u.Kind }

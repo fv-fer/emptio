@@ -5,8 +5,8 @@
 //	listing_available         → the same fan-out for a listing that is free again
 //	users.created|updated     → keep the minimal contact directory in step
 //
-// All three share one loop (below) because they differ only in topic, schema
-// and decoder; the DLQ is per group, as everywhere else in this repo.
+// All of them share one loop (below) because they differ only in topic, schema and
+// decoder; the DLQ is per group, as everywhere else in this repo.
 package consumer
 
 import (
@@ -128,10 +128,9 @@ func NewUsers(logger *slog.Logger, brokers []string, dlq sharedkafka.MessageWrit
 
 // reader builds the kafka reader for a group.
 //
-// FirstOffset on purpose, even for a brand-new group: a request published while
-// this service is being rebuilt must not be skipped, and reading history is
-// safe because nothing is sent before its dedupe key is claimed in the log.
-// LastOffset would trade a replay nobody sees for a letter nobody gets.
+// FirstOffset on purpose, even for a brand-new group: a request published while this
+// service is being rebuilt must not be skipped, and reading history is safe because
+// nothing is sent before its dedupe key is claimed in the log.
 func reader(brokers []string, group string, topics []string) MessageReader {
 	return kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     brokers,
@@ -142,9 +141,8 @@ func reader(brokers []string, group string, topics []string) MessageReader {
 }
 
 // Run blocks reading messages until ctx is cancelled. Decode and processing
-// failures are forwarded to the DLQ; the offset moves on regardless, which is
-// what "a failed notification never fails the thing that asked for it" means
-// mechanically.
+// failures are forwarded to the DLQ; the offset moves on regardless, which is what
+// "a failed notification never fails the thing that asked for it" means.
 func (c *Consumer) Run(ctx context.Context) error {
 	for {
 		msg, err := c.Reader.ReadMessage(ctx)

@@ -66,10 +66,9 @@ func (v *Verifier) Verify(ctx context.Context, provider, accessToken string) (Id
 	}
 }
 
-// verifyGoogle calls Google's tokeninfo endpoint, which validates the token
-// and returns the profile. Requires a verified email for login. When a client
-// ID is configured, tokens minted for a different app (aud mismatch) are
-// rejected.
+// verifyGoogle calls Google's tokeninfo endpoint, which validates the token and
+// returns the profile. A verified email is required for login, and when a client
+// ID is configured a token minted for another app (aud mismatch) is rejected.
 func (v *Verifier) verifyGoogle(ctx context.Context, accessToken string) (Identity, error) {
 	u := "https://oauth2.googleapis.com/tokeninfo?" + url.Values{"access_token": {accessToken}}.Encode()
 	var info struct {
@@ -96,11 +95,10 @@ func (v *Verifier) verifyGoogle(ctx context.Context, accessToken string) (Identi
 	}, nil
 }
 
-// verifyFacebook calls the Graph API /me endpoint with the token. The email
-// field is optional on Facebook (some accounts are phone-only), so a missing
-// email is not fatal — the account links by facebook_id. When app credentials
-// are configured, the token is first validated via debug_token so tokens from
-// other apps are rejected.
+// verifyFacebook calls the Graph API /me endpoint with the token. The email field
+// is optional on Facebook (some accounts are phone-only), so a missing email is
+// not fatal — the account links by facebook_id; with app credentials configured
+// the token is validated via debug_token first, so tokens from other apps fail.
 func (v *Verifier) verifyFacebook(ctx context.Context, accessToken string) (Identity, error) {
 	if v.cfg.FacebookAppID != "" && v.cfg.FacebookAppSecret != "" {
 		if err := v.validateFacebookToken(ctx, accessToken); err != nil {

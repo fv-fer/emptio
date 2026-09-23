@@ -20,10 +20,9 @@ const maxViews = 100
 // inactivity, which is fine — the PG profile survives.
 const viewsTTL = 30 * 24 * time.Hour
 
-// PushView prepends a listing id to the user's recent-views list, trims it to
-// maxViews, and refreshes the TTL. Earlier occurrences of the same id are
-// removed first, so each listing appears at most once and re-viewing an older
-// listing simply moves it back to the top (most recent first).
+// PushView removes any earlier occurrence of the id, prepends it, trims to maxViews
+// and refreshes the TTL — so each listing appears at most once, and re-viewing an
+// older one simply moves it back to the top (most recent first).
 func PushView(ctx context.Context, rdb *goredis.Client, userID, listingID string) error {
 	key := viewsKeyPrefix + userID
 	pipe := rdb.TxPipeline()

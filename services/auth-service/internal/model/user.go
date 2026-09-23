@@ -3,17 +3,10 @@ package model
 
 import "time"
 
-// User is a registered marketplace user. PasswordHash is never serialized.
-// GoogleID/FacebookID are set when the account was created or linked via an
-// OAuth provider; password_hash is NULL for OAuth-only accounts. AccountType
-// is person|business (default person).
-//
-// The account-settings columns are not part of this shape either: Phone, the
-// show_phone switch and the per-provider e-mail/timestamp pairs are exposed only
-// through the two explicit views (NewProfile for the owner, NewSellerProfile for
-// a buyer). Keeping them off User is what makes the phone safe by default — it
-// cannot reach a login or register response by accident, and publishing it has
-// to be a deliberate act in one of the two views.
+// User is a registered marketplace user: GoogleID/FacebookID are set when the account was
+// created or linked via an OAuth provider, password_hash is NULL for OAuth-only accounts,
+// AccountType is person|business (default person). Phone, show_phone and the provider pairs
+// are off this shape — they reach a response only through NewProfile and NewSellerProfile.
 type User struct {
 	ID               string     `json:"id"`
 	Email            string     `json:"email"`
@@ -30,10 +23,9 @@ type User struct {
 	ShowPhone        bool       `json:"-"`
 	AccountType      string     `json:"account_type"`
 	CreatedAt        time.Time  `json:"created_at"`
-	// EmailVerifiedAt is when the address was confirmed. NULL for an account
-	// created by e-mail that has not clicked its link yet — and for nobody else:
-	// a provider-signup is verified by the provider, and accounts that predate
-	// verification were backfilled as verified.
+	// EmailVerifiedAt is when the address was confirmed. NULL for an account created by
+	// e-mail that has not clicked its link yet — and nobody else: a provider signup is
+	// verified by the provider, and accounts predating verification were backfilled.
 	EmailVerifiedAt *time.Time `json:"-"`
 	// PendingEmail is an address change waiting for its own confirmation. The
 	// account keeps using the current address until that link is opened, so a
@@ -45,8 +37,8 @@ type User struct {
 	TokenVersion int `json:"-"`
 }
 
-// Token purposes. One table, three flows, each with its own lifetime — and a
-// CHECK constraint that keeps the set closed.
+// Token purposes. One table, one lifetime per flow, and a CHECK constraint that
+// keeps the set closed.
 const (
 	TokenPurposeVerifyEmail   = "verify_email"
 	TokenPurposeResetPassword = "reset_password"
@@ -56,15 +48,10 @@ const (
 	TokenPurposeVerifyPhone = "verify_phone"
 )
 
-// AuthToken is one one-time token. TokenHash is the SHA-256 of the value that
-// went into the letter: the plaintext exists in the mail and in the recipient's
-// link, and nowhere in this database.
-//
-// The phone flow is the exception in two ways, both deliberate. Its hash is
-// bcrypt rather than SHA-256 — a six-digit code has a million possibilities, so
-// a digest of it is reversible in under a second from a database dump, while
-// the 256-bit link tokens above have nothing to brute-force. And its
-// destination is Phone rather than Email.
+// AuthToken is one one-time token: the table holds the SHA-256 of the value that
+// went into the letter, never the value itself. The phone flow stores bcrypt
+// instead, because six digits is a million possibilities and a digest of it is
+// reversible from a database dump in under a second; its destination is Phone.
 type AuthToken struct {
 	ID        string `json:"id"`
 	UserID    string `json:"user_id"`
@@ -95,10 +82,9 @@ func (t *AuthToken) Usable(now time.Time) bool {
 // EmailVerified reports whether the account's e-mail has been confirmed.
 func (u *User) EmailVerified() bool { return u != nil && u.EmailVerifiedAt != nil }
 
-// PhoneVerified reports whether the account's phone number has been confirmed.
-// It is no stronger a claim than the row it reads: saving a different number
-// clears the timestamp (see the repository's UpdateProfile), so a verified flag
-// always belongs to the number that was verified.
+// PhoneVerified reports whether the account's phone number has been confirmed. No stronger a
+// claim than the row it reads: UpdateProfile clears the timestamp when a DIFFERENT number is
+// saved, so a verified flag always belongs to the number that was verified.
 func (u *User) PhoneVerified() bool { return u != nil && u.PhoneVerifiedAt != nil }
 
 // Tokens is the token pair returned on register/login/refresh.
@@ -114,23 +100,4 @@ type UserEvent struct {
 	Name        string
 	AccountType string
 	CreatedAt   time.Time
-}
-
-// NotificationRequest is what auth-service asks the notification service to
-// send: the letter, the address, the link, and the key that makes a redelivery
-// harmless. The words themselves are the notification service's business —
-// auth-service decides only WHO gets which letter and WHAT link it carries.
-//
-// This service mints the token and builds the link because it owns auth_tokens;
-// the notification service never calls back here to ask for one, which is what
-// keeps a consumer restart from becoming a letter that never arrives.
-type NotificationRequest struct {
-	ID        string
-	UserID    string
-	Channel   string
-	Template  string
-	To        string
-	Data      map[string]string
-	DedupeKey string
-	CreatedAt time.Time
 }

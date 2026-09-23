@@ -34,12 +34,9 @@ const (
 // ListingTopics are the topics the consumer reads from.
 var ListingTopics = []string{"listings.created", "listings.updated", "listings.status_changed"}
 
-// soldSearchGraceSeconds mirrors the listings service's sold grace window (24
-// h). It is duplicated, not imported, because it crosses a service boundary:
-// `services/listings/internal/...` is not importable from here. The projection
-// only uses it as a fallback for events that carry sold_at but no
-// visible_until — the upstream value always wins when it is there, and the
-// drift test in the listings repository keeps the two in step.
+// The listings service's sold grace window (24 h), duplicated because its module
+// is not importable from here; it only fills in when an event carries sold_at but
+// no visible_until, and an anti-drift test in listings keeps the two equal.
 const soldSearchGraceSeconds = 24 * 60 * 60
 
 // AllTopics includes the taxonomy snapshot topic.
@@ -57,19 +54,10 @@ type SearchClient interface {
 	Delete(ctx context.Context, index string, ids []string) error
 }
 
-// baseFilterable are the filterable attributes every listing index shares.
-// hidden / hidden_until / visible_until are the visibility terms: every search
-// filters on them (search.BuildFilterFor emits them unconditionally), so an
-// index that does not declare them cannot answer a query at all.
-// Two of these are not like the others:
-//
-//	id          the listing page's "Nedavno pregledano" row and "Slični oglasi"
-//	            resolve specific ids in one bounded query (an IN filter) rather
-//	            than one request per id — Meilisearch drops a document whose
-//	            FILTERED field is missing, so a field used in a filter has to be
-//	            declared here too.
-//	created_at  a saved search's sweep asks for "published after the last time I
-//	            looked", which is a numeric range filter and nothing else.
+// baseFilterable is what every listing index declares: the visibility terms
+// BuildFilterFor always emits (a missing one kills the whole query) plus id and
+// created_at — Meilisearch drops a document whose FILTERED field is missing, so
+// a field used in a filter must be declared here AND present in the document.
 var baseFilterable = []string{"id", "location_id", "category_id", "price_cents", "condition", "status", "_geo", "hidden", "hidden_until", "visible_until", "created_at"}
 
 var sortable = []string{"price_cents", "created_at", "views"}
@@ -222,12 +210,10 @@ func (c *Consumer) processTaxonomy(ctx context.Context, msg kafka.Message) error
 	return c.EnsureIndex(ctx)
 }
 
-// WarmTaxonomy replays taxonomy.changed from the very first offset (no
-// consumer group, so offsets never matter) into the in-memory store, then
-// re-configures the indexes. The main consumer resumes from its committed
-// group offset and would otherwise never see the snapshot again after a
-// restart, leaving the store empty and RootOf() routing everything to the
-// legacy index.
+// WarmTaxonomy replays taxonomy.changed from the first offset (groupless, so
+// offsets never matter) into the store, then re-configures the indexes: after a
+// restart the group consumer resumes past the snapshot, which would leave the
+// store empty and route every document to the legacy index.
 func (c *Consumer) WarmTaxonomy(ctx context.Context, brokers []string) error {
 	if len(brokers) == 0 {
 		// Test path: a reader is injected via the mockReader.
@@ -271,10 +257,9 @@ func (c *Consumer) WarmTaxonomy(ctx context.Context, brokers []string) error {
 				}
 				return fmt.Errorf("warm taxonomy read partition %d: %w", p.ID, err)
 			}
-			// Tolerate messages from an older schema format (the topic's
-			// history predates the current taxonomy_event.avsc). Each
-			// snapshot replaces the whole store, so the newest decodable
-			// message wins; an undecodable one is simply skipped.
+			// The topic's history predates the current taxonomy_event.avsc, so
+			// tolerate an undecodable message: each snapshot replaces the whole
+			// store and the newest decodable one wins.
 			if err := c.processTaxonomy(ctx, msg); err != nil {
 				c.Logger.Warn("warm taxonomy skip undecodable message", "partition", p.ID, "offset", msg.Offset, "error", err)
 				continue
@@ -328,17 +313,10 @@ func (c *Consumer) Close() error {
 	return nil
 }
 
-// process applies one decoded listing event to the category's index.
-//
-// Every event type now writes the SAME full document: the index is a projection
-// of the listing, and a status change alters the projection (a sold listing's
-// advertising deadline, a paused listing's hidden window) rather than only its
-// status field. Deleting a document is reserved for the one state that leaves
-// the index — `removed` (and its legacy spelling `archived`, which is why that
-// symbol is still in the Avro enum: replaying topic history must not DLQ).
-//
-// Events for categories not yet known from a taxonomy snapshot fall back to
-// the legacy index without attribute typing.
+// process applies one decoded listing event to the category's index. Every event type
+// writes the SAME full document — a status change alters the projection, not just a
+// field — and only `removed` deletes, `archived` staying for replayed history:
+// docs/flows/search-projection.md.
 func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[string]interface{}) error {
 	evtType := sharedavro.GetString(data, "type")
 	id := sharedavro.GetString(data, "id")
@@ -362,19 +340,10 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message, data map[stri
 	}
 }
 
-// buildDoc projects one listing event into its search document. The visibility
-// terms are the whole point of the projection (plan D6):
-//
-//	hidden         expired, paused and suspended are present but not advertised
-//	hidden_until   when a PAUSE ends and the listing returns by itself;
-//	               0 for a suspension (no auto-return — a moderator decides) and
-//	               0 for an expiry (only a renewal brings it back)
-//	visible_until  when advertising stops for a listing that IS listed: the
-//	               duration deadline while active, sold_at + the 24 h grace
-//	               once sold, 0 for an unlimited listing
-//
-// Every field is written on every event, with 0 as the "none" value, so no
-// document can be excluded by a filter on a field it does not carry.
+// buildDoc projects one listing event into its search document. The three
+// visibility terms are the point of it, and every field is written on every
+// event with 0 as the "none" value, so no document can be excluded by a filter
+// on a field it does not carry: docs/flows/search-projection.md.
 func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrDef) map[string]any {
 	id := sharedavro.GetString(data, "id")
 	status := sharedavro.GetString(data, "status")
@@ -384,11 +353,9 @@ func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrD
 	pausedUntil := sharedavro.GetInt64(data, "paused_until")
 	reservedUntil := sharedavro.GetInt64(data, "reserved_until")
 
-	// The row is the authority: when the event carries a deadline, that IS the
-	// deadline. The derivations below only fill in for events that predate the
-	// fields (0 = "not sent"), because a sold listing must not stay advertised
-	// forever over one missing value — and an active one must not become
-	// permanent over another.
+	// The event's own deadline is the authority; the derivations below only fill
+	// in for events predating the fields (0 = "not sent"), so one missing value
+	// cannot leave a sold listing advertised forever, or an active one permanent.
 	if visibleUntil == 0 {
 		switch {
 		case status == "sold" && soldAt > 0:
@@ -418,18 +385,13 @@ func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrD
 		"hidden":        hiddenStatus(status),
 		"hidden_until":  hiddenUntil,
 		"visible_until": visibleUntil,
-		// The raw deadlines, written so a READER can derive the listing's state
-		// against its own clock. They are display-only — never filterable, never
-		// sortable, and no query reads them — and they exist because the
-		// alternative is a `state` word baked in at projection time, which is
-		// stale the second a hold ends. internal/pkg/search.DecorateHits turns
-		// them into `state` on every hit, through the same shared rule
-		// listings-service uses.
+		// Raw deadlines, so a READER derives the state against its own clock:
+		// a `state` word baked in here is stale the second a hold ends.
+		// Display-only — search.DecorateHits derives it on every hit.
 		"expires_at":   expiresAt,
 		"paused_until": pausedUntil,
-		// The hold's deadline, display-only for the same reason. 0 means
-		// "nobody holds it", which is also what a document written before the
-		// field existed reads as.
+		// The hold's deadline, display-only too; 0 means "nobody holds it",
+		// which is also what a document written before the field existed reads as.
 		"reserved_until": reservedUntil,
 	}
 	// Meilisearch geo filters (_geoRadius) match on the reserved _geo
@@ -440,31 +402,27 @@ func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrD
 			doc["_geo"] = map[string]any{"lat": lat, "lng": lon}
 		}
 	}
-	// How the lat/lon above were resolved: "location" is the deterministic
-	// spread around the location row's centroid, "street"/"seller" once the
-	// sell page can place a pin (docs/plans/listing-pins.md). Display-only —
-	// the maps label exactness with it — so it is never added to the
-	// filterable/sortable sets. Docs written before the field existed carry
-	// no value, and "location" is the safe reading (never "exact").
+	// How the lat/lon were resolved ("location" = the deterministic spread around
+	// the row's centroid, street/seller per docs/plans/listing-pins.md).
+	// Display-only, never filterable, and a document written before the field
+	// existed reads as "location" — the safe value, never "exact".
 	pinSource := sharedavro.GetString(data, "pin_source")
 	if pinSource == "" {
 		pinSource = "location"
 	}
 	doc["pin_source"] = pinSource
-	// Display-only location enrichment: stamp the location row's name and
-	// type (neighbourhood vs city) so map popups and cards can show
-	// "Osijek". Docs written before the enrichment carried no
-	// location_name — consumers render gracefully without it until the
-	// listing is re-published.
+	// Display-only enrichment: the location row's name and type (neighbourhood vs
+	// city), so map popups and cards can show "Osijek". A document written before
+	// it existed carries no location_name and renders without it until republished.
 	if loc, ok := c.Taxonomy.Location(sharedavro.GetString(data, "location_id")); ok {
 		doc["location_name"] = loc.Name
 		doc["location_type"] = loc.Type
 	}
 	if attrs := typedAttrs(data, schema); len(attrs) > 0 {
 		doc["attrs"] = attrs
-		// Card attrs: the category's curated keys (or derived fallback)
-		// rendered as label/value pairs for listing cards. Display-only:
-		// never added to filterable/sortable sets.
+		// Card attrs: the category's curated keys (or the derived fallback)
+		// as label/value pairs for listing cards. Display-only — never
+		// added to the filterable/sortable sets.
 		if cards := cardAttrsFor(attrs, schema, c.Taxonomy.CardAttrs(sharedavro.GetString(data, "category_id"))); len(cards) > 0 {
 			doc["card_attrs"] = cards
 		}
@@ -472,10 +430,9 @@ func (c *Consumer) buildDoc(data map[string]interface{}, schema []taxonomy.AttrD
 	return doc
 }
 
-// hiddenStatus is the status half of the visibility rule: these three states
-// are mirrored in the index but never advertised. `sold` is NOT hidden here —
-// it leaves the results when its grace deadline passes, which the filter's
-// visible_until term decides.
+// hiddenStatus is the status half of the visibility rule: these three are
+// mirrored in the index but never advertised. `sold` is NOT hidden — the
+// filter's visible_until term, not its status, is what takes it out of results.
 func hiddenStatus(status string) bool {
 	switch status {
 	case "expired", "paused", "suspended":
@@ -493,19 +450,10 @@ func getBool(m map[string]interface{}, key string) bool {
 	return false
 }
 
-// cardAttrsFor renders the listing-card attribute pairs from the typed attrs
-// and the category's resolved schema (labels + units).
-//
-// It is a thin adapter over the SHARED rules (internal/pkg/cardattrs), and that
-// is the point of the package: listings-service renders the same chips onto its
-// own listing payload with the same two functions, so a card cannot look
-// different depending on which service answered. This half feeds them the TYPED
-// values the document's attrs object holds; that half feeds them the raw strings
-// its JSONB column stores, and both render identically because the renderer
-// types a value from its definition.
-//
-// The keys come from the store, which has already applied the curated-else-
-// derived rule, so they are passed as the curated list.
+// cardAttrsFor renders the listing-card pairs through the SHARED rules
+// (internal/pkg/cardattrs): listings-service renders the same chips from its
+// JSONB strings, so a card cannot look different depending on who answered. The
+// keys arrive already curated-else-derived by the store, hence the third argument.
 func cardAttrsFor(attrs map[string]any, schema []taxonomy.AttrDef, keys []string) []map[string]any {
 	if len(attrs) == 0 || len(keys) == 0 {
 		return nil

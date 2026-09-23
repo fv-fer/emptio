@@ -10,17 +10,15 @@ import (
 	"github.com/fv-fer/emptio/services/search-service/internal/model"
 )
 
-// The sweep's numbers. They live here, not in the environment, because they are
-// the feature's promises rather than a deployment's taste: one alert per search
-// per five minutes, five per day, six cards in a letter.
+// The sweep's numbers. They live here, not in the environment, because they are the
+// feature's promises rather than a deployment's taste.
 const (
 	// AlertMinInterval is the least time between two LETTERS for one search,
 	// whatever the tick rate is (a deployment may sweep every 20 seconds).
 	AlertMinInterval = 5 * time.Minute
-	// AlertGrace is how stale a check has to be for a sweep to look again. It
-	// is the ticker's slack, not a rate limit: a reminder set a second ago must
-	// be checked by the next tick, or "obavijesti me" waits five minutes before
-	// it starts watching.
+	// AlertGrace is how stale a check has to be for a sweep to look again: it is
+	// the ticker's slack, not a rate limit — a reminder set a second ago must be
+	// checked by the next tick, or "obavijesti me" waits five minutes.
 	AlertGrace = 30 * time.Second
 	// AlertDailyCap is the most letters one saved search may produce in a day.
 	AlertDailyCap = 5
@@ -60,13 +58,10 @@ type AlertSearcher interface {
 	Search(ctx context.Context, query string, f sharedsearch.Filters) ([]map[string]any, int64, error)
 }
 
-// Sweeper turns saved searches into alerts.
-//
-// Matching is a SWEEP, not a fan-out on listings.created: matching every new
-// listing against every saved search is O(listings × searches) with no index to
-// help, and one burst of publishes would become one burst of letters. Here each
-// search asks the index "what appeared since I last looked", which is a single
-// numeric range filter, and the answer is batched into one letter.
+// Sweeper turns saved searches into alerts by SWEEP, not by a fan-out on
+// listings.created: each search asks the index "what appeared since I last looked"
+// — one numeric range filter — so a burst of publishes cannot become a burst of
+// letters. See docs/flows/search-projection.md.
 type Sweeper struct {
 	searches AlertSearcher
 	repo     AlertRepository

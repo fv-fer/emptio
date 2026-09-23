@@ -18,12 +18,9 @@ func (s *Service) SetPref(ctx context.Context, userID, kind, channel string, ena
 	return s.repo.SetPref(ctx, userID, kind, channel, enabled)
 }
 
-// Unsubscribe spends a one-click token: it turns the kind's e-mail off and
-// reports which kind it was, so the page can say what just happened.
-//
-// The token is looked up by hash and is idempotent: a mail client that follows
-// the same link twice, or a person who clicks it again next month, gets the
-// same answer rather than an error.
+// Unsubscribe spends a one-click token: it turns the kind's e-mail off and reports
+// which kind it was, so the page can say what just happened. Looked up by hash, and
+// idempotent — following the same link twice gets the same answer, not an error.
 func (s *Service) Unsubscribe(ctx context.Context, token string) (string, bool, error) {
 	userID, kind, err := s.repo.UnsubscribeFor(ctx, hashToken(token))
 	if err != nil {
@@ -58,14 +55,11 @@ func (s *Service) RemoveDevice(ctx context.Context, userID, token string) (bool,
 	return s.repo.DeleteDevice(ctx, userID, token)
 }
 
-// Contact keeps the minimal address book in step with users.created and
-// users.updated, which is what lets an alert — an event that names only a
-// user_id — reach an inbox.
+// Contact keeps the minimal address book in step with users.created and users.updated,
+// which is what lets an alert — an event that names only a user_id — reach an inbox.
 //
-// An `updated` event whose email is empty (a profile edit, a phone change)
-// keeps the stored address rather than clearing it: the events are about the
-// account, not only about the address, and blanking the directory on a name
-// change would quietly stop somebody's alerts.
+// An `updated` event whose email is empty (a profile edit, a phone change) keeps the
+// stored address: blanking the directory on a name change would stop somebody's alerts.
 func (s *Service) Contact(ctx context.Context, c model.Contact) error {
 	if c.UserID == "" {
 		return nil

@@ -1,18 +1,12 @@
-// Package service implements the auth business logic: registration, login,
-// token refresh, and user lookup.
+// Package service implements the auth business logic: registration, login, token
+// refresh, the e-mail and phone verification flows, and account settings.
 package service
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"strings"
 	"time"
 
@@ -37,9 +31,8 @@ type Repository interface {
 	SetProviderLink(ctx context.Context, id, provider, providerID, email string, linkedAt time.Time) (*model.User, error)
 	ClearProviderLink(ctx context.Context, id, provider string) (*model.User, error)
 	// VerifiedSaleCount is the read half of the verified-sales projection the
-	// sales.confirmed consumer fills (RecordVerifiedSale is its write half; the
-	// consumer holds the repository directly, because the DISTINCT-buyer rule
-	// is the table's primary key and not a decision this service makes).
+	// sales.confirmed consumer fills; the consumer holds the repository directly,
+	// because the DISTINCT-buyer rule is the table's primary key.
 	VerifiedSaleCount(ctx context.Context, sellerID string) (int, error)
 	// One-time tokens: verification links, password resets, address changes.
 	// The service mints the token and keeps the plaintext; the repository only
@@ -76,7 +69,6 @@ type Publisher interface {
 	PublishUpdated(ctx context.Context, evt model.UserEvent) error
 }
 
-// Service orchestrates auth flows.
 // Deps is everything the service needs. A struct rather than a parameter list
 // because the list kept growing and two of these are strings that read the same
 // at the call site (jwtSecret, adminEmails — a swap would have been silent).
@@ -93,21 +85,16 @@ type Deps struct {
 	AdminEmails string
 }
 
-// Notifier asks the notification service to send the transactional letters
-// (verification, reset, address change). It is an interface so the service
-// tests can assert on what was requested without a Kafka broker — and so the
-// decision about WHICH letter somebody gets stays in this service, where the
-// tokens and their purposes live.
-//
-// The userID travels with every letter: it is what the delivery log is keyed
-// by, and what makes "what did we send this person" a question with an answer.
+// Notifier asks the notification service to send the transactional letters (verification,
+// reset, address change, phone code). An interface so the tests can assert on what was
+// requested without a Kafka broker, and so the WHICH-letter decision stays here.
 type Notifier interface {
 	VerifyEmail(ctx context.Context, userID, to, name, token string) error
 	ResetPassword(ctx context.Context, userID, to, name, token string) error
 	ChangeEmail(ctx context.Context, userID, to, name, token string) error
 	WrongProvider(ctx context.Context, userID, to, name, provider string) error
-	// VerifyPhone sends a 6-digit code by SMS. It is a code rather than a link
-	// because the message arrives on the device it is proving.
+	// VerifyPhone sends a 6-digit code by SMS. A code rather than a link, because
+	// the message arrives on the device it is proving.
 	VerifyPhone(ctx context.Context, userID, to, name, code string) error
 }
 
@@ -123,7 +110,7 @@ type Service struct {
 
 // New builds the service. adminEmails is the comma-separated ADMIN_EMAILS
 // config (may be empty); a user whose email is in the set is issued an admin
-// role. The role is derived at token issuance, not stored.
+// role, derived at token issuance rather than stored.
 func New(d Deps) *Service {
 	set := map[string]bool{}
 	for _, e := range strings.Split(d.AdminEmails, ",") {
@@ -203,14 +190,14 @@ func providerName(provider string) string {
 	return "Facebook"
 }
 
-// providerTaken is the D10 refusal for a provider identity that already belongs
-// to somebody else: explicit linking never merges accounts.
+// providerTaken is the refusal for a provider identity that already belongs to somebody
+// else: explicit linking never merges accounts.
 func providerTaken(provider string) *sharederrors.AppError {
 	return sharederrors.ErrConflictMsg("Ovaj " + providerName(provider) + " račun je već povezan s drugim korisnikom.")
 }
 
-// providerDifferent refuses a second identity for a provider the account
-// already uses: replacing it silently would change which account signs in.
+// providerDifferent refuses a second identity for a provider the account already uses:
+// replacing it silently would change which account signs in.
 func providerDifferent(provider string) *sharederrors.AppError {
 	return sharederrors.ErrConflictMsg("Već imate povezan " + providerName(provider) +
 		" račun. Odvojite ga prije povezivanja drugog.")
@@ -261,9 +248,8 @@ func (s *Service) Register(ctx context.Context, email, password, name, accountTy
 		AccountType:  accountType,
 		CreatedAt:    time.Now().UTC(),
 		// EmailVerifiedAt stays NULL: an e-mail signup has proved nothing about
-		// the address yet. The account works immediately (browsing, reading), and
-		// the two writes that attract abuse — publishing and messaging — are
-		// gated until the link is opened.
+		// the address yet. The account works immediately; the two writes that
+		// attract abuse, publishing and messaging, are gated until the link.
 	}
 	if err := s.repo.CreateUser(ctx, u); err != nil {
 		// Duplicate email surfaces as sharederrors.ErrConflict from the repo.
@@ -325,7 +311,6 @@ func (s *Service) OAuthLogin(ctx context.Context, provider, accessToken string) 
 		return nil, model.Tokens{}, errUnauthorized
 	}
 
-	// Find the account linked to this provider account.
 	u, err := s.userByProviderID(ctx, provider, ident.ProviderID)
 	if err != nil {
 		return nil, model.Tokens{}, err
@@ -344,10 +329,9 @@ func (s *Service) OAuthLogin(ctx context.Context, provider, accessToken string) 
 	return u, model.Tokens{AccessToken: access, RefreshToken: refresh}, nil
 }
 
-// createOAuthUser creates a user from a verified provider identity. If the
-// email already belongs to a password-registered account (or the other
-// provider), the provider ID is linked to that account instead of creating a
-// duplicate.
+// createOAuthUser creates a user from a verified provider identity. If the email
+// already belongs to a password-registered account (or the other provider), the
+// provider ID is linked to that account instead of creating a duplicate.
 func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*model.User, error) {
 	if ident.Email == "" {
 		return nil, sharederrors.ErrInvalidInput("provider account has no email")
@@ -360,14 +344,10 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 		AccountType: sharedauth.AccountTypePerson,
 		CreatedAt:   now,
 	}
-	// The display e-mail and the link timestamp are written with the identity:
-	// they are what the settings page shows for a connected account, and a new
-	// OAuth signup would otherwise sit at NULL until the next restart ran the
-	// schema backfill.
-	// The provider asserted the address AND that it is verified (the verifier
-	// refuses anything else), so this account is verified by construction — which
-	// is what makes "no verification needed with Google" true in the data and not
-	// only in the UI.
+	// The display e-mail and the link timestamp are written with the identity: the
+	// settings page shows them, and a new OAuth signup would otherwise sit at NULL.
+	// The provider asserted the address AND that it is verified (the verifier refuses
+	// anything else), so this account is verified by construction.
 	u.EmailVerifiedAt = &now
 	if ident.Provider == "google" {
 		u.GoogleID = ident.ProviderID
@@ -415,8 +395,8 @@ func (s *Service) createOAuthUser(ctx context.Context, ident oauth.Identity) (*m
 }
 
 // Refresh validates the refresh token and rotates the token pair. The role is
-// re-derived from the user's email so a newly added admin email promotes on
-// the next refresh (no DB hit for account_type? there is — we load the user).
+// re-derived from the user's email, so a newly added admin email promotes on the
+// next refresh.
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (model.Tokens, error) {
 	userID, err := sharedauth.ValidateToken(s.jwtSecret, refreshToken, sharedauth.TokenRefresh)
 	if err != nil {
@@ -429,10 +409,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (model.Token
 	if u == nil {
 		return model.Tokens{}, errUnauthorized
 	}
-	// A password reset bumps token_version, which retires every token issued
-	// before it. Checking here (and NOT in the gateway or in each service) is the
-	// deliberate trade: a stolen access token survives at most its 15-minute
-	// life, and no authenticated request pays for a database read.
+	// A password reset bumps token_version, which retires every token issued before
+	// it. Checking here — and NOT in the gateway or in each service — is the
+	// deliberate trade: a stolen access token survives at most its 15-minute life,
+	// and no authenticated request pays for a database read.
 	if fromToken, err := sharedauth.ValidateUser(s.jwtSecret, refreshToken, sharedauth.TokenRefresh); err == nil &&
 		fromToken.TokenVersion != u.TokenVersion {
 		return model.Tokens{}, errUnauthorized
@@ -459,9 +439,8 @@ func (s *Service) GetUserByID(ctx context.Context, id string) (*model.User, erro
 // --- account settings ---
 
 // UpdateProfile applies a partial profile edit. Each field is a pointer because
-// absent and zero are different things on a settings screen: nil means "this
-// section did not touch it" and "" for phone means "clear it". It returns the
-// user as it now stands so the caller can answer with the fresh profile.
+// absent and zero are different things on a settings screen: nil means "this section
+// did not touch it" and "" for phone means "clear it".
 func (s *Service) UpdateProfile(ctx context.Context, id string, name, phone *string, showPhone *bool) (*model.User, error) {
 	if name == nil && phone == nil && showPhone == nil {
 		// A body whose fields are all unknown is a client bug, and answering
@@ -496,10 +475,9 @@ func (s *Service) UpdateProfile(ctx context.Context, id string, name, phone *str
 	return u, nil
 }
 
-// UpdatePassword sets or replaces the account password. The current password is
-// required only once there IS one: an OAuth-only account setting its first
-// password ("Postavi lozinku") has nothing to prove, and demanding one would
-// make the account unable to ever gain a password.
+// UpdatePassword sets or replaces the account password. The current password is required
+// only once there IS one: an OAuth-only account setting its first password ("Postavi
+// lozinku") has nothing to prove, and demanding one would make it unable to gain one.
 func (s *Service) UpdatePassword(ctx context.Context, id, currentPassword, newPassword string) error {
 	if len(newPassword) < minPasswordChars {
 		return sharederrors.ErrInvalidInput("new_password must be at least 8 characters")
@@ -530,10 +508,8 @@ func (s *Service) UpdatePassword(ctx context.Context, id, currentPassword, newPa
 }
 
 // LinkProvider attaches a verified provider identity to the signed-in account.
-// Unlike the login path (createOAuthUser, where joining an account you can
-// already sign into is the intent), this NEVER merges accounts: D10 requires the
-// identity to be free and forbids replacing a different identity for the same
-// provider.
+// Unlike the login path, this NEVER merges accounts: the identity must be free,
+// and a different identity for the same provider is refused.
 func (s *Service) LinkProvider(ctx context.Context, id, provider, accessToken string) (*model.User, error) {
 	if !validProvider(provider) {
 		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
@@ -549,9 +525,8 @@ func (s *Service) LinkProvider(ctx context.Context, id, provider, accessToken st
 	}
 	if ident.ProviderID == "" {
 		// The verifier rejects an identity-less profile, but an empty id must
-		// never reach the UNIQUE column: '' is a value to Postgres, so the
-		// second such link would collide with the first instead of being an
-		// obvious failure.
+		// never reach the UNIQUE column: it is a value to Postgres, so the second
+		// such link would collide with the first instead of failing obviously.
 		return nil, errInvalidProviderToken
 	}
 	u, err := s.repo.GetUserByID(ctx, id)
@@ -584,11 +559,9 @@ func (s *Service) LinkProvider(ctx context.Context, id, provider, accessToken st
 		return nil, sharederrors.ErrNotFound
 	}
 	// Linking a provider whose VERIFIED address is the account's own address is
-	// proof of that mailbox: the verifier refuses any identity the provider does
-	// not mark verified, and Google or Facebook saying "this person controls
-	// ana@example.com" answers exactly the question the verification link asks.
-	// Without this, somebody who signed up by e-mail and then connected Google
-	// would keep being nagged to confirm an address they demonstrably control.
+	// proof of that mailbox: the verifier refuses any identity the provider does not
+	// mark verified. Without this, somebody who signed up by e-mail and then
+	// connected Google keeps being nagged to confirm an address they control.
 	if !updated.EmailVerified() && ident.Email != "" && strings.EqualFold(ident.Email, updated.Email) {
 		verified, err := s.repo.MarkEmailVerified(ctx, updated.ID)
 		if err != nil {
@@ -602,10 +575,9 @@ func (s *Service) LinkProvider(ctx context.Context, id, provider, accessToken st
 	return updated, nil
 }
 
-// UnlinkProvider detaches a provider from the signed-in account and clears its
-// display e-mail and timestamp with it. Removing the LAST sign-in method is
-// refused (D10): a misclick there locks the user out of their own account, and
-// no support tool in this stack could undo it.
+// UnlinkProvider detaches a provider and clears its display e-mail and timestamp with it.
+// Removing the LAST sign-in method is refused: a misclick there locks the user out of their
+// own account, and no support tool in this stack could undo it.
 func (s *Service) UnlinkProvider(ctx context.Context, id, provider string) (*model.User, error) {
 	if !validProvider(provider) {
 		return nil, sharederrors.ErrInvalidInput("provider must be google or facebook")
@@ -634,16 +606,10 @@ func (s *Service) UnlinkProvider(ctx context.Context, id, provider string) (*mod
 	return updated, nil
 }
 
-// GetSellerProfile is the public seller card behind GET /api/v1/sellers/{id} —
-// the only cross-user read in the product, reached by visitors without a
-// session. It hands back the buyer-facing view, which cannot carry an e-mail and
-// omits the phone unless the seller published it.
-//
-// verified_sales is read from the projection table and is the number of
-// DISTINCT buyers who confirmed a sale with this seller — not the number of
-// sales, and not the number of events that arrived. A failed count is an error,
-// not a zero: this number is a seller's reputation, and answering 0 because a
-// query broke would quietly call an established seller brand new.
+// GetSellerProfile is the public seller card behind GET /api/v1/sellers/{id} — the
+// only cross-user read in the product, reached by visitors without a session. It hands
+// back the buyer-facing view, which cannot carry an e-mail and omits the phone unless
+// the seller published it. verified_sales is DISTINCT buyers; a failed count is never 0.
 func (s *Service) GetSellerProfile(ctx context.Context, id string) (model.SellerProfile, error) {
 	u, err := s.repo.GetUserByID(ctx, id)
 	if err != nil {
@@ -699,308 +665,4 @@ func (s *Service) publishUpdated(ctx context.Context, u *model.User) {
 	if err := s.pub.PublishUpdated(ctx, eventFor(u)); err != nil {
 		s.logger.Error("publish user updated", "user_id", u.ID, "error", err)
 	}
-}
-
-// --- e-mail verification, password resets and address changes ---------------
-//
-// The shape of all three: the service mints a one-time token, mails a link, and
-// spends the token when the link comes back. The token itself never touches the
-// database (only its SHA-256 does), it is single-use, it expires, and issuing a
-// new one kills the previous one for that purpose.
-
-const (
-	// How long each link lives. Verification is a "when you get to it" action;
-	// a reset link is a live credential, so it is minutes.
-	verifyTokenTTL = 24 * time.Hour
-	resetTokenTTL  = 30 * time.Minute
-	changeTokenTTL = 24 * time.Hour
-
-	// Rate limits, per address, counted from the tokens themselves: no extra
-	// table, and an expired window is just a WHERE clause.
-	resendPerMinute = 1
-	resendPerDay    = 5
-	forgotPerHour   = 3
-)
-
-// normalizeEmail is the single place an address is canonicalized: trimmed and
-// lower-cased, so "Ana@Example.hr" and "ana@example.hr" are one account and not
-// two (the column is UNIQUE, but compared byte for byte).
-func normalizeEmail(email string) string {
-	return strings.ToLower(strings.TrimSpace(email))
-}
-
-// validEmail is the address check, and it is deliberately a PARSER rather than a
-// substring search. "contains an @" accepted "ana@example.com\r\nBcc:
-// victim@x.com", which is a header injection waiting for a letter to be written:
-// the mailer now refuses such a recipient, so the account would simply never
-// receive its verification link, with nothing on screen to explain why.
-//
-// Compared against the parsed address rather than merely parsed, so a display
-// form ("Ana <ana@example.com>") is rejected too — this field holds an address,
-// not a mailbox. Surrounding whitespace is already gone by the time this runs.
-func validEmail(email string) bool {
-	a, err := mail.ParseAddress(email)
-	return err == nil && a.Address == email
-}
-
-// errBadToken is the ONE sentence every unusable link gets. Saying which part
-// failed (unknown? used? expired?) tells an attacker which of their guesses was
-// closest, and tells a legitimate visitor nothing they can act on.
-var errBadToken = sharederrors.ErrInvalidInput("poveznica je istekala ili je već iskorištena")
-
-// issueToken mints a token for a purpose, stores its hash, and returns the
-// plaintext — which exists from here to the letter and nowhere else.
-func (s *Service) issueToken(ctx context.Context, userID, purpose, email string, ttl time.Duration) (string, error) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("token: %w", err)
-	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
-	sum := sha256.Sum256([]byte(token))
-	if err := s.repo.CreateToken(ctx, &model.AuthToken{
-		ID:        idgen.NewID(),
-		UserID:    userID,
-		Purpose:   purpose,
-		TokenHash: hex.EncodeToString(sum[:]),
-		Email:     email,
-		ExpiresAt: time.Now().UTC().Add(ttl),
-		CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		return "", err
-	}
-	return token, nil
-}
-
-// spendToken looks a token up, checks it is still usable, marks it used and
-// returns it. The mark is a guarded UPDATE, so two clicks on one link cannot
-// both succeed.
-func (s *Service) spendToken(ctx context.Context, purpose, token string) (*model.AuthToken, error) {
-	sum := sha256.Sum256([]byte(token))
-	t, err := s.repo.TokenByHash(ctx, hex.EncodeToString(sum[:]))
-	if err != nil {
-		return nil, err
-	}
-	if t == nil || t.Purpose != purpose || !t.Usable(time.Now().UTC()) {
-		return nil, errBadToken
-	}
-	ok, err := s.repo.ConsumeToken(ctx, t.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, errBadToken
-	}
-	return t, nil
-}
-
-// sendVerification mints a fresh verification token and mails it. Best-effort by
-// design: the account exists either way, and a failed send is a letter the
-// person can ask for again rather than a registration that half-happened.
-func (s *Service) sendVerification(ctx context.Context, u *model.User) {
-	token, err := s.issueToken(ctx, u.ID, model.TokenPurposeVerifyEmail, u.Email, verifyTokenTTL)
-	if err != nil {
-		s.logger.Error("issue verification token", "user_id", u.ID, "error", err)
-		return
-	}
-	if s.notifier == nil {
-		return
-	}
-	if err := s.notifier.VerifyEmail(ctx, u.ID, u.Email, u.Name, token); err != nil {
-		s.logger.Error("send verification letter", "user_id", u.ID, "error", err)
-	}
-}
-
-// VerifyEmail confirms an address from a mailed link. It publishes users.updated
-// because the account's state genuinely changed.
-func (s *Service) VerifyEmail(ctx context.Context, token string) (*model.User, error) {
-	t, err := s.spendToken(ctx, model.TokenPurposeVerifyEmail, token)
-	if err != nil {
-		return nil, err
-	}
-	u, err := s.repo.MarkEmailVerified(ctx, t.UserID)
-	if err != nil {
-		return nil, err
-	}
-	if u == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	s.publishUpdated(ctx, u)
-	return u, nil
-}
-
-// ResendVerification mails another link, at most once a minute and five times a
-// day. The limits are checked BEFORE minting, so a refused request costs nothing.
-func (s *Service) ResendVerification(ctx context.Context, userID string) error {
-	u, err := s.repo.GetUserByID(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if u == nil {
-		return sharederrors.ErrNotFound
-	}
-	if u.EmailVerified() {
-		// Nothing to do, and saying so is kinder than sending a pointless letter.
-		return sharederrors.ErrConflictMsg("e-pošta je već potvrđena")
-	}
-	now := time.Now().UTC()
-	minute, err := s.repo.CountTokensSince(ctx, u.Email, model.TokenPurposeVerifyEmail, now.Add(-time.Minute))
-	if err != nil {
-		return err
-	}
-	day, err := s.repo.CountTokensSince(ctx, u.Email, model.TokenPurposeVerifyEmail, now.Add(-24*time.Hour))
-	if err != nil {
-		return err
-	}
-	if minute >= resendPerMinute || day >= resendPerDay {
-		return sharederrors.ErrConflictMsg("link je već poslan — provjerite e-poštu i pokušajte ponovno za koju minutu")
-	}
-	s.sendVerification(ctx, u)
-	return nil
-}
-
-// ForgotPassword mails a reset link to a password account.
-//
-// It NEVER reports whether the address exists: the handler answers 202 whatever
-// happens here, and the only difference an outsider could measure is whether a
-// letter arrives. A Google-only account gets a different letter explaining why
-// there is no reset link, which is useful to its owner and useless to a guesser.
-func (s *Service) ForgotPassword(ctx context.Context, email string) error {
-	email = strings.ToLower(strings.TrimSpace(email))
-	u, err := s.repo.GetUserByEmail(ctx, email)
-	if err != nil {
-		return err
-	}
-	if u == nil {
-		return nil
-	}
-	hour, err := s.repo.CountTokensSince(ctx, u.Email, model.TokenPurposeResetPassword, time.Now().UTC().Add(-time.Hour))
-	if err != nil {
-		return err
-	}
-	if hour >= forgotPerHour {
-		// Rate-limited: still silent, still 202 — otherwise the limit itself
-		// becomes the oracle that says the address exists.
-		return nil
-	}
-	if s.notifier == nil {
-		return nil
-	}
-	if u.PasswordHash == "" {
-		provider := "Google"
-		if u.GoogleID == "" {
-			provider = "Facebook"
-		}
-		return s.notifier.WrongProvider(ctx, u.ID, u.Email, u.Name, provider)
-	}
-	token, err := s.issueToken(ctx, u.ID, model.TokenPurposeResetPassword, u.Email, resetTokenTTL)
-	if err != nil {
-		return err
-	}
-	return s.notifier.ResetPassword(ctx, u.ID, u.Email, u.Name, token)
-}
-
-// ResetPassword sets a new password from a mailed link and bumps token_version,
-// which is what ends every other session (checked at refresh, not on every
-// request — see the plan).
-func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
-	if len(password) < minPasswordChars {
-		return sharederrors.ErrInvalidInput("password must be at least 8 characters")
-	}
-	t, err := s.spendToken(ctx, model.TokenPurposeResetPassword, token)
-	if err != nil {
-		return err
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-	u, err := s.repo.SetPasswordHash(ctx, t.UserID, string(hash))
-	if err != nil {
-		return err
-	}
-	if u == nil {
-		return sharederrors.ErrNotFound
-	}
-	// A reset proves control of the mailbox: it is as good as a verification.
-	if !u.EmailVerified() {
-		if u, err = s.repo.MarkEmailVerified(ctx, u.ID); err != nil {
-			return err
-		}
-	}
-	s.publishUpdated(ctx, u)
-	return nil
-}
-
-// RequestEmailChange records an address change and mails the NEW address. The
-// account keeps using the old one until that link is opened, so a typo cannot
-// lock anybody out. The current password is required when there is one.
-func (s *Service) RequestEmailChange(ctx context.Context, userID, newEmail, password string) (*model.User, error) {
-	newEmail = strings.ToLower(strings.TrimSpace(newEmail))
-	if !validEmail(newEmail) {
-		return nil, sharederrors.ErrInvalidInput("email is required and must be valid")
-	}
-	u, err := s.repo.GetUserByID(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if u == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	if u.PasswordHash != "" && bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil {
-		return nil, sharederrors.ErrInvalidInput("lozinka nije ispravna")
-	}
-	if newEmail == u.Email {
-		return nil, sharederrors.ErrInvalidInput("to je već vaša adresa")
-	}
-	// Taken by somebody else? Ask the repository, which is the authority (the
-	// UNIQUE constraint) — and say so plainly, because "this address is already
-	// in use" is the one thing a person needs to know.
-	if other, err := s.repo.GetUserByEmail(ctx, newEmail); err != nil {
-		return nil, err
-	} else if other != nil {
-		return nil, sharederrors.ErrConflictMsg("ta adresa je već povezana s drugim računom")
-	}
-	token, err := s.issueToken(ctx, u.ID, model.TokenPurposeChangeEmail, newEmail, changeTokenTTL)
-	if err != nil {
-		return nil, err
-	}
-	updated, err := s.repo.SetPendingEmail(ctx, u.ID, newEmail)
-	if err != nil {
-		return nil, err
-	}
-	if updated == nil {
-		return nil, sharederrors.ErrNotFound
-	}
-	if s.notifier != nil {
-		if err := s.notifier.ChangeEmail(ctx, u.ID, newEmail, u.Name, token); err != nil {
-			s.logger.Error("send change-address letter", "user_id", u.ID, "error", err)
-		}
-	}
-	return updated, nil
-}
-
-// ConfirmEmailChange applies the pending address. It re-checks that the address
-// is still free: between the request and the click, somebody else may have taken
-// it — and the UNIQUE constraint would otherwise fail deep in a driver error.
-func (s *Service) ConfirmEmailChange(ctx context.Context, token string) (*model.User, error) {
-	t, err := s.spendToken(ctx, model.TokenPurposeChangeEmail, token)
-	if err != nil {
-		return nil, err
-	}
-	if other, err := s.repo.GetUserByEmail(ctx, t.Email); err != nil {
-		return nil, err
-	} else if other != nil && other.ID != t.UserID {
-		return nil, sharederrors.ErrConflictMsg("ta adresa je u međuvremenu povezana s drugim računom")
-	}
-	u, err := s.repo.ApplyPendingEmail(ctx, t.UserID, t.Email)
-	if err != nil {
-		return nil, err
-	}
-	if u == nil {
-		// The pending address was replaced or cleared meanwhile: the link is
-		// simply stale, which is the same answer as any other unusable link.
-		return nil, errBadToken
-	}
-	s.publishUpdated(ctx, u)
-	return u, nil
 }

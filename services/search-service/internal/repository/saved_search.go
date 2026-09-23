@@ -12,137 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// IncrementCategoryView upserts (+1) a category view for a user.
-func (r *PostgresRepository) IncrementCategoryView(ctx context.Context, userID, categoryID string) error {
-	_, err := r.pool.Exec(ctx,
-		`INSERT INTO user_category_views (user_id, category_id, count) VALUES ($1, $2, 1)
-		 ON CONFLICT (user_id, category_id) DO UPDATE SET count = user_category_views.count + 1`,
-		userID, categoryID)
-	if err != nil {
-		return fmt.Errorf("increment category view: %w", err)
-	}
-	return nil
-}
-
-// IncrementLocationView upserts (+1) a location view for a user.
-func (r *PostgresRepository) IncrementLocationView(ctx context.Context, userID, locationID string) error {
-	_, err := r.pool.Exec(ctx,
-		`INSERT INTO user_location_views (user_id, location_id, count) VALUES ($1, $2, 1)
-		 ON CONFLICT (user_id, location_id) DO UPDATE SET count = user_location_views.count + 1`,
-		userID, locationID)
-	if err != nil {
-		return fmt.Errorf("increment location view: %w", err)
-	}
-	return nil
-}
-
-// IncrementAttrView upserts (+1) an attribute-value view for a user within a
-// category (e.g. user + vehicles + make + BMW).
-func (r *PostgresRepository) IncrementAttrView(ctx context.Context, userID, categoryID, key, value string) error {
-	_, err := r.pool.Exec(ctx,
-		`INSERT INTO user_attr_views (user_id, category_id, attr_key, attr_value, count) VALUES ($1, $2, $3, $4, 1)
-		 ON CONFLICT (user_id, category_id, attr_key, attr_value) DO UPDATE SET count = user_attr_views.count + 1`,
-		userID, categoryID, key, value)
-	if err != nil {
-		return fmt.Errorf("increment attr view: %w", err)
-	}
-	return nil
-}
-
-// IsFirstListingView claims the (listing, user) row for the first time and
-// reports whether this claim landed. Repeat view events return false, which
-// lets the caller skip the counter bump — views are max 1 per person.
-func (r *PostgresRepository) IsFirstListingView(ctx context.Context, listingID, userID string) (bool, error) {
-	tag, err := r.pool.Exec(ctx,
-		`INSERT INTO listing_views (listing_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-		listingID, userID)
-	if err != nil {
-		return false, fmt.Errorf("claim listing view: %w", err)
-	}
-	return tag.RowsAffected() == 1, nil
-}
-
-// AttrCount is one (key, value) attribute with its accumulated view count.
-type AttrCount struct {
-	Key   string
-	Value string
-	Count int64
-}
-
-// TopAttrs returns the user's top n attribute values within a category,
-// most-viewed first (e.g. make=BMW beats make=Renault when BMWs are viewed
-// more). Empty slice when the user has no attr views in that category.
-func (r *PostgresRepository) TopAttrs(ctx context.Context, userID, categoryID string, n int) ([]AttrCount, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT attr_key, attr_value, count FROM user_attr_views
-		 WHERE user_id = $1 AND category_id = $2
-		 ORDER BY count DESC, attr_key, attr_value LIMIT $3`,
-		userID, categoryID, n)
-	if err != nil {
-		return nil, fmt.Errorf("top attrs: %w", err)
-	}
-	defer rows.Close()
-	var out []AttrCount
-	for rows.Next() {
-		var ac AttrCount
-		if err := rows.Scan(&ac.Key, &ac.Value, &ac.Count); err != nil {
-			return nil, fmt.Errorf("scan top attrs: %w", err)
-		}
-		out = append(out, ac)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("top attrs rows: %w", err)
-	}
-	if out == nil {
-		out = []AttrCount{}
-	}
-	return out, nil
-}
-
-// TopCategories returns the user's top n categories by view count, most-viewed
-// first. Empty slice when the user has no views.
-func (r *PostgresRepository) TopCategories(ctx context.Context, userID string, n int) ([]string, error) {
-	return r.topIDs(ctx, userID, n, "user_category_views", "category_id")
-}
-
-// TopLocations returns the user's top n locations by view count, most-viewed
-// first. Empty slice when the user has no views.
-func (r *PostgresRepository) TopLocations(ctx context.Context, userID string, n int) ([]string, error) {
-	return r.topIDs(ctx, userID, n, "user_location_views", "location_id")
-}
-
-func (r *PostgresRepository) topIDs(ctx context.Context, userID string, n int, table, idCol string) ([]string, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT `+idCol+` FROM `+table+` WHERE user_id = $1 ORDER BY count DESC, `+idCol+` LIMIT $2`,
-		userID, n)
-	if err != nil {
-		return nil, fmt.Errorf("top ids %s: %w", table, err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan top ids: %w", err)
-		}
-		out = append(out, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("top ids rows: %w", err)
-	}
-	if out == nil {
-		out = []string{}
-	}
-	return out, nil
-}
-
-// ── saved searches ("remind me") ─────────────────────────────────────────────
-
-// CreateSavedSearch stores one reminder and returns the stored row. The
-// ON CONFLICT is the idempotent button: pressing it twice converges on the
-// first row (its name is refreshed, nothing else changes) instead of creating a
-// twin that would mail twice. last_checked_at is set to NOW so setting a
-// reminder never reports the backlog — that timestamp IS the promise.
+// CreateSavedSearch stores one reminder, idempotent on (user_id, fingerprint): a
+// second press refreshes the first row's name rather than creating a twin.
+// last_checked_at = NOW is the promise that setting a reminder never mails the
+// backlog — that timestamp IS the promise.
 func (r *PostgresRepository) CreateSavedSearch(ctx context.Context, s model.SavedSearch) (*model.SavedSearch, error) {
 	filters, err := json.Marshal(s.Filters)
 	if err != nil {
@@ -237,18 +110,10 @@ func (r *PostgresRepository) CountSavedSearches(ctx context.Context, userID stri
 	return n, nil
 }
 
-// DueSavedSearches returns the reminders one sweep should look at.
-//
-// Three conditions, and each is a different promise:
-//
-//	last_checked_at < checkedBefore   the sweep's own pace (nobody is checked
-//	                                  twice within a tick)
-//	last_alerted_at < alertedBefore   at most one LETTER per search per five
-//	                                  minutes, whatever the tick rate is
-//	alerts_today < cap                the daily ceiling, applied by the caller
-//
-// The day counter resets here, in the same statement that reads it, so a sweep
-// that runs at midnight cannot count yesterday's alerts against today's cap.
+// DueSavedSearches returns the reminders one sweep should look at: not paused, not
+// checked within the tick's grace, and not alerted within the rate limit. The day
+// counter resets here, in the statement that reads it, so a midnight sweep cannot
+// count yesterday's alerts against today's cap.
 func (r *PostgresRepository) DueSavedSearches(ctx context.Context, checkedBefore, alertedBefore time.Time, limit int) ([]model.SavedSearch, error) {
 	rows, err := r.pool.Query(ctx, `
 		UPDATE saved_searches SET alerts_today = 0, alerts_day = CURRENT_DATE

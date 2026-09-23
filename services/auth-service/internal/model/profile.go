@@ -11,21 +11,10 @@ type ProviderLink struct {
 	LinkedAt *time.Time `json:"linked_at,omitempty"`
 }
 
-// Profile is the owner's view of a user: GET /api/v1/auth/me and the answer to
-// every settings write. It carries the user plus the facts a settings screen
-// needs that are not columns — phone_verified (there is no SMS provider in this
-// stack, so it is false rather than a fake checkmark), has_password (which
-// decides between "Postavi lozinku" and "Promijeni lozinku") and the connected
-// accounts.
-//
-// verified_sales is deliberately NOT here. This payload is the echo of every
-// settings write (name, phone, provider link), and it is derived from the users
-// row alone: a counter that changes through a Kafka projection would arrive in
-// the answer to a phone-number save, making each of those responses a snapshot
-// of a number the write never touched — a second place the same figure is
-// published from, with different freshness than the seller card. The owner
-// reads their own count from the public seller card, which they can fetch for
-// their own id.
+// Profile is the owner's view of a user: GET /api/v1/auth/me and the answer to every
+// settings write — the users row plus the facts a settings screen needs that are not
+// columns. verified_sales is deliberately NOT here: it is a Kafka projection, while this
+// payload derives from the users row alone. Why: docs/flows/accounts-and-sessions.md.
 type Profile struct {
 	ID            string         `json:"id"`
 	Email         string         `json:"email"`
@@ -81,27 +70,20 @@ type SellerProfile struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	MemberSince time.Time `json:"member_since"`
-	// Phone is a pointer with omitempty on purpose (D9): unless the seller
-	// published the number the key is ABSENT from the JSON entirely, so no
-	// client can leak a hidden number by reading a zero value it was handed.
+	// Phone is a pointer with omitempty on purpose: unless the seller published
+	// the number the key is ABSENT from the JSON entirely, so no client can leak
+	// a hidden number by reading a zero value it was handed.
 	Phone *string `json:"phone,omitempty"`
-	// VerifiedSales is how many DISTINCT people have confirmed buying from this
-	// seller. It sits next to the name because that is where the buyer reads it
-	// ("5 sales to 2 people is 2"), and it is a plain int with no omitempty: the
-	// key is ALWAYS in the payload, so a seller with no confirmed sale reports
-	// 0 instead of a missing key a client would have to guess about — and a
-	// badge that renders only sometimes is how a number disappears.
+	// VerifiedSales is how many DISTINCT people have confirmed buying from this seller. A plain
+	// int with no omitempty: the key is ALWAYS there, so a seller with no confirmed sale reports
+	// 0 rather than a missing one — a badge that renders only sometimes is how a number vanishes.
 	VerifiedSales int `json:"verified_sales"`
 }
 
 // NewSellerProfile is the buyer-facing view, and this is where the show_phone
-// switch is honoured — next to the type that can omit the field, instead of in
-// a handler where a later caller could forget it.
-//
-// VerifiedSales stays 0 here on purpose: it is not a property of the user row
-// this function is handed but of the verified-sales projection, so the caller
-// that can reach that table fills it in rather than a builder silently
-// inventing a zero for a seller who has confirmed sales.
+// switch is honoured — next to the type that can omit the field, instead of in a
+// handler where a later caller could forget it. VerifiedSales stays 0: it belongs
+// to the verified-sales projection, not to the user row handed in here.
 func NewSellerProfile(u *User) SellerProfile {
 	sp := SellerProfile{ID: u.ID, Name: u.Name, MemberSince: u.CreatedAt}
 	if u.ShowPhone && u.Phone != "" {

@@ -1,6 +1,6 @@
-// Command search-service runs the search HTTP API, consumes listing events
-// into Meilisearch, records user.viewed events into the durable view-profile
-// (Postgres) + dedup cache (Redis), and sweeps saved searches into alerts.
+// Command search-service runs the search HTTP API, consumes listing events into
+// Meilisearch, records user.viewed into the durable view-profile (Postgres) + dedup
+// cache (Redis), and sweeps saved searches into alerts.
 package main
 
 import (
@@ -14,10 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	// The alert sweep decides quiet hours in Europe/Zagreb, and the runtime
-	// image is alpine: without this the tz database is simply absent and every
-	// hour would be UTC. Embedding it costs a few hundred kilobytes and makes
-	// the service's behaviour identical everywhere.
+	// The alert sweep decides quiet hours in Europe/Zagreb and the runtime image is
+	// alpine: without this the tz database is simply absent and every hour would be
+	// UTC. A few hundred kilobytes for identical behaviour everywhere.
 	_ "time/tzdata"
 
 	sharedauth "github.com/fv-fer/emptio/internal/pkg/auth"
@@ -194,10 +193,9 @@ func alertInterval(logger *slog.Logger) time.Duration {
 	return d
 }
 
-// quietHours reads SEARCH_ALERT_QUIET_HOURS ("22-7" by default) and the zone
-// they are in. No alerts are published inside the window: a listing published
-// at 03:00 is reported by the 07:00 sweep, which is a decision about letters,
-// not about matches.
+// quietHours reads SEARCH_ALERT_QUIET_HOURS ("22-7" by default) and the zone they are
+// in. No alerts are published inside the window: a listing published at 03:00 is
+// reported by the 07:00 sweep, which is a decision about letters, not about matches.
 func quietHours(logger *slog.Logger) service.QuietHours {
 	from, to := 22, 7
 	raw := sharedconfig.Getenv("SEARCH_ALERT_QUIET_HOURS", "22-7")

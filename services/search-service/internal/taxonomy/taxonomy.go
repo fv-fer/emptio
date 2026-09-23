@@ -1,7 +1,7 @@
-// Package taxonomy holds the category tree and per-category attribute
-// schemas in memory, populated from taxonomy.changed events. It answers the
-// questions the consumer and the search API need: which index a category
-// routes to (its root), and how to type an attribute value.
+// Package taxonomy holds the category tree and per-category attribute schemas in
+// memory, populated from taxonomy.changed events, and answers the questions the
+// consumer and the search API have: which index a category routes to (its root),
+// and how to type an attribute value.
 package taxonomy
 
 import (
@@ -39,11 +39,10 @@ type Category struct {
 	CardAttrs  []string
 }
 
-// Location is one row of the unified locations hierarchy (country → county →
-// city → neighbourhood) as carried by the taxonomy event. The store keeps the
-// row's name and type (doc enrichment) plus its parent link; coordinates are
-// deliberately NOT carried here — a listing's pin comes from the listing
-// event, which already resolves the location row's centroid at publish time.
+// Location is one row of the unified locations hierarchy (country → county → city →
+// neighbourhood) as carried by the taxonomy event. The store keeps the name and type
+// (doc enrichment) plus the parent link; coordinates are deliberately NOT carried — a
+// pin comes from the listing event, which resolves the row's centroid at publish time.
 type Location struct {
 	ID       string
 	Type     string
@@ -60,8 +59,8 @@ type Store struct {
 	root map[string]string
 	// categoryID → resolved (inherited) attribute schema, deepest wins
 	schema map[string][]AttrDef
-	// categoryID → attribute keys shown on listing cards (curated, else
-	// derived from the resolved schema: first two searchable non-booleans)
+	// categoryID → attribute keys shown on listing cards (curated, else derived
+	// by internal/pkg/cardattrs.Keys: up to three searchable non-booleans)
 	cardAttrs map[string][]string
 	// root id → searchable attribute keys in that subtree (deduped, sorted)
 	searchable map[string][]string
@@ -235,11 +234,10 @@ func (s *Store) CardAttrs(categoryID string) []string {
 	return out
 }
 
-// deriveCardAttrs picks up to three keys from a resolved schema: searchable
-// non-booleans first (the interesting facts), booleans only as padding. It is
-// the SHARED rule (internal/pkg/cardattrs.Keys), which listings-service calls
-// with its own definitions — one implementation, so the fallback a category
-// without a curated list gets cannot differ between the index and the payload.
+// deriveCardAttrs picks the card keys through the SHARED rule
+// (internal/pkg/cardattrs.Keys), which listings-service also calls with its own
+// definitions — so the fallback a category without a curated list gets cannot differ
+// between the index and the listing payload.
 func deriveCardAttrs(defs []AttrDef) []string {
 	out := make([]cardattrs.Def, 0, len(defs))
 	for _, a := range defs {

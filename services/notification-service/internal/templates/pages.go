@@ -1,17 +1,8 @@
-// Pages: the HTML this service SERVES, as opposed to the letters it sends.
-//
-// The distinction is the reason for the second half of this package. A letter is
-// addressed to somebody, travels down a channel and is built into layout.html —
-// the e-mail shell with its tables and inline styles. A page is an HTTP response
-// to a click: it has a status code, it is read by a browser rather than an inbox,
-// and the mail shell is exactly the wrong container for it (a browser strips
-// nothing and a <style> block is the right tool, while an inbox strips it).
-//
-// What the two share is the rule that matters: THE FILES DECIDE WHAT IS SAID,
-// and the code decides only which one to say. The handler passes an outcome —
-// "expired", "off-all" — and never a sentence, because copy in Go is how a page
-// drifts away from the letters it belongs with, and how it ends up without the
-// dark theme they were given.
+// Pages: the HTML this service SERVES, as opposed to the letters it sends — an HTTP
+// response to a click, read by a browser, so it carries its own <style> block rather
+// than the mail shell (tables and inline styles, because an inbox strips <style>). Same
+// rule as the letters: the files decide what is said, the code only which one to say.
+// See docs/flows/notifications.md.
 package templates
 
 import (
@@ -23,14 +14,9 @@ import (
 	"sync"
 )
 
-// The pages share the letters' embedded filesystem (see the pattern in
-// templates.go, which names pages/*.html explicitly): one embed declaration for
-// everything this package renders keeps "what ships in the binary" in one place.
-
 // PageName names one of the service's pages, and is also the base name of its
-// file under pages/. As with Purpose, there is no enum of these in Go: the
-// directory IS the list, and a name with no file fails at Page with the name it
-// looked for.
+// file under pages/. As with Purpose, the directory IS the list: a name with no
+// file fails at Page with the name it looked for.
 type PageName string
 
 // UnsubscribePage is the page the one-click unsubscribe link lands on. The link
@@ -38,11 +24,9 @@ type PageName string
 // query string is the whole credential.
 const UnsubscribePage PageName = "unsubscribe"
 
-// Outcome is which state of a page to render: the part the code knows (it is the
-// one holding the HTTP status) and the file turns into words. These are the
-// strings pages/unsubscribe.html branches on, and a test renders every one of
-// them — and checks that no two of them say the same thing — so a constant with
-// no branch of its own cannot quietly reach a reader as "something went wrong".
+// Outcome is which state of a page to render: the part the code knows (it holds the
+// HTTP status) and the file turns into words. A test renders every one of them, and
+// checks that no two of them say the same thing.
 type Outcome string
 
 const (
@@ -54,8 +38,7 @@ const (
 	OutcomeOffAll Outcome = "off-all"
 	// OutcomeExpired: the token is malformed, unknown or already used. One
 	// answer for all three on purpose — the reader can act on none of the
-	// differences, and a page that explains them one by one is a page that
-	// tells a stranger whether a token they invented ever existed.
+	// differences.
 	OutcomeExpired Outcome = "expired"
 	// OutcomeInvalid: no token at all — a truncated link, usually by a mail
 	// client that wrapped it.
@@ -65,16 +48,15 @@ const (
 	OutcomeFailed Outcome = "failed"
 )
 
-// PageData is everything a page can say. Deliberately not Data: a page has no
-// subject, no text part and no push line, and a shared struct would let a page
-// ask for fields that only a letter has.
+// PageData is everything a page can say. Deliberately not Data: a page has no subject,
+// no text part and no push line, and a shared struct would let a page ask for fields
+// only a letter has.
 type PageData struct {
 	// Brand is the product name, as the pages are signed with.
 	Brand string
 	// AccountURL is the ABSOLUTE address of the site's account page. Absolute
 	// because the page is served by the API: "/account" would resolve against
-	// the API's origin, where there is no such route, and 404 for somebody who
-	// only wanted to turn alerts back on.
+	// the API's origin, where there is no such route.
 	AccountURL string
 	// Outcome is which state to render.
 	Outcome Outcome
@@ -89,16 +71,14 @@ var (
 			return nil, fmt.Errorf("templates: page %s: %w", name, err)
 		}
 		// Created under its FILE's base name, the same rule the letters follow:
-		// ParseFS replaces a template of the same name, so naming it anything
-		// else leaves the receiver pointing at an empty template.
+		// ParseFS replaces a template of the same name.
 		return htmltemplate.New(string(name)+".html").ParseFS(files, file)
 	}
 )
 
-// Page renders one of the service's pages to HTML. A missing file — or an
-// outcome the page has no sentence for — is an error rather than a blank page: a
-// reader who clicked "unsubscribe" and got nothing cannot tell whether their
-// alerts stopped.
+// Page renders one of the service's pages to HTML. A missing file — or an outcome
+// the page has no sentence for — is an error rather than a blank page: a reader who
+// clicked "unsubscribe" and got nothing cannot tell whether their alerts stopped.
 func Page(name PageName, data PageData) (string, error) {
 	p, err := loadPage(name)
 	if err != nil {
@@ -118,15 +98,10 @@ func HasPage(name PageName) bool {
 	return err == nil
 }
 
-// Outcomes lists the outcomes a page names, read out of the file itself: the
-// strings its {{if eq .Outcome "…"}} chain compares against. It exists so a test
-// can fail when a constant above has no branch in the file — the drift that would
-// silently answer "something went wrong" to somebody whose alerts were in fact
-// turned off.
-//
-// A regex over our own embedded file rather than a walk of the parse tree: the
-// question is textual ("which names does this file mention?"), and the AST walk
-// that answers it is twenty lines of node types for a five-line answer.
+// Outcomes lists the outcomes a page names, read out of the file itself, so a test can
+// fail when a constant above has no branch — the drift that would answer "something went
+// wrong" to somebody whose alerts were in fact turned off. A regex over our own embedded
+// file, because the question is textual.
 func Outcomes(name PageName) ([]string, error) {
 	raw, err := files.ReadFile("pages/" + string(name) + ".html")
 	if err != nil {

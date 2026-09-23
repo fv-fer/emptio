@@ -58,12 +58,10 @@ type suggestReq struct {
 	MediaID string `json:"media_id"`
 }
 
-// suggestResp is the live category-suggestion response. suggested_category is
-// "" when neither suggester had an answer, which is a legitimate result: the
-// seller then picks a category themselves, exactly as before.
-//
-// source is the field the UI needs to be honest about: "vision" means the model
-// looked at the photograph, "heuristic" means this was a keyword match.
+// suggestResp is the live category-suggestion response. suggested_category is ""
+// when neither suggester had an answer, which is legitimate: the seller then picks
+// a category themselves. source is the field the UI needs to be honest about —
+// "vision" means the model looked at the photograph, "heuristic" a keyword match.
 type suggestResp struct {
 	ID                string              `json:"id,omitempty"`
 	SuggestedCategory string              `json:"suggested_category"`
@@ -82,10 +80,10 @@ func (h *Handler) Suggest(w http.ResponseWriter, r *http.Request) {
 		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput), "invalid request body", http.StatusBadRequest)
 		return
 	}
-	// A title OR a photo: the heuristic needs words, the model needs pixels, and
-	// a seller who uploads a photo before typing anything is the normal case (the
-	// wizard uploads first). Requiring the title here would make the photo-only
-	// request — the one vision exists for — impossible.
+	// A title OR a photo: the heuristic needs words, the model needs pixels, and a
+	// seller who uploads before typing is the normal case (the wizard uploads first).
+	// Requiring the title would make the photo-only request — the one vision exists
+	// for — impossible.
 	if strings.TrimSpace(req.Title) == "" && strings.TrimSpace(req.MediaID) == "" {
 		httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInvalidInput),
 			"title or media_id is required", http.StatusBadRequest)
@@ -111,13 +109,10 @@ func (h *Handler) Suggest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// AcceptedSuggestion handles POST /api/v1/trust/suggest/{id}/accepted: the
-// seller kept the suggested category instead of changing it.
-//
-// It exists because "did the suggestion help?" is not answerable from the
-// suggestion itself — a model that is right 90% of the time and ignored is
-// worth less than one that is right 60% of the time and used. The endpoint
-// answers 204 whatever happens: a metric is never worth an error on a screen.
+// AcceptedSuggestion handles POST /api/v1/trust/suggest/{id}/accepted: the seller
+// kept the suggested category. "Did it help?" is not answerable from the suggestion
+// itself — one that is right 90% and ignored is worth less than one right 60% and
+// used — and the answer is 204 whatever happens: a metric is never worth an error.
 func (h *Handler) AcceptedSuggestion(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {

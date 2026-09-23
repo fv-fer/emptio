@@ -35,14 +35,10 @@ type Handler struct {
 	meta Meta
 }
 
-// Meta is how the service introduces itself on a page it serves: the name it is
-// signed with, and where the site lives.
-//
-// SiteURL is here — rather than being read from the request — because the page
-// is served by the API while the routes it links back to belong to the web app.
-// A relative "/account" would resolve against the API's origin, where nothing
-// answers it, and the reader who just turned their alerts off would land on a
-// 404 on the way to turning them back on.
+// Meta is how the service introduces itself on a page it serves: the name it is signed
+// with, and where the site lives. SiteURL is here, not read from the request, because
+// the page is served by the API while the routes it links back to belong to the web app
+// — a relative "/account" would resolve against the API, where nothing answers it.
 type Meta struct {
 	Brand   string
 	SiteURL string
@@ -214,13 +210,9 @@ func (h *Handler) RemoveDevice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Unsubscribe handles GET/POST /api/v1/notifications/unsubscribe?token= — the
-// public one-click route from the List-Unsubscribe header. It renders a page
-// rather than JSON: the reader is a person who clicked a link in their inbox.
-//
-// The handler chooses an OUTCOME and the file in internal/templates/pages says
-// what it means — including which of them reads as a success. Nothing here is a
-// sentence, which is the rule the letters already follow (see templates.Data).
+// Unsubscribe handles GET/POST /api/v1/notifications/unsubscribe?token= — the public
+// one-click route from the List-Unsubscribe header. It renders a page rather than
+// JSON, and passes an Outcome rather than a sentence: the file says the words.
 func (h *Handler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
@@ -252,10 +244,8 @@ func (h *Handler) renderUnsubscribe(w http.ResponseWriter, status int, outcome t
 		Outcome:    outcome,
 	})
 	if err != nil {
-		// A page that cannot be rendered is a 500, not half a page: the reader
-		// can act on neither, and a blank tab is the one answer worth ruling
-		// out. It cannot happen without a missing file — a test renders every
-		// outcome — but it is one line to make impossible.
+		// A page that cannot be rendered is a 500, not half a page: the reader can
+		// act on neither, and a blank tab is the one answer worth ruling out.
 		h.writeError(w, err)
 		return
 	}
@@ -264,10 +254,9 @@ func (h *Handler) renderUnsubscribe(w http.ResponseWriter, status int, outcome t
 	_, _ = w.Write([]byte(page))
 }
 
-// internalRequest is the synchronous escape hatch's body. It exists so that
-// "we need it synchronously" does not become "we add a second mailer"; it is
-// reachable only from inside the compose network (the gateway does not route
-// /internal).
+// internalRequest is the synchronous escape hatch's body, so that "we need it
+// synchronously" does not become "we add a second mailer". Reachable only from inside
+// the compose network: the gateway does not route /internal.
 type internalRequest struct {
 	UserID    string            `json:"user_id"`
 	Channel   string            `json:"channel"`

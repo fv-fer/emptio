@@ -113,13 +113,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	resCons = consumer.New(logger, cfg.KafkaBrokers, dlq, dlqID, svc)
 }
 
-// startConsumers runs the reservation consumer and the projection's pruning
-// loop.
-//
-// The freeze does NOT depend on the consumer being alive: every read of the
-// projection compares the row's deadline against NOW(), so a hold that has run
-// out stops freezing anything the second it does. The consumer only has to
-// record the start and the (early) end.
+// startConsumers runs the reservation consumer and the projection's pruning loop.
+// The freeze does NOT depend on it being alive: every read compares the row's
+// deadline against NOW(), so the consumer only records the start and the end.
 func startConsumers(ctx context.Context, cfg *sharedconfig.Config, logger *slog.Logger) error {
 	if resCons == nil || svc == nil {
 		return errors.New("reservation consumer not initialized")
@@ -133,10 +129,8 @@ func startConsumers(ctx context.Context, cfg *sharedconfig.Config, logger *slog.
 	return nil
 }
 
-// pruneReservations deletes projection rows whose deadline is well past. The
-// grace window is deliberate: a row is still READ for a while after it stops
-// mattering, and removing it the instant it expires would make an in-flight
-// decision flip for no reason.
+// pruneReservations deletes projection rows whose deadline is well past, after
+// MESSAGING_RESERVATION_RETENTION_HOURS of grace — see repository.PruneExpiredReservations.
 func pruneReservations(ctx context.Context, logger *slog.Logger) {
 	grace := time.Duration(sharedconfig.GetenvInt("MESSAGING_RESERVATION_RETENTION_HOURS", 24)) * time.Hour
 	if grace <= 0 {

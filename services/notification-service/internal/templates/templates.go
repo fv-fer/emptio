@@ -1,35 +1,6 @@
 // Package templates holds every letter the platform sends: one directory per
-// purpose, and all of their text.
-//
-// The copy is FILES rather than Go string literals because it is the part of a
-// letter that changes — a wording fix, a new sentence about a deadline, a
-// translation — and none of that should mean editing a fmt.Sprintf with six
-// arguments and hoping the placeholders still line up. The code in the sibling
-// packages decides WHO gets a letter and WHAT link it carries; these files decide
-// what it says.
-//
-//	internal/templates/
-//	├── templates.go      this file: load, fill, escape
-//	├── layout.html       the shell every HTML letter is built into
-//	├── verify_email/     subject.txt · body.txt · body.html
-//	├── reset_password/   …
-//	├── change_email/     …
-//	├── wrong_provider/   …
-//	├── search_alert/     …
-//	├── reservation_requested/  …
-//	├── reservation_accepted/   …
-//	├── reservation_declined/   …
-//	├── listing_available/      …
-//	└── verify_phone/     body.txt only — an SMS is one short line
-//
-// A purpose provides what its channel needs: body.txt is required, because
-// every message has text; subject.txt is an inbox line and body.html is the
-// rich half, so a purpose that has neither needs no stand-in file.
-//
-// Rendering is html/template, so escaping is contextual and automatic: a name
-// containing "<" cannot break the markup, and a link inside an href is escaped
-// as a URL rather than as text. The plain-text half is text/template, which
-// escapes nothing — correctly, because there is nothing to escape in a text part.
+// purpose, and all of their text. The files decide what a letter says — see
+// docs/flows/notifications.md.
 package templates
 
 import (
@@ -43,24 +14,16 @@ import (
 	texttemplate "text/template"
 )
 
-// The embedded letters and pages. Every purpose directory is embedded whole, so
-// adding a file to one is enough for it to be compiled into the binary. push.txt
-// is the only optional file: a letter that reads well in a notification drawer
-// writes one, and the rest fall back to their first line. (The pattern is
-// */*.txt rather than naming the three files, because go:embed refuses a pattern
-// that matches nothing — an optional file has to be matched, not required.)
-//
-// pages/*.html is named as well even though */*.html already matches it, because
-// the two halves of this package are separate contracts: a page is SERVED, a
-// letter is SENT (see pages.go), and a page must not stop shipping because the
-// letters' glob was narrowed.
+// The embedded letters and pages, whole directories at a time. The pattern is */*.txt
+// rather than the file names because go:embed refuses a pattern that matches nothing —
+// an optional file has to be matched, not required. pages/*.html is named as well: a
+// page is SERVED and a letter is SENT (see pages.go).
 //
 //go:embed layout.html */*.txt */*.html pages/*.html
 var files embed.FS
 
-// Purpose names a letter, and is also the name of its directory. There is no
-// enum of these in Go on purpose: the directory IS the list, and a purpose that
-// does not exist fails at Render with the name it looked for.
+// Purpose names a letter, and is also the name of its directory. The directory IS
+// the list: a purpose with no files fails at Render with the name it looked for.
 type Purpose string
 
 const (
@@ -81,83 +44,66 @@ const (
 	// that the rest is between them and the seller.
 	ReservationAccepted Purpose = "reservation_accepted"
 	// ReservationDeclined is the "no" — the seller's, or the automatic one when
-	// another request on the same listing was accepted. Both are the same
-	// sentence to the person reading it.
+	// another request on the same listing was accepted.
 	ReservationDeclined Purpose = "reservation_declined"
-	// ListingAvailable tells every SAVER that a hold has ended and the listing
-	// is free again. It is the one letter in the product that a person asked
-	// for by pressing a heart.
+	// ListingAvailable tells every SAVER that a hold has ended: the one letter
+	// in the product that a person asked for by pressing a heart.
 	ListingAvailable Purpose = "listing_available"
-	// VerifyPhone carries the 6-digit code that proves a phone number. It is
-	// an SMS, so it has no subject and no HTML: one line, and deliberately
-	// without diacritics — a single č or ć switches the whole message from
-	// GSM-7 (160 characters per segment) to UCS-2 (70), which costs more and
-	// arrives as two messages.
+	// VerifyPhone carries the 6-digit code that proves a phone number: an SMS,
+	// so no subject, no HTML, and ASCII only. One Croatian diacritic switches
+	// the whole message from GSM-7 to UCS-2 and doubles the bill.
 	VerifyPhone Purpose = "verify_phone"
 )
 
 // Data is everything any letter can say. One struct rather than a map, so a
-// template that asks for a field nobody fills is a compile-time-ish mistake in
-// review rather than an empty sentence; a letter simply ignores what it does not
-// use.
+// template asking for a field nobody fills is visible in review rather than an
+// empty sentence; a letter ignores what it does not use.
 type Data struct {
 	// Name is the recipient's name as they typed it at signup.
 	Name string
-	// Brand is the product's name ("emptio" until the rebrand lands), used for
-	// the signature and the wordmark.
+	// Brand is the product's name, used for the signature and the wordmark.
 	Brand string
-	// Link is the absolute URL the letter asks the reader to open. Empty for a
-	// letter that carries no link, which is why no letter gets a button it did
-	// not write itself.
+	// Link is the absolute URL the letter asks the reader to open; empty for a letter
+	// with no link, which is why no letter gets a button it did not write itself.
 	Link string
 	// Email is the address being confirmed (the NEW one, for a change).
 	Email string
 	// Provider is how a passwordless account signs in ("Google", "Facebook").
 	Provider string
-	// Code is the phone-verification code. It goes in an SMS and nowhere else,
-	// and it is never logged: the delivery log records that the code was sent,
-	// not what it was.
+	// Code is the phone-verification code. It goes in an SMS and nowhere else, and it
+	// is never logged: the log records that a code was sent, not what it was.
 	Code string
-	// Subject is filled in BY THE RENDERER, from the subject template, before
-	// the HTML is built — so the document's <title> can say the same thing as
-	// the inbox line without every caller passing it twice.
+	// Subject is filled in BY THE RENDERER, from the subject template, before the HTML
+	// is built — so the document's <title> can say the same thing as the inbox line.
 	Subject string
 
 	// SubjectName is the OTHER party in a letter about two people ("Ana traži
-	// rezervaciju"): the producer knows the person's id and not their name, and
-	// the notification service fills this from its address book, exactly as it
-	// fills the recipient's Name. Empty when it could not be resolved, which is
-	// why every sentence that uses it is phrased to survive that ("Kupac traži
-	// rezervaciju") — printing an id at somebody is not an option.
+	// rezervaciju"). The producer knows an id, not a name; empty when the directory
+	// could not resolve one, which is why every sentence using it survives that.
 	SubjectName string
-	// Listing is the card a letter is about: the title, the price, the photo
-	// and the location. One field rather than four, because every letter that
-	// shows a listing shows all of them.
+	// Listing is the card a letter is about: one field rather than four,
+	// because every letter that shows a listing shows all of them.
 	Listing Listing
 	// Days is how long a hold was asked for, in the reservation letters.
 	Days int
-	// Until is when a hold ends, already formatted by the producer (the letters
-	// are text files, and a date is a sentence in them — not a number to
-	// format in three places).
+	// Until is when a hold ends, already formatted by the producer: the letters are
+	// text files, and a date is a sentence in them.
 	Until string
-	// SubjectUserID is the OTHER party's account id as the producer knows it.
-	// It is never rendered: the service resolves it into SubjectName (see
-	// resolveRequest) and a letter that cannot resolve one uses a neutral
-	// sentence instead of printing this.
+	// SubjectUserID is the OTHER party's account id as the producer knows it, never
+	// rendered — the service resolves it into SubjectName (see resolveRequest).
 	SubjectUserID string
 
 	// SearchName is a saved search's own name ("Bicikli · Zagreb · do 300 €").
 	SearchName string
 	// SearchURL opens the search with its filters, for "vidi sve".
 	SearchURL string
-	// Listings are the new matches in the window, already capped by the
-	// producer (six at most).
+	// Listings are the new matches in the window, already capped by the producer.
 	Listings []Listing
 	// Total is how many matched in the window, which may exceed len(Listings).
 	Total int
-	// UnsubscribeLink stops the alerts without a sign-in. Required by Gmail and
-	// Yahoo for bulk senders, and the only honest way out of a letter nobody
-	// asked for one-by-one.
+	// UnsubscribeLink stops the alerts without a sign-in. Required by Gmail and Yahoo
+	// of bulk senders, and the only honest way out of a letter nobody asked for
+	// one-by-one.
 	UnsubscribeLink string
 }
 
@@ -185,9 +131,8 @@ type Letter struct {
 }
 
 // The layout's template NAME is its file's base name, which is how ParseFS names
-// everything it reads. It is a constant next to the embed pattern above on
-// purpose: renaming the file breaks this line's embed first, so the two cannot
-// drift apart silently.
+// everything it reads. It sits next to the embed pattern on purpose: renaming the
+// file breaks that line's embed first, so the two cannot drift apart silently.
 const layoutName = "layout.html"
 
 // set is one purpose's parsed templates: the plain-text body (the only required
@@ -210,15 +155,13 @@ var funcs = map[string]any{
 	// (1.234,56 €). Zero is "Dogovor" — a classified with no price is a
 	// negotiation, and "0,00 €" in an inbox reads like a bug.
 	"price": FormatPrice,
-	// newListings pluralises "new listing" the way Croatian does (1 novi
-	// oglas, 2 nova oglasa, 5 novih oglasa): "1 novih oglasa" in a subject line
-	// is exactly the kind of thing that makes a letter look automated.
+	// newListings pluralises the way Croatian does: "1 novih oglasa" in a
+	// subject line is what makes a letter look automated.
 	"newListings": NewListings,
 }
 
 // NewListings renders a count with the right Croatian form: 1 novi oglas,
-// 2–4 nova oglasa, 5+ novih oglasa — with the teens (11–14) taking the last
-// form, as Croatian requires.
+// 2–4 nova oglasa, 5+ novih oglasa, with the teens (11–14) taking the last form.
 func NewListings(n int) string {
 	word := "novih oglasa"
 	switch {
@@ -247,9 +190,8 @@ func Render(p Purpose, data Data) (Letter, error) {
 			return Letter{}, fmt.Errorf("templates: %s subject: %w", p, err)
 		}
 		// Trimmed, because a subject IS one header line: the file ends with a
-		// newline, and a trailing one would travel inside the header — it would
-		// be Q-encoded to keep it legal (see pkg/mail), turning a plain ASCII
-		// subject into "=?utf-8?q?…" in every inbox.
+		// newline, and one left in would be Q-encoded to keep the header legal
+		// (see internal/mail), turning a plain ASCII subject into "=?utf-8?q?…".
 		data.Subject = strings.TrimSpace(subject.String())
 	}
 	if err := s.text.Execute(&text, data); err != nil {
@@ -286,21 +228,16 @@ func firstLine(text string) string {
 }
 
 // Has reports whether a purpose has templates on disk, which is how the service
-// tells "a letter I can send" from "a template name somebody made up" without
-// rendering it first.
+// tells "a letter I can send" from a name somebody made up.
 func Has(p Purpose) bool {
 	_, err := load(p)
 	return err == nil
 }
 
-// FromMap builds Data from a notifications.requested payload, whose data field
-// is a map<string,string> so that a new letter does not need a schema change.
-//
-// The four auth letters' fields are named here; a caller that needs more than
-// strings (the search alert's list of listings) builds Data directly instead of
-// encoding a list into a map. An unknown key is ignored rather than an error:
-// the map is the extension point, and a producer that adds a key this version
-// does not know is not wrong.
+// FromMap builds Data from a notifications.requested payload, whose data field is a
+// map<string,string> so a new letter needs no schema change. An unknown key is ignored
+// rather than an error: the map is the extension point. A caller that needs more than
+// strings (the search alert's listings) builds Data directly.
 func FromMap(m map[string]string) Data {
 	return Data{
 		Name:     m["name"],
@@ -309,10 +246,7 @@ func FromMap(m map[string]string) Data {
 		Email:    m["email"],
 		Provider: m["provider"],
 		Code:     m["code"],
-		// The reservation letters' own fields. `subject_user_id` is not here:
-		// it is an ID, and the service resolves it into SubjectName before the
-		// letter is rendered (see service.resolveSubjectName) — the whole point
-		// being that no letter ever prints an id.
+		// The reservation letters' own fields.
 		SubjectName: m["subject_name"],
 		Listing: Listing{
 			Title:        m["listing_title"],
@@ -330,9 +264,8 @@ func FromMap(m map[string]string) Data {
 }
 
 // parseInt64 reads a producer-supplied number out of the letter's string map,
-// returning 0 when it is absent or unreadable. The letters' data map is
-// map<string,string> (that is what keeps a new letter from needing a schema
-// change), so a count arrives as text.
+// returning 0 when it is absent or unreadable: the map is map<string,string> to
+// keep a new letter from needing a schema change, so a count arrives as text.
 func parseInt64(s string) int64 {
 	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	if err != nil {
@@ -379,20 +312,12 @@ func group(digits string) string {
 	return b.String()
 }
 
-// load parses a purpose once and keeps it. Parsing per letter would also work
-// (these are a handful of small files), but a letter is sent by a consumer that
-// may be handling a burst, and the parse is pure waste after the first one.
+// load parses a purpose once and keeps it: a letter is sent by a consumer that may be
+// handling a burst, and the parse is pure waste after the first one. Each template is
+// created under its FILE's base name, because ParseFS replaces a template of the same
+// name and any other name leaves the receiver empty.
 //
-// Each template is created under its FILE's base name on purpose: ParseFS
-// replaces a template of the same name, so naming it anything else would leave
-// the receiver pointing at an empty template while the parsed one sits in the
-// namespace unused — an error that only shows up at send time.
-//
-// body.txt is required and the other two are not: a message with no text is not
-// a message, while an SMS legitimately has neither an inbox line nor a rich
-// half. A purpose that DOES need them is covered by a test over the e-mail
-// purposes, which is where the strictness belongs — this loader cannot tell
-// which channel a purpose is for, and should not guess.
+// body.txt is required, the rest optional (docs/flows/notifications.md).
 func load(p Purpose) (*set, error) {
 	mu.Lock()
 	defer mu.Unlock()

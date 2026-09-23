@@ -81,10 +81,9 @@ func (p *Publisher) Close() error {
 	return nil
 }
 
-// PublishNotificationRequested asks the notification service to send one
-// letter. It is not a fire-and-forget log line: a failure is returned, because
-// the caller is usually a registration that would rather log it than pretend
-// somebody was e-mailed.
+// PublishNotificationRequested asks the notification service to send one letter. A
+// failure is returned, not swallowed: the caller is usually a registration that would
+// rather log it than pretend somebody was e-mailed.
 func (p *Publisher) PublishNotificationRequested(ctx context.Context, req model.NotificationRequest) error {
 	return p.requested.Write(ctx, req.ID, sharedavro.NotificationRequestedEventSchema(), notificationPayload(req))
 }
@@ -124,10 +123,8 @@ func (p *Publisher) PublishCreated(ctx context.Context, evt model.UserEvent) err
 }
 
 // PublishUpdated emits a users.updated event for a committed profile, phone or
-// provider change. Nothing had ever published this topic even though the topic
-// and the schema's `updated` symbol existed from the start; emitting it now
-// means a consumer that needs seller data (the search index is the next one) has
-// the stream already flowing.
+// provider change, so a consumer that needs seller data (the search index is the
+// next one) has the stream already flowing rather than polling.
 func (p *Publisher) PublishUpdated(ctx context.Context, evt model.UserEvent) error {
 	return p.updated.Write(ctx, evt.ID, sharedavro.UserEventSchema(), userEventPayload("updated", evt))
 }

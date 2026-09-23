@@ -1,6 +1,6 @@
 // Package consumer ingests sales.confirmed events from Kafka and projects them
 // into auth-service's verified-sales table, the source of the verified_sales
-// number on a seller's public card.
+// number on a seller's public card. See docs/flows/accounts-and-sessions.md.
 package consumer
 
 import (
@@ -23,11 +23,9 @@ const (
 	SaleConfirmedTopic = "sales.confirmed"
 )
 
-// Store is the consumer's view of the verified-sales projection. It is the
-// repository, not the service, because the rule this consumer exists for —
-// one row per (seller, buyer) no matter how many events arrive — is the
-// database's PRIMARY KEY, so there is no business decision left to make
-// between decoding the event and writing the row.
+// Store is the consumer's view of the verified-sales projection. It is the repository, not
+// the service, because the rule this consumer exists for — one row per (seller, buyer) no
+// matter how many events arrive — is the database's PRIMARY KEY, leaving no decision.
 type Store interface {
 	RecordVerifiedSale(ctx context.Context, sellerID, buyerID, listingID string, confirmedAt time.Time) error
 }
@@ -37,29 +35,19 @@ type MessageReader interface {
 	ReadMessage(ctx context.Context) (kafka.Message, error)
 }
 
-// Consumer reads sales.confirmed into the verified-sales projection. It embeds
-// sharedkafka.ConsumerBase for the logger and DLQ plumbing.
-//
-// The trade-off, deliberately taken: this is a PROJECTION, so the counter is
-// eventually consistent — the listings service stays the authority on which
-// sales are confirmed, and auth-service only mirrors the confirmations it has
-// seen. A missed event under-counts until the next confirmation, and because
-// the row is keyed by the pair it is repaired by ANY later confirmation
-// between the same two people (the seller's count then catches up whole,
-// rather than gaining a second row for the same buyer).
+// Consumer reads sales.confirmed into the verified-sales projection (ConsumerBase
+// carries the logger and the DLQ plumbing). The counter is a PROJECTION and therefore
+// eventually consistent: a missed event under-counts until the next confirmation
+// between the same two people repairs it whole instead of adding a second row.
 type Consumer struct {
 	*sharedkafka.ConsumerBase
 	Reader MessageReader
 	Store  Store
 }
 
-// New wires a kafka.Reader over sales.confirmed (consuming from the first
-// offset in the auth-service group, so a fresh deployment counts the
-// confirmations that already happened instead of starting every seller at 0)
-// with the projection store. Replaying topic history is expected to park any
-// pre-Avro legacy message in the DLQ once, after which the group commits past
-// it — which is why the loop below treats a poison message as a delay and not
-// as a reason to stop.
+// New wires a kafka.Reader over sales.confirmed with the projection store. The group starts
+// at the first offset, so a fresh deployment counts the confirmations that already happened
+// instead of starting every seller at 0 — and parks pre-Avro legacy messages in the DLQ once.
 func New(logger *slog.Logger, brokers []string, dlqWriter sharedkafka.MessageWriter, dlqSchemaID int32, store Store) *Consumer {
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     brokers,
@@ -74,10 +62,9 @@ func New(logger *slog.Logger, brokers []string, dlqWriter sharedkafka.MessageWri
 	}
 }
 
-// Run blocks reading messages until ctx is cancelled. A message that cannot be
-// decoded or written is forwarded to the DLQ and the loop continues: one
-// unreadable event must never stop the counter, and a consumer that exits on a
-// poison message would silently freeze every seller's number until a restart.
+// Run blocks reading messages until ctx is cancelled. A message that cannot be decoded or
+// written goes to the DLQ and the loop continues: one unreadable event must never stop the
+// counter, or every seller's number silently freezes until a restart.
 func (c *Consumer) Run(ctx context.Context) error {
 	for {
 		msg, err := c.Reader.ReadMessage(ctx)
@@ -112,14 +99,10 @@ type sale struct {
 	confirmedAt time.Time
 }
 
-// decodeSale maps a decoded SaleConfirmedEvent onto the row it becomes.
-//
-// An event missing an id is rejected instead of stored: an empty string is a
-// value to Postgres, so an empty buyer_id would make every such event the SAME
-// buyer — the one way a bad producer could inflate or collapse the number this
-// table exists to get right. A missing listing_id is accepted (it is audit
-// detail, not part of the key), but the two ids the PRIMARY KEY is built from
-// are not.
+// decodeSale maps a decoded SaleConfirmedEvent onto the row it becomes. An event
+// missing an id is rejected instead of stored: an empty string is a value to Postgres, so
+// an empty buyer_id would make every such event the SAME buyer — the one way a bad
+// producer could collapse the number this table exists to get right. listing_id may be empty.
 func decodeSale(data map[string]interface{}) (sale, error) {
 	s := sale{
 		sellerID:    sharedavro.GetString(data, "seller_id"),

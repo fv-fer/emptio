@@ -12,18 +12,11 @@ import (
 	"github.com/fv-fer/emptio/services/notification-service/internal/templates"
 )
 
-// ListingAvailable delivers one batch: a hold ended on a listing, and these
-// people saved it.
-//
-// It fans out exactly like an alert — one e-mail to the contact on file, one
-// push per registered device — because it IS the same job. What differs is only
-// where the event comes from and what the letter says: saving a listing is the
-// one promise in this product a person made by pressing a heart, and this is the
-// letter that keeps it.
-//
-// Preferences and the daily cap are applied per request by Process, so somebody
-// who turned saved-listing notices off gets neither the e-mail nor the push, and
-// the log records a `skipped` row saying so.
+// ListingAvailable delivers one batch: a hold ended on a listing, and these people
+// saved it. It fans out exactly like an alert — one e-mail to the contact on file,
+// one push per registered device — because it IS the same job; only the event's
+// source and the letter's words differ. Preferences and the cap are applied per
+// request by Process, so somebody who turned saved-listing notices off gets neither.
 func (s *Service) ListingAvailable(ctx context.Context, a model.ListingAvailable) error {
 	data := templates.Data{
 		Listing: templates.Listing{
@@ -89,10 +82,9 @@ func (s *Service) ListingAvailable(ctx context.Context, a model.ListingAvailable
 }
 
 // availableDedupeKey identifies one delivery of one availability notice to one
-// recipient. The RESERVATION is in the key, not the listing: the same listing
-// can be held, freed, held and freed again, and each of those is a different
-// piece of news. The recipient is in it because a person with two phones gets
-// two pushes.
+// recipient. The RESERVATION is in the key, not the listing: the same listing can be
+// held, freed, held and freed again, and each is different news. The recipient is in
+// it because a person with two phones gets two pushes.
 func availableDedupeKey(a model.ListingAvailable, channel, to string) string {
 	sum := sha256.Sum256([]byte(to))
 	return fmt.Sprintf("listing_available:%s:%s:%s:%s",

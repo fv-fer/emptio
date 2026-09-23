@@ -1,7 +1,6 @@
-// Package mediafetch downloads uploaded media from object storage for
-// image-aware category suggestion. Keys are derived from the media id (the
-// media-service layout): processed sizes live at proc/{id}/{size}.webp,
-// image originals at orig/{id}.
+// Package mediafetch downloads uploaded media from object storage for image-aware
+// category suggestion. Keys are derived from the media id (the media-service layout):
+// proc/{id}/{size}.webp for processed sizes, orig/{id} for image originals.
 package mediafetch
 
 import (
@@ -27,10 +26,9 @@ func New(store Storage) *MinioFetcher {
 	return &MinioFetcher{store: store}
 }
 
-// Fetch downloads a media variant in preference order: the 800px web WebP
-// (smallest analysis-friendly image), the video poster, then the full-res
-// original. Returns the bytes and their content type, or an error when no
-// variant exists.
+// Fetch downloads a media variant in preference order — the 800px web WebP (smallest
+// analysis-friendly image), the video poster, then the full-res original — and returns
+// it with its content type, or an error when no variant exists.
 func (f *MinioFetcher) Fetch(ctx context.Context, mediaID string) ([]byte, string, error) {
 	var lastErr error
 	for _, key := range candidateKeys(mediaID) {

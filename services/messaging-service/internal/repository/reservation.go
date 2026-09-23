@@ -9,12 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The reservation projection: what messaging knows about holds.
-//
-// It holds exactly one fact — which listing is held, by whom, until when — and
-// it is written only by the consumer of listings.reservation_changed. Every
-// read of it is a deadline compared against NOW(), which is what makes the
-// freeze self-healing.
+// The reservation projection: one fact per listing — held by whom, until when —
+// written only by this service's consumer of listings.reservation_changed. Every
+// read is a deadline compared against NOW(), which is what makes it self-healing.
 
 // UpsertReservation records a hold (or refreshes its deadline). Called on
 // `accepted`.
@@ -46,13 +43,10 @@ func (r *PostgresRepository) DeleteReservation(ctx context.Context, listingID st
 	return tag.RowsAffected() > 0, nil
 }
 
-// ActiveHold returns the buyer holding a listing, when a hold is running at
-// this instant (false when there is none, or when the one on record has run
-// out).
-//
-// The deadline comparison happens in SQL against the database clock, the same
-// way every other visibility decision in this repository does: a hold ends when
-// its deadline passes, not when a job says so.
+// ActiveHold returns the buyer holding a listing right now (false when there is
+// none, or when the one on record has run out). The deadline is compared in SQL
+// against the database clock: a hold ends when its deadline passes, not when a job
+// says so.
 func (r *PostgresRepository) ActiveHold(ctx context.Context, listingID string) (buyerID string, held bool, err error) {
 	err = r.pool.QueryRow(ctx,
 		`SELECT buyer_id FROM listing_reservations
@@ -67,10 +61,9 @@ func (r *PostgresRepository) ActiveHold(ctx context.Context, listingID string) (
 }
 
 // PruneExpiredReservations deletes the rows whose deadline is long past, so the
-// projection does not grow one row per hold ever accepted on the platform. The
-// grace window matters: a row is still READ for a while after it stops
-// mattering (a late message can still arrive), and deleting it the second it
-// expires would make an in-flight decision flip.
+// projection does not grow one row per hold ever accepted. The grace window
+// matters: a row is still READ for a while after it stops mattering, and deleting
+// it the second it expires would make an in-flight decision flip.
 func (r *PostgresRepository) PruneExpiredReservations(ctx context.Context, olderThan time.Time) (int, error) {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM listing_reservations WHERE ends_at < $1`, olderThan)
 	if err != nil {

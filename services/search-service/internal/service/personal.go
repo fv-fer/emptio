@@ -1,5 +1,5 @@
-// Package service: the personal half of search — the searches a person saved,
-// and the ones the search box remembers. (See service.go for the query layer.)
+// personal.go is the personal half of search — the searches a person saved, and
+// the ones the search box remembers. (search.go holds the query layer.)
 package service
 
 import (
@@ -30,13 +30,10 @@ type SavedSearchRepository interface {
 // suggestion, not data — the same reasoning as the viewed-history cache.
 const recentsTTL = 90 * 24 * time.Hour
 
-// Personal holds a user's own search state: the reminders they set and the
-// searches they typed.
-//
-// Reminders live in Postgres (they cause mail, so they have to survive
-// everything) and recents live in Redis (they cause a dropdown, so they do
-// not). Signed-out visitors keep their own list in localStorage and never
-// reach this code — nothing here is called anonymously.
+// Personal holds a user's own search state. Reminders live in Postgres (they cause
+// mail, so they have to survive everything) and recents live in Redis (they cause a
+// dropdown, so they do not). Signed-out visitors keep their own list in
+// localStorage and never reach this code, so nothing here is called anonymously.
 type Personal struct {
 	repo   SavedSearchRepository
 	rdb    *goredis.Client
@@ -48,9 +45,8 @@ func NewPersonal(repo SavedSearchRepository, rdb *goredis.Client, logger *slog.L
 	return &Personal{repo: repo, rdb: rdb, logger: logger}
 }
 
-// CreateSavedSearch stores a reminder. It is idempotent by fingerprint, capped
-// per user, and refuses an empty search: a reminder for "everything" would mail
-// the whole catalogue.
+// CreateSavedSearch stores a reminder: idempotent by fingerprint, capped per user,
+// and refusing an empty search (model.Filters.Empty carries the reason).
 func (p *Personal) CreateSavedSearch(ctx context.Context, userID, name, q string, f model.Filters) (*model.SavedSearch, error) {
 	if userID == "" {
 		return nil, sharederrors.ErrForbidden("sign in to be reminded")
@@ -204,10 +200,9 @@ func (p *Personal) RecordRecentSearch(ctx context.Context, userID string, r mode
 	return nil
 }
 
-// ForgetRecentSearch removes ONE entry ("×" in the panel). The list is eight
-// JSON entries, so this reads it, drops the matching fingerprint and writes it
-// back — a Lua script would save a round trip and cost the readability of the
-// only interesting line here.
+// ForgetRecentSearch removes ONE entry ("×" in the panel) by reading the eight JSON
+// entries, dropping the matching fingerprint and writing them back — a Lua script
+// would save a round trip and cost the readability of the only interesting line here.
 func (p *Personal) ForgetRecentSearch(ctx context.Context, userID, q string, f model.Filters) error {
 	if userID == "" || p.rdb == nil {
 		return nil
