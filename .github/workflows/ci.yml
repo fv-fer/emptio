@@ -155,3 +155,15 @@ jobs:
         run: make check-layers
       - name: file names are nouns, not kinds
         run: make check-nouns
+      # The generated documents must match their sources: the ERDs come from the
+      # migrations, and a diff here means one of them was edited by hand.
+      - name: the YAML this repository ships is valid
+        run: make lint-yaml
+      - name: generated docs are up to date
+        run: |
+          make docs-erd
+          if ! git diff --quiet -- docs/data.md; then
+            echo "docs/data.md is stale — run 'make docs-erd' and commit the result"
+            git diff --stat -- docs/data.md
+            exit 1
+          fi

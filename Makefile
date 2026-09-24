@@ -9,7 +9,7 @@ SERVICE_DBS := auth-service:auth listings:listings search-service:search \
                notification-service:notifications
 TOPICS := listings.created listings.updated listings.status_changed listings.reported listings.reservation_changed sales.confirmed user.viewed users.created users.updated media.processed messages.created trust.flagged trust.category_suggested taxonomy.changed notifications.requested search_alert_matched listing_available search-service-dlq search-service-views-dlq trust-service-dlq trust-service-reports-dlq auth-service-dlq notification-service-dlq notification-service-alerts-dlq notification-service-users-dlq notification-service-listing-available-dlq messaging-service-reservations-dlq
 
-.PHONY: check-layers check-nouns comment-density up down clean clean-cache db-reset migrate migrate-status migrate-down migrate-new ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas sms-dev build run maps maps-assets
+.PHONY: check-layers check-nouns comment-density docs-erd lint-yaml up down clean clean-cache db-reset migrate migrate-status migrate-down migrate-new ps logs topics db seed-taxonomy seed-vehicles republish sweep verify-search load-streets seed-encrypt seed-decrypt seed-data clean setup test test-repo tidy gen-schemas sms-dev build run maps maps-assets
 
 up: maps-assets ## start all infra + services (incl. the map tiles), then create databases + topics
 	@# Infra first, and the databases before anything else starts: the migrate
@@ -199,6 +199,19 @@ test-repo: ## repository tests, ONE migrated database per service — requires m
 		(cd "$$d" && TZ=UTC TEST_DATABASE_URL="$${TEST_BASE_URL:-postgres://$${PG_USER:-emptio}:$$PG_PASSWORD@$${PG_HOST:-localhost}:$${PG_PORT:-5432}}/$$db?sslmode=disable" \
 			go test ./tests/repository/... -count=1) || exit 1; \
 	done
+
+lint-yaml: ## every YAML file this repository ships must be valid, and every make target a workflow calls must exist
+	@# This exists because an edit joined two lines in .github/workflows/ci.yml and
+	@# GitHub answered with a failed run that had ZERO jobs and nothing to read in
+	@# the log. Nothing checked the workflows; now something does, and it also
+	@# catches a step calling a target that was removed. See scripts/lint_yaml.py.
+	python3 scripts/lint_yaml.py
+
+docs-erd: ## regenerate docs/data.md (the ERDs) from the migrations
+	@# Generated, not drawn: a hand-made diagram of the schema goes stale the first
+	@# time somebody adds a column. CI regenerates and fails on a diff, so the
+	@# document cannot drift from the migrations without somebody noticing.
+	python3 scripts/gen_erd.py
 
 comment-density: ## comment lines as a share of production code, per module (target: <= 12%)
 	@# A metric, not a gate. The point of the comment diet is that no essay lives in
