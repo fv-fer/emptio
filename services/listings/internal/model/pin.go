@@ -6,33 +6,25 @@ import (
 )
 
 // Pin provenance values (Listing.PinSource / ListingEvent.PinSource). A listing
-// has no coordinates of its own: it points at a locations row, and every map
-// surface reads the pinpoint from lat/lon. That pinpoint is resolved on one
-// short ladder, server-side, so REST reads AND the Kafka event (and therefore
-// the Meilisearch _geo the maps filter on) always agree:
-//
-//	PinSourceSeller   — dragged/tapped by the seller on the sell page (P1)
-//	PinSourceStreet   — resolved from the street name (P2)
-//	PinSourceLocation — deterministic spread around the location centroid (P0)
-//
-// See docs/plans/listing-pins.md. P0 ships only PinSourceLocation.
+// has no coordinates of its own: it points at a locations row, and the pinpoint
+// every map surface reads is resolved server-side on one short ladder, so REST
+// reads AND the Kafka event (and therefore the Meilisearch _geo) always agree.
+// See docs/flows/listing-lifecycle.md.
 const (
 	PinSourceSeller   = "seller"
 	PinSourceStreet   = "street"
 	PinSourceLocation = "location"
 )
 
-// PinSpreadVersion identifies the spread algorithm below. Bumping it moves
-// every already-published pin, so a bump also requires re-publishing listings
-// (`make republish`) to refresh the search index — hence the golden-vector test
-// that pins this version's output.
+// PinSpreadVersion identifies the spread algorithm below. Bumping it moves every
+// already-published pin, so a bump also requires `make republish` to refresh the
+// search index — hence the golden-vector test that pins this version's output.
 const PinSpreadVersion = 1
 
 // pinSpreadRadiusM caps the offset applied to a location centroid, per location
 // type. Values stay well under the smallest "approximate area" circle
-// (neighbourhood ≈ 3 km, see @emptio/geo radiusKmFor) so a spread pin never
-// escapes the area drawn around it, while still being wide enough that
-// co-located listings visibly separate at street zoom.
+// (neighbourhood ≈ 3 km) so a spread pin never escapes the area drawn around it,
+// while still being wide enough that co-located listings visibly separate.
 var pinSpreadRadiusM = map[string]float64{
 	LocationTypeNeighbourhood: 120,
 	LocationTypeCity:          250,
@@ -47,12 +39,10 @@ const defaultPinSpreadRadiusM = 250
 // metresPerDegreeLat converts a north-south distance in metres to degrees.
 const metresPerDegreeLat = 111_320.0
 
-// Coarse sanity box for a submitted pin: Croatia plus a generous pad into its
-// neighbours. It is deliberately NOT a border test — a rectangle that contains
-// Istria necessarily contains Trieste — it only catches garbage: an unset pin
-// sent as (0, 0), a hemisphere/lat-lon swap, a scanned-in address. The check
-// that actually rejects nonsense is the distance cap against the listing's own
-// location row (service.maxPinDistanceM).
+// Coarse sanity box for a submitted pin: Croatia plus a generous pad. NOT a
+// border test — a rectangle containing Istria necessarily contains Trieste — it
+// only catches garbage. The check that rejects nonsense is the distance cap
+// against the listing's own location row (service.maxPinDistanceM).
 const (
 	PinMinLat = 42.2
 	PinMaxLat = 46.7
@@ -66,12 +56,11 @@ func PinInSanityBox(lat, lon float64) bool {
 }
 
 // Pin is a point submitted by the sell page: the seller dragged/placed it
-// (PinSourceSeller) or accepted a street suggestion (PinSourceStreet). It is
-// the listing's exact location and always beats the deterministic spread.
+// (PinSourceSeller) or accepted a street suggestion (PinSourceStreet). It is the
+// listing's exact location and always beats the deterministic spread.
 //
-// On Create/Update a nil *Pin means "this listing has no pin" — Create leaves
-// it unpinned and Update clears any existing one, matching the rest of Update's
-// replace-the-whole-listing semantics.
+// On Create/Update a nil *Pin means "this listing has no pin" — Create leaves it
+// unpinned and Update clears any existing one.
 type Pin struct {
 	Lat    float64
 	Lon    float64
@@ -91,16 +80,14 @@ func DistanceM(lat1, lon1, lat2, lon2 float64) float64 {
 }
 
 // ApproximatePin derives a stable per-listing display point from a location
-// centroid. Deterministic in (listingID, locationType): the same listing always
-// lands on the same spot, so pins never jitter between requests, refetches,
-// restarts or platforms, while listings that share a location spread apart
-// instead of stacking on one point.
+// centroid. Deterministic in (listingID, locationType), so pins never jitter
+// between requests, refetches, restarts or platforms, while listings sharing a
+// location spread apart instead of stacking on one point.
 //
-// The offset is a uniform point inside a disc: the angle and the distance come
-// from two independent halves of an FNV-1a hash of the listing id, and the
-// distance is sqrt-distributed so points do not clump at the centre. The
-// location type only sets the radius (country rows return the centroid
-// unchanged — they have no area circle and no pin worth spreading).
+// The offset is a uniform point inside a disc: the angle and the distance come from two
+// independent halves of an FNV-1a hash of the listing id, sqrt-distributed so points do
+// not clump at the centre. Country rows return the centroid unchanged — they have no area
+// circle and no pin worth spreading.
 func ApproximatePin(listingID string, lat, lon float64, locationType string) (float64, float64) {
 	radiusM, ok := pinSpreadRadiusM[locationType]
 	if !ok {

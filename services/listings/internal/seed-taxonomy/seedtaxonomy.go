@@ -1,17 +1,15 @@
-// Package seedtaxonomy loads the canonical category + attribute schema
-// definitions (schemas/category_attributes.json) into the listings database
-// and publishes a taxonomy.changed event so downstream consumers (search)
-// learn the per-category attribute schemas.
+// Package seedtaxonomy loads the canonical category + attribute schema definitions into
+// the listings database and publishes a taxonomy.changed snapshot so downstream
+// consumers (search) learn the per-category schemas.
 //
-// It is the ONLY way the taxonomy schema is registered: the repository schema
-// (postgres.go) creates the tables but never seeds them.
+// It is the ONLY way the taxonomy schema is registered: the migrations create the tables
+// and never seed them.
 package seedtaxonomy
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
@@ -20,12 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CategoryDef is one category in the canonical file. Attributes are the
-// category's own definitions; children inherit ancestors' attributes (the
-// repository resolves inheritance at query time). SearchTemplate, when
-// non-empty, is the curated "show for search" attribute list for this
-// category (search UIs only expose the listed keys). CardAttrs, when
-// non-empty, is the curated pair of attribute keys shown on listing cards.
+// CategoryDef is one category in the canonical file. Attributes are the category's own
+// definitions; children inherit ancestors' (resolved at query time). SearchTemplate,
+// when non-empty, is the curated "show for search" key list; CardAttrs, when non-empty,
+// the curated keys shown on listing cards.
 type CategoryDef struct {
 	ID             string               `json:"id"`
 	Name           string               `json:"name"`
@@ -46,15 +42,6 @@ type LocationDef struct {
 	Lon      *float64 `json:"lon"`
 }
 
-// Load reads and parses a canonical category attributes file (plaintext).
-func Load(path string) ([]CategoryDef, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	return ParseCategories(data)
-}
-
 // ParseCategories parses the canonical category attributes JSON.
 func ParseCategories(data []byte) ([]CategoryDef, error) {
 	var file struct {
@@ -67,15 +54,6 @@ func ParseCategories(data []byte) ([]CategoryDef, error) {
 		return nil, fmt.Errorf("no categories in file")
 	}
 	return file.Categories, nil
-}
-
-// LoadLocations reads and parses a canonical locations JSON (plaintext).
-func LoadLocations(path string) ([]LocationDef, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	return ParseLocations(data)
 }
 
 // ParseLocations parses the canonical locations JSON.
@@ -92,11 +70,9 @@ func ParseLocations(data []byte) ([]LocationDef, error) {
 	return file.Locations, nil
 }
 
-// Upsert inserts/updates categories and their attribute definitions
-// idempotently (safe to re-run after editing the canonical file). The file is
-// the single source of truth per category: attribute rows whose key is no
-// longer listed (an attribute removed from the schema) are deleted, so
-// re-runs converge to the file's content.
+// Upsert inserts/updates categories and their attribute definitions idempotently. The
+// file is the single source of truth per category: attribute rows whose key is no longer
+// listed are deleted, so re-runs converge to the file's content.
 func Upsert(ctx context.Context, pool *pgxpool.Pool, cats []CategoryDef) error {
 	for _, c := range cats {
 		if _, err := pool.Exec(ctx,
@@ -168,17 +144,11 @@ func UpsertLocations(ctx context.Context, pool *pgxpool.Pool, locs []LocationDef
 	return nil
 }
 
-// Publish emits one taxonomy.changed snapshot event carrying the full category
-// tree + attribute schemas AND the full location hierarchy (country → county →
-// city → neighbourhood, each with its own lat/lon). Both are idempotent for
-// consumers: they replace their state wholesale on every snapshot.
-// ListCategories reads every category row, so a caller can publish a snapshot
-// that covers the DATABASE rather than only the seed file. That distinction is
-// not academic: `seed-taxonomy` keeps a category the file no longer defines
-// while listings still reference it, and a category the search consumer has
-// never heard of cannot route a document — its listings silently land in the
-// legacy fallback index and vanish from category search. The seed file is the
-// authority on attributes; the database is the authority on what exists.
+// ListCategories reads every category row, so a caller can publish a snapshot covering
+// the DATABASE rather than only the seed file. That is not academic: this command keeps a
+// category the file no longer defines while listings reference it, and a category the
+// search consumer has never heard of cannot route a document — its listings silently land
+// in the legacy fallback index. The file owns attributes; the database owns what exists.
 func ListCategories(ctx context.Context, pool *pgxpool.Pool) ([]CategoryDef, error) {
 	rows, err := pool.Query(ctx,
 		`SELECT c.id, c.name, c.parent_id, c.search_template, COALESCE(c.card_attrs, '{}')
@@ -188,9 +158,9 @@ func ListCategories(ctx context.Context, pool *pgxpool.Pool) ([]CategoryDef, err
 	}
 	defer rows.Close()
 
-	// Attributes come from the file (the authority); a category the file does
-	// not describe is published with none, which is exactly how the consumer
-	// treats an unknown-schema category today.
+	// Attributes come from the file (the authority); a category the file does not
+	// describe is published with none, which is how the consumer treats an
+	// unknown-schema category today.
 	attrsByCat, err := listAttributes(ctx, pool)
 	if err != nil {
 		return nil, err
@@ -229,6 +199,9 @@ func listAttributes(ctx context.Context, pool *pgxpool.Pool) (map[string][]model
 	return out, rows.Err()
 }
 
+// Publish emits one taxonomy.changed snapshot carrying the full category tree + attribute
+// schemas AND the full location hierarchy. Both are idempotent for consumers: they replace
+// their state wholesale on every snapshot.
 func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef, locs []LocationDef) error {
 	schemaJSON, err := sharedavro.SchemaJSON("taxonomy_event")
 	if err != nil {
@@ -261,10 +234,10 @@ func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef, loc
 			"card_attrs": c.CardAttrs,
 		})
 	}
-	// Display fields only: consumers need the row's name + type (doc
-	// enrichment) and its parent link. Coordinates stay in Postgres — the
-	// listing event already carries the centroid resolved by the JOIN, so
-	// duplicating them here would be a second, unchecked source of truth.
+	// Display fields only: consumers need the row's name + type (doc enrichment) and its
+	// parent link. Coordinates stay in Postgres — the listing event already carries the
+	// centroid resolved by the JOIN, so duplicating them here would be a second,
+	// unchecked source of truth.
 	locMaps := make([]map[string]interface{}, 0, len(locs))
 	for _, l := range locs {
 		locMaps = append(locMaps, map[string]interface{}{
@@ -280,8 +253,8 @@ func Publish(ctx context.Context, brokers, srURL string, cats []CategoryDef, loc
 	return p.Write(ctx, "taxonomy", sharedavro.TaxonomyEventSchema(), evt)
 }
 
-// SplitCSV splits a comma-separated broker list, trimming whitespace and
-// dropping empty entries.
+// SplitCSV splits a comma-separated broker list, trimming whitespace and dropping empty
+// entries.
 func SplitCSV(s string) []string {
 	parts := strings.Split(s, ",")
 	out := make([]string, 0, len(parts))

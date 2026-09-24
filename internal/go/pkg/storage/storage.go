@@ -50,8 +50,7 @@ func (c *Client) Put(ctx context.Context, bucket, key string, r io.Reader, size 
 	return nil
 }
 
-// Get downloads an object fully. Returns an error when the object does not
-// exist or the download fails.
+// Get downloads an object fully.
 func (c *Client) Get(ctx context.Context, bucket, key string) ([]byte, error) {
 	obj, err := c.mc.GetObject(ctx, bucket, key, minio.GetObjectOptions{})
 	if err != nil {

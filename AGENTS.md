@@ -30,8 +30,10 @@ services/              # 8 Go services, each its own go.mod + tests/
 └── notification-service/ # :8096 every letter, push and SMS: templates, channels, delivery log,
                          #       preferences, saved-search alerts, one-click unsubscribe. It
                          #       publishes NOTHING — the delivery log is the record
+                       # every service ALSO has migrations/ — its schema, written once
 internal/go/           # shared module github.com/fv-fer/emptio/internal
-└── pkg/{avro,config,logging,health,middleware,httphelper,errors,dbutil,idgen,serverutil,auth,kafka,redis,storage,search,media}/
+├── cmd/migrate/       # the one-shot schema migration tool (goose); MAKE MIGRATE runs it
+└── pkg/{avro,config,health,middleware,httphelper,errors,dbutil,idgen,serverutil,auth,kafka,redis,storage,search,media,migrate}/
 schemas/               # canonical *.avsc event schemas (gen-schemas source)
 seed/                  # encrypted seed data — categories/attributes, locations, per-category brand/model catalogs (*.enc only; plaintext never committed)
 vision/                # the model-side half of category suggestion: the HTTP server that
@@ -44,15 +46,19 @@ docker/                # compose fragments: infrastructure.yml · services.yml �
 monitoring/            # prometheus :9090 + grafana :3001 (admin/admin), dashboards provisioned as code
 ```
 
-Payments deliberately deferred: `payments.*` topics exist in the Makefile but
-there is no payments service or Stripe keys.
+Payments are deliberately deferred and **not scaffolded**: there is no payments
+service, no Stripe keys, no `payments.*` topics and no placeholder database. The
+product's payment-shaped fields (a hold's `price_cents`, a listing's tier) exist
+and are 0/free until that work starts.
 
 ## Dev environment
 
 ```bash
-make setup   # first boot: infra -> dbs/topics -> services -> seed-taxonomy + seed-vehicles (idempotent; needs SEED_PASSPHRASE in .env)
-make up      # rebuild + start everything (--wait), create dbs/topics
+make setup   # first boot: infra -> dbs/topics -> migrations -> services -> seed-taxonomy + seed-vehicles (idempotent; needs SEED_PASSPHRASE in .env)
+make up      # rebuild + start everything (--wait), create dbs/topics, migrate, start services
 make down | make ps | make logs | make clean   # clean also wipes volumes
+make migrate | migrate-status | migrate-new SVC=listings NAME=add_foo | migrate-down SVC=listings
+make db-reset  # DROP every volume, rebuild the databases from migrations + seeds (dev only)
 ```
 
 - Ports: gateway :8080, auth :8091, listings :8092, search :8093, media :8094,
@@ -72,7 +78,8 @@ make down | make ps | make logs | make clean   # clean also wipes volumes
 
 ```bash
 make test       # go test ./tests/... -count=1 in internal/go (./...) + every service — NO infra needed
-make test-repo  # repository tests only — requires make up (real PG); self-skip without TEST_DATABASE_URL
+make test-repo  # repository tests — requires make up (real PG, MIGRATED); one database per service.
+                # They self-skip without TEST_DATABASE_URL, which this target sets per service.
 make build      # docker compose build
 make tidy       # go mod tidy in internal/go + every service
 make gen-schemas  # rm + cp schemas/*.avsc internal/go/pkg/avro/schemas/ (the rm matters: a renamed
@@ -175,9 +182,34 @@ eight or so requests). Auth split:
 - **Module split:** services import shared code as `github.com/fv-fer/emptio/internal/...`
   via a `replace` directive; never copy shared code into a service. Deps go in the
   correct module's `go.mod` (they are separate; `internal/go` carries avro/pgx/kafka/jwt/redis/minio/meili).
-- **Repository:** `postgres.go` (struct + ctor + Close + idempotent `initSchema` DDL)
-  + `crud.go`. No migration tool — evolve tables with
-  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` in the queries slice.
+- **One file per noun, and the noun is the same at every layer.** `model/saved.go`
+  ↔ `repository/saved.go` ↔ `service/saved.go` ↔ `tests/service/saved_test.go`. An
+  area is a *thing* (a listing, a taxonomy, a saved listing, a reservation, a
+  report, a sale), never a *kind* — there is no `model.go`, `crud.go`,
+  `service.go`, `types.go`, `helpers.go` or `utils.go`, because "everything else"
+  is the file that grows: `crud.go` reached 1,402 lines that way, and the old
+  "postgres.go + crud.go" rule is why every new area had to either grow it or
+  break the rule. Four names are load-bearing and stay: `repository/postgres.go`
+  (struct, constructor, `Close`), `repository/sql.go` (the canonical select column
+  list, its scan order, the `*Param` helpers — every read that returns the entity
+  goes through it), `model/<noun>.go`, and `handler/http.go` (one per service: the
+  HTTP layer is a translation table, not a domain). `make check-nouns` fails when a
+  file under `internal/` is named for a kind, and `make check-layers` fails when a
+  layer imports across a boundary it must not.
+- **Two services that must produce the same bytes share the code AND an
+  anti-drift test on both sides** (`internal/pkg/listingstate`, `cardattrs`). Two
+  services with merely similar-looking code keep their own copy: sharing code that
+  does not have to agree is a coupling, not a deduplication.
+- **Repository:** `postgres.go` is the struct, the constructor and `Close` —
+  **no DDL**. The schema lives in `services/<svc>/migrations/`, applied by the
+  one-shot migrate tool (`make migrate`); the constructor only *checks* that the
+  database is up to date and refuses to start when it is behind
+  (`internal/pkg/migrate`). See `docs/adr/0006-schema-migrations.md`.
+- **Schema change = a migration file**, never an edit to Go and never an `ALTER`
+  added to a slice: `make migrate-new SVC=listings NAME=add_foo`, write the
+  `-- +goose Up` half, `make migrate`. An applied migration is immutable — the
+  tool records a checksum per applied file and refuses to run when one changed.
+  Forward-only in production (the `Down` half is for dev).
 - **Layer interfaces:** handler defines its own `Service`; service defines
   `Repository`/`Publisher`/`Storage`/`Processor`; publisher abstracts `kafka.Writer`
   as `MessageWriter`. Mocks live next to tests, not in prod packages.
@@ -278,7 +310,8 @@ seller may take down at most **5 listings per 30 days**.
   that is auth-service (`internal/publisher/notifier.go`), which mints the token,
   builds the link and publishes `notifications.requested`. auth-service has no SMTP
   dependency at all any more — `internal/notify/` is gone, and
-  `pkg/mail` has exactly one caller. The HTML half is `html/template`, so
+  `notification-service/internal/mail` has exactly one caller. The HTML half is
+  `html/template`, so
   escaping is contextual and a name containing `<` cannot break the markup; the
   text half is `text/template` and escapes nothing, correctly. Three rules that are
   easy to break: the subject is **trimmed** before it becomes a header (a stray
@@ -350,6 +383,12 @@ seller may take down at most **5 listings per 30 days**.
   `services/search-service/internal/consumer/consumer.go` is the list; adding to it
   takes effect on the next service start (the client re-applies index settings) and
   needs no republish when the documents already carry the value.
+  **Deleting an index by hand leaves it WITHOUT those settings**: the consumer
+  configures them only when it applies a taxonomy snapshot (`EnsureIndex` on
+  `taxonomy.changed` and at startup), so the next `AddDocuments` recreates the
+  index bare and every search answers 500 (Meilisearch rejects the filter) until
+  they come back. After wiping the projection, restart search-service — or re-run
+  `make seed-taxonomy`, which republishes the snapshot.
 - **A title is not a query: in Meilisearch a query is a FILTER.** Relevance can
   only rank documents the query already matched, and a document matching NONE of
   its terms is never returned — so `GET /api/v1/search/similar` sending the
@@ -396,12 +435,21 @@ seller may take down at most **5 listings per 30 days**.
   on a settings screen, which is right there and catastrophic anywhere a code is sent.
   Both phone endpoints therefore refuse an empty normalized number explicitly; do not
   drop that check when copying the pattern.
-- **A CHECK constraint cannot be altered in place.** Adding `verify_phone` to
-  `auth_tokens` was the one DDL change that is not `ADD COLUMN IF NOT EXISTS`: the
-  purpose set is re-stated as `DROP CONSTRAINT IF EXISTS auth_tokens_purpose_check`
-  followed by `ADD CONSTRAINT`. A table that already exists keeps the constraint it
-  was created with, so without the drop-then-add an existing database accepts the new
-  column and rejects the row (Postgres 23514, "violates check constraint").
+- **A CHECK constraint cannot be altered in place.** A `CHECK` is part of the
+  table definition, so widening it (adding `verify_phone` to the `auth_tokens`
+  purpose set) needs `DROP CONSTRAINT` + `ADD CONSTRAINT` in a migration — the
+  one change that is not `ADD COLUMN`. Without the drop, an existing database
+  accepts the new column and rejects the row (Postgres 23514, "violates check
+  constraint"). `0001_init` writes the constraint once, so this is what a FUTURE
+  change to it looks like.
+- **A service refuses to start when it is behind, and that is not a bug.** The
+  error names `make migrate`. `make up` runs the one-shot migrate container before
+  any service starts (`depends_on: service_completed_successfully`), so this is
+  usually a sign that the schema was changed while the stack was up.
+- **An applied migration is immutable.** Editing `0001_init.sql` after it has run
+  anywhere makes the tool refuse to continue (it records a checksum per applied
+  file): add `0002_...` instead. This is also why a database that predates the
+  migrations has to be rebuilt once — `make db-reset` — rather than migrated.
 - **One live code per ACCOUNT, not per number.** `CreateToken` retires the unused
   tokens of the same purpose for that user, so asking for a code for a second number
   kills the first number's code. That is deliberate (one live secret per account at a
@@ -433,7 +481,8 @@ seller may take down at most **5 listings per 30 days**.
   `/account` resolves to the API, where no such route exists.
 - **A newline in a header is header injection, not an encoding detail.** Go's
   `net/smtp` guards the ENVELOPE (`validateLine` on MAIL/RCPT); the headers are
-  written by hand in `pkg/mail`, where `To: %s` with an address containing `\r\n`
+  written by hand in notification-service's `internal/mail`, where `To: %s` with an
+  address containing `\r\n`
   ends the line and starts a new header — a probe produced a real `Bcc:` nobody
   wrote. Fixed twice over: `mail.buildMessage` now refuses a recipient
   `net/mail.ParseAddress` rejects, and `encodeHeader` Q-encodes any value that is

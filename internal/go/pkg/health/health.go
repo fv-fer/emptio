@@ -37,11 +37,9 @@ var (
 	requestsSeen bool // distinguishes "no requests yet" from an empty map
 )
 
-// Counter is a named monotonic counter registered in the shared text-format
-// registry, so a service can expose domain metrics (e.g. how many listings the
-// sweeper expired) next to the Go runtime and HTTP ones without pulling in a
-// metrics client library. Register counters at package scope — a Counter is
-// registered exactly once per process and every sample is exported on /metrics.
+// Counter is a named monotonic counter in the shared text-format registry, so a
+// service can expose domain metrics next to the runtime and HTTP ones without a
+// metrics client library. Register counters at package scope.
 type Counter struct {
 	name string
 	help string
@@ -162,12 +160,9 @@ func writeCounters(w http.ResponseWriter) {
 
 // ── labelled counters, gauges and histograms ────────────────────────────────
 //
-// The plain Counter above is enough for "how many did we expire"; a metric that
-// answers "how many, split by where it came from" needs a label, and one that
-// answers "how slow" needs a distribution. Both are here rather than in a
-// metrics client library, because the text format is already the contract this
-// repository's dashboards read and a dependency for three types would be the
-// tail wagging the dog.
+// A metric split by where it came from needs a label and "how slow" needs a
+// distribution. Both are here rather than in a client library, because the text
+// format is already the contract the dashboards read.
 
 // CounterVec is a family of counters distinguished by ONE label (the only
 // shape any service here needs). Register it at package scope.

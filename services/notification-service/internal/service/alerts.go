@@ -12,14 +12,11 @@ import (
 	"github.com/fv-fer/emptio/services/notification-service/internal/templates"
 )
 
-// Alert turns one search_alert_matched event into the messages a person
-// actually gets: one e-mail to the address on file, and one push per live
-// device. It is the only place that reads the contact directory, and the only
-// caller that fans one event out into several requests.
-//
-// Preferences and the daily cap are applied per request by Process, so a person
-// who turned alerts off gets neither (each request is recorded as `skipped`,
-// which is how the log answers "why did nothing arrive?").
+// Alert turns one search_alert_matched event into the messages a person actually gets:
+// one e-mail to the address on file, one push per live device — the only caller that
+// fans one event out into several requests. Preferences and the daily cap are applied
+// per request by Process, so somebody who turned alerts off gets neither, each recorded
+// as `skipped`: the log's answer to "why did nothing arrive?".
 func (s *Service) Alert(ctx context.Context, a model.SearchAlert) error {
 	data := templates.Data{
 		Name:       "",
@@ -87,10 +84,9 @@ func (s *Service) Alert(ctx context.Context, a model.SearchAlert) error {
 	return firstErr
 }
 
-// alertDedupeKey identifies one delivery of one window to one recipient. The
-// recipient is in the key because a person with two phones gets two pushes, and
-// the window is in it because a later sweep with the same search is a different
-// letter.
+// alertDedupeKey identifies one delivery of one window to one recipient: the
+// recipient is in the key because a person with two phones gets two pushes, and the
+// window because a later sweep with the same search is a different letter.
 func alertDedupeKey(a model.SearchAlert, channel, to string) string {
 	sum := sha256.Sum256([]byte(to))
 	return fmt.Sprintf("search_alert:%s:%d:%s:%s", a.SearchID, alertCreatedAt(a).Unix(), channel, hex.EncodeToString(sum[:8]))

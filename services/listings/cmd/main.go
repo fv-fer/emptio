@@ -49,14 +49,13 @@ func main() {
 	}
 }
 
-// startSweeper launches the expiry sweeper: one pass now (so a restart does not
-// wait a minute to catch up), then every LISTINGS_SWEEP_INTERVAL. The default is
-// 60 s and `0` disables it — one-shot tools and tests must never sweep as a side
-// effect of starting a process, and a deployment that wants the sweeper as a
-// separate job can simply turn it off here and call `make sweep`.
+// startSweeper launches the expiry sweeper: one pass now (so a restart does not wait a
+// minute to catch up), then every LISTINGS_SWEEP_INTERVAL. `0` disables it — one-shot
+// tools must never sweep as a side effect of starting a process, and a deployment that
+// wants the sweeper as a separate job can turn it off and call `make sweep`.
 //
-// The pass itself is guarded by a Postgres advisory lock, so running this
-// goroutine on every replica is safe: one sweeps, the others skip the tick.
+// The pass itself is guarded by a Postgres advisory lock, so running this goroutine on
+// every replica is safe: one sweeps, the others skip the tick.
 func startSweeper(ctx context.Context, _ *sharedconfig.Config, logger *slog.Logger) error {
 	raw := sharedconfig.Getenv("LISTINGS_SWEEP_INTERVAL", "60s")
 	interval, err := time.ParseDuration(raw)
@@ -71,8 +70,8 @@ func startSweeper(ctx context.Context, _ *sharedconfig.Config, logger *slog.Logg
 	}
 	go func() {
 		logger.Info("sweeper started", "interval", interval.String())
-		// The zero time means "the database clock decides" — the deadlines and
-		// the comparison happen in one statement, on one clock (D3).
+		// The zero time means "the database clock decides" — the deadlines and the
+		// comparison happen in one statement, on one clock.
 		sweep := func() {
 			if _, _, err := svc.SweepDue(ctx, time.Time{}); err != nil && ctx.Err() == nil {
 				// The service already logs what it flipped; this is the failure
@@ -108,10 +107,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		logger.Error("publisher", "error", err)
 		os.Exit(1)
 	}
-	// SiteURL is the SITE (APP_BASE_URL, :3000) and not the gateway: the letters
-	// this service asks for link to listings, and listings are pages the web app
-	// serves. API_BASE_URL is the other origin, and the two are one setting
-	// apart on purpose.
+	// SiteURL is the SITE (APP_BASE_URL, :3000) and not the gateway: the letters this
+	// service asks for link to listings, and listings are pages the web app serves.
+	// API_BASE_URL is the other origin, and the two are one setting apart on purpose.
 	svc = service.New(repo, pub, logger, service.Config{SiteURL: cfg.AppBaseURL})
 	h := handler.New(svc)
 	protected := sharedauth.AuthMiddleware(cfg.JWTSecret)
@@ -123,14 +121,13 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	}
 
 	mux.HandleFunc("GET /api/v1/listings", h.List)
-	// The duration tiers are a literal path, so it wins over the {id} pattern
-	// below (Go 1.22 mux precedence: the most specific pattern matches). The
-	// reservation tiers are the same kind of public list, one path up.
+	// The duration tiers are a literal path, so it wins over the {id} pattern below (Go
+	// 1.22 mux precedence: the most specific pattern matches). The reservation tiers are
+	// the same kind of public list, one path up.
 	mux.HandleFunc("GET /api/v1/listings/durations", h.Durations)
 	mux.HandleFunc("GET /api/v1/listings/reservation-options", h.ReservationOptions)
-	// How many people saved these listings — PUBLIC, unlike every other saved
-	// read: the number beside a heart is a fact about the listing, not about the
-	// reader, and it is what a grid of cards draws in one request. A literal path
+	// How many people saved these listings — PUBLIC, unlike every other saved read: the
+	// number beside a heart is a fact about the listing, not the reader. A literal path
 	// again, so it wins over {id} below.
 	mux.HandleFunc("GET /api/v1/listings/save-counts", h.SaveCounts)
 	// Reading one listing is public, but behind OPTIONAL auth: a token, when
@@ -149,10 +146,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	// buyer — and only that buyer — confirms it afterwards.
 	mux.Handle("POST /api/v1/listings/{id}/sale", protected(http.HandlerFunc(h.Sale)))
 	mux.Handle("POST /api/v1/listings/{id}/confirm-sale", protected(http.HandlerFunc(h.ConfirmSale)))
-	// Reserving a listing: a buyer asks, the seller answers. The seller's inbox
-	// is the listing's own route (only its seller may read it), and the two
-	// decisions are POSTs on the request — the seller's move, so the service
-	// answers 404 to anybody else rather than confirming the row exists.
+	// Reserving a listing: a buyer asks, the seller answers. The seller's inbox is the
+	// listing's own route, and the two decisions are POSTs on the request — the seller's
+	// move, so the service answers 404 to anybody else rather than confirming the row exists.
 	mux.Handle("POST /api/v1/listings/{id}/reservations", protected(http.HandlerFunc(h.RequestReservation)))
 	mux.Handle("GET /api/v1/listings/{id}/reservations", protected(http.HandlerFunc(h.Reservations)))
 	mux.Handle("POST /api/v1/listings/{id}/reservations/{rid}/accept", protected(http.HandlerFunc(h.AcceptReservation)))

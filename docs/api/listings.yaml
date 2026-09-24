@@ -1,0 +1,2065 @@
+openapi: 3.1.0
+info:
+  title: emptio — listings
+  version: "1.0.0"
+  description: |
+    Listings, their taxonomy, the catalogues, saves, holds and sales.
+
+    Every path here is a pattern the api-gateway registers and forwards
+    unchanged (full-path forwarding, no rewrite), so the paths in this file are
+    the paths a client calls. `services/api-gateway/tests/router/openapi_test.go`
+    fails the build when this file and the gateway disagree in either direction.
+
+    Errors are always the same envelope: `{"code":"…","message":"…"}` with a
+    status from 400/401/403/404/405/409/500. `GET` on a listing the caller may not
+    see answers 404 rather than 403 — the existence of a removed listing is not
+    the caller's business.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+paths:
+  /api/v1/listings:
+    get:
+      summary: "Browse listings"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: category_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Restrict to a category (includes its descendants)"
+        - name: location_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Restrict to a location (includes its children)"
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Free text over title and description"
+        - name: price_min
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Lowest price in cents"
+        - name: price_max
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Highest price in cents"
+        - name: condition
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "`new` or `used`"
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "`newest` (default), `price_asc`, `price_desc`"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Page size, default 24"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Keyset cursor from the previous page"
+      responses:
+        "200":
+          description: "Browse listings"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListingPage'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Publish a listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      responses:
+        "200":
+          description: "Publish a listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}:
+    get:
+      summary: "One listing"
+      description: 'Optional auth: a token changes what the caller sees, and anonymous callers keep working.'
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "One listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      summary: "Edit a published listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Edit a published listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/durations:
+    get:
+      summary: "The duration tiers the sell page offers"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      responses:
+        "200":
+          description: "The duration tiers the sell page offers"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DurationOptionList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/renew:
+    post:
+      summary: "Publish an expired listing again"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Publish an expired listing again"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/status:
+    patch:
+      summary: "Pause, resume or mark sold"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Pause, resume or mark sold"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/moderation:
+    patch:
+      summary: "Suspend, approve or reject"
+      description: Requires a bearer token whose owner is an admin (`403 forbidden` otherwise).
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Suspend, approve or reject"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listing'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/reports:
+    get:
+      summary: "The reports filed against a listing"
+      description: Requires a bearer token whose owner is an admin (`403 forbidden` otherwise).
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The reports filed against a listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Report a listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/report:
+    get:
+      summary: "Whether the caller already reported it"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Whether the caller already reported it"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportFlag'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/view:
+    post:
+      summary: "Count a view"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/listings:
+    get:
+      summary: "The caller's own listings"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      responses:
+        "200":
+          description: "The caller's own listings"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListingList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/sale:
+    post:
+      summary: "Mark a listing sold, optionally naming the buyer"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Mark a listing sold, optionally naming the buyer"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sale'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/confirm-sale:
+    post:
+      summary: "The buyer confirms the sale"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The buyer confirms the sale"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sale'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/sales:
+    get:
+      summary: "The caller's confirmed sales"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      responses:
+        "200":
+          description: "The caller's confirmed sales"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/removal-quota:
+    get:
+      summary: "How many listings the caller may still take down"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      responses:
+        "200":
+          description: "How many listings the caller may still take down"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemovalQuota'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/save-counts:
+    get:
+      summary: "How many people saved each of these listings"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          schema:
+            type: string
+          description: "Comma-separated listing ids (required)"
+      responses:
+        "200":
+          description: "How many people saved each of these listings"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveCountList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/saved-listings:
+    get:
+      summary: "The caller's saved listings"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      responses:
+        "200":
+          description: "The caller's saved listings"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedPage'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/saved-listings/ids:
+    get:
+      summary: "Only the ids the caller saved"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      responses:
+        "200":
+          description: "Only the ids the caller saved"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedIDList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/saved-listings/{listingId}:
+    put:
+      summary: "Save a listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: "Unsave a listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/reservations:
+    get:
+      summary: "The holds on a listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The holds on a listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Ask the seller to hold a listing"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Ask the seller to hold a listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/reservation:
+    get:
+      summary: "The caller's own hold on a listing"
+      description: 'Optional auth: a token changes what the caller sees, and anonymous callers keep working.'
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The caller's own hold on a listing"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/reservation-options:
+    get:
+      summary: "The hold lengths the picker offers"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      responses:
+        "200":
+          description: "The hold lengths the picker offers"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationOptionList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/reservations/{rid}/accept:
+    post:
+      summary: "Accept a hold request"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: rid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Accept a hold request"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/reservations/{rid}/decline:
+    post:
+      summary: "Decline a hold request"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: rid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Decline a hold request"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/listings/{id}/reservations/{rid}:
+    delete:
+      summary: "Withdraw a hold request"
+      description: Requires a bearer token. Answers `401 unauthorized` without one.
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: rid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/categories:
+    get:
+      summary: "The category tree"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      responses:
+        "200":
+          description: "The category tree"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/categories/{id}/attributes:
+    get:
+      summary: "The attribute schema a category resolves to"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The attribute schema a category resolves to"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeDefList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/categories/{id}/manufacturers:
+    get:
+      summary: "The brands offered for a category"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The brands offered for a category"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManufacturerList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/categories/{categoryId}/manufacturers/{manufacturerId}/models:
+    get:
+      summary: "The models of one brand in one category"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: manufacturerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The models of one brand in one category"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/models/{id}/engines:
+    get:
+      summary: "The engines of one model"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The engines of one model"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EngineList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/locations:
+    get:
+      summary: "Locations, flat, by type"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "`country`, `county`, `city` or `neighbourhood`"
+      responses:
+        "200":
+          description: "Locations, flat, by type"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/locations/counties:
+    get:
+      summary: "The 21 counties"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      responses:
+        "200":
+          description: "The 21 counties"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/locations/{id}/children:
+    get:
+      summary: "The children of one location"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The children of one location"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/locations/{id}/streets:
+    get:
+      summary: "Street-name suggestions for the sell page"
+      description: 'Public: no token. Rate-limited by IP.'
+      tags: [listings]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "What the seller has typed so far"
+      responses:
+        "200":
+          description: "Street-name suggestions for the sell page"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StreetList'
+        "400":
+          description: "Malformed request or a value the service refuses."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not allowed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "The listing is not in a state that allows this."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`not_found`, `listing_reserved`, …).
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person.
+    Listing:
+      type: object
+      description: |
+        A listing as the card and the detail page render it. `state` is DERIVED
+        from the stored status and the deadlines, at read time — see
+        docs/flows/listing-lifecycle.md.
+      properties:
+        id: {type: string}
+        seller_id: {type: string}
+        title: {type: string}
+        description: {type: string}
+        price_cents: {type: integer}
+        condition: {type: string, enum: [new, used]}
+        category_id: {type: string}
+        location_id: {type: string}
+        attributes: {type: object, additionalProperties: true}
+        image_urls: {type: array, items: {type: string}}
+        card_attrs:
+          type: array
+          description: The three chips a card shows, rendered by the ONE shared renderer.
+          items:
+            type: object
+            properties:
+              key: {type: string}
+              label: {type: string}
+              value: {type: string}
+              unit: {type: string}
+        state:
+          type: string
+          enum: [active, reserved, sold, expired, paused, suspended, removed]
+        expires_at: {type: [string, "null"], format: date-time}
+        reserved_until: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+    ListingList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Listing'}}
+    ListingPage:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Listing'}}
+        next_cursor: {type: [string, "null"]}
+    DurationOption:
+      type: object
+      properties:
+        days: {type: integer}
+        label: {type: string}
+        price_cents: {type: integer, description: "0 until payments exist"}
+    DurationOptionList:
+      type: object
+      properties:
+        options: {type: array, items: {$ref: '#/components/schemas/DurationOption'}}
+    Reservation:
+      type: object
+      properties:
+        id: {type: string}
+        listing_id: {type: string}
+        buyer_id: {type: string}
+        seller_id: {type: string}
+        status: {type: string, enum: [requested, active, declined, withdrawn, expired, completed]}
+        days: {type: integer}
+        price_cents: {type: integer, description: "0 until payments exist"}
+        ends_at: {type: [string, "null"], format: date-time}
+        requested_at: {type: string, format: date-time}
+    ReservationList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Reservation'}}
+    ReservationOption:
+      type: object
+      properties:
+        days: {type: integer}
+        label: {type: string}
+        price_cents: {type: integer}
+    ReservationOptionList:
+      type: object
+      properties:
+        options: {type: array, items: {$ref: '#/components/schemas/ReservationOption'}}
+    Sale:
+      type: object
+      properties:
+        listing_id: {type: string}
+        buyer_id: {type: [string, "null"]}
+        sold_at: {type: string, format: date-time}
+        confirmed_at: {type: [string, "null"], format: date-time}
+    SaleList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Sale'}}
+    RemovalQuota:
+      type: object
+      properties:
+        limit: {type: integer}
+        used: {type: integer}
+        remaining: {type: integer}
+        window_days: {type: integer}
+        resets_at: {type: string, format: date-time}
+    SaveCount:
+      type: object
+      properties:
+        id: {type: string}
+        saves: {type: integer, description: "0 for an id nobody saved — the answer is never omitted"}
+    SaveCountList:
+      type: object
+      properties:
+        counts: {type: array, items: {$ref: '#/components/schemas/SaveCount'}}
+    SavedPage:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Listing'}}
+        next_cursor: {type: [string, "null"]}
+    SavedIDList:
+      type: object
+      properties:
+        ids: {type: array, items: {type: string}}
+    Report:
+      type: object
+      properties:
+        id: {type: string}
+        listing_id: {type: string}
+        reason: {type: string, enum: [fraud, counterfeit, prohibited, other]}
+        note: {type: [string, "null"]}
+        created_at: {type: string, format: date-time}
+    ReportList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Report'}}
+    ReportFlag:
+      type: object
+      properties:
+        reported: {type: boolean}
+    Category:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        parent_id: {type: [string, "null"]}
+    CategoryList:
+      type: object
+      properties:
+        categories: {type: array, items: {$ref: '#/components/schemas/Category'}}
+    AttributeDef:
+      type: object
+      properties:
+        key: {type: string}
+        label: {type: string}
+        type: {type: string, enum: [number, string, boolean]}
+        required: {type: boolean}
+        searchable: {type: boolean}
+        unit: {type: string}
+        values: {type: [array, "null"], items: {type: string}}
+    AttributeDefList:
+      type: object
+      properties:
+        attributes: {type: array, items: {$ref: '#/components/schemas/AttributeDef'}}
+    Manufacturer:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        group_name: {type: string}
+        has_models: {type: boolean}
+    ManufacturerList:
+      type: object
+      properties:
+        manufacturers: {type: array, items: {$ref: '#/components/schemas/Manufacturer'}}
+    Model:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        manufacturer_id: {type: integer}
+        category_id: {type: string}
+        year_start: {type: [integer, "null"]}
+        year_end: {type: [integer, "null"]}
+    ModelList:
+      type: object
+      properties:
+        models: {type: array, items: {$ref: '#/components/schemas/Model'}}
+    Engine:
+      type: object
+      properties:
+        id: {type: integer}
+        label: {type: string}
+        generation: {type: string}
+        fuel: {type: [string, "null"]}
+        gearbox: {type: [string, "null"]}
+        drive_type: {type: [string, "null"]}
+        engine_size_cm3: {type: [integer, "null"]}
+        power_hp: {type: [integer, "null"]}
+    EngineList:
+      type: object
+      properties:
+        engines: {type: array, items: {$ref: '#/components/schemas/Engine'}}
+    Location:
+      type: object
+      properties:
+        id: {type: string}
+        type: {type: string, enum: [country, county, city, neighbourhood]}
+        name: {type: string}
+        parent_id: {type: [string, "null"]}
+        lat: {type: number}
+        lon: {type: number}
+    LocationList:
+      type: object
+      properties:
+        locations: {type: array, items: {$ref: '#/components/schemas/Location'}}
+    Street:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        city_id: {type: string}
+        lat: {type: number}
+        lon: {type: number}
+    StreetList:
+      type: object
+      properties:
+        streets: {type: array, items: {$ref: '#/components/schemas/Street'}}
+

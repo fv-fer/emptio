@@ -1,0 +1,1158 @@
+openapi: 3.1.0
+info:
+  title: emptio — auth
+  version: "1.0.0"
+  description: |
+    Registration, sign-in, sessions, the e-mail and phone verification flows, and
+    the public seller card.
+
+    Every path here is a path `services/auth-service` registers itself, and the
+    gateway forwards it unchanged (full-path forwarding, no rewrite), so these are
+    the paths a client calls. The gateway registers `/api/v1/auth/` as a
+    METHOD-LESS catch-all on purpose — that service applies its own middleware, so
+    the gateway cannot decide what is public under it. `GET /api/v1/sellers/{id}`
+    is the one route here the gateway registers explicitly.
+    `services/api-gateway/tests/router/openapi_test.go` fails the build when this
+    file and the gateway disagree in either direction.
+
+    ## Who needs a token
+
+    Nine operations are genuinely public — no access token, and where one of them
+    takes a credential at all it is one that arrives from outside the session (a
+    password, a provider access token, a refresh token, or a token that came in a
+    letter):
+    `POST /api/v1/auth/register`, `/login`, `/oauth`, `/refresh`,
+    `/verify-email`, `/password/forgot`, `/password/reset`, `/email/confirm`, and
+    `GET /api/v1/sellers/{id}`.
+
+    The rest act on the caller's own account and **each gates itself** — the
+    gateway does not, so the middleware is registered per route in
+    `services/auth-service/cmd/main.go`: `GET|PATCH /api/v1/auth/me`,
+    `POST /api/v1/auth/password`, `POST /api/v1/auth/verify-email/resend`,
+    `PATCH /api/v1/auth/email`, `POST /api/v1/auth/providers/{provider}/link`,
+    `DELETE /api/v1/auth/providers/{provider}`,
+    `POST /api/v1/auth/phone/request` and `POST /api/v1/auth/phone/verify`. Each
+    answers `401 unauthorized` without a valid `Authorization: Bearer` access
+    token, and this service answers **403 nowhere**: the only caller who can reach
+    an account route is the account's owner, and there is no admin route here.
+    403 therefore appears in no operation below, and a reader should not expect it.
+
+    ## Errors, and the two that are not the envelope
+
+    Errors are `{"code":"…","message":"…"}` with a status from
+    400/401/404/409/500. `code` is what a client branches on (`invalid_input`,
+    `unauthorized`, `not_found`, `conflict`, `internal`) and `message` is the
+    service's own sentence, safe to show to a person — several of them are
+    Croatian on purpose, because they are read on a settings screen.
+
+    Two responses are worth stating once instead of per operation. **405** comes
+    from Go's router rather than from a handler: the catch-all above is
+    method-less while the service registers concrete methods, so a method the
+    service registers nowhere under `/api/v1/auth/` (there is no PUT route here at
+    all: a profile is edited with PATCH) is refused with `Allow` naming the real
+    method and Go's plain-text `Method Not Allowed` body — the shared
+    content-type middleware still labels it `application/json`, which is the one
+    place in this API where the header and the body disagree. **500** is the
+    generic outcome of a dependency failure (a database that is down, a producer
+    that cannot publish) and is `{"code":"internal","message":"internal"}`; it is
+    listed below only where it is a designed outcome of the operation itself.
+
+    ## What the platform cannot do yet
+
+    Two honest notes, because a client has to be able to tell them apart from a
+    bug. The **SMS is optional infrastructure**: `SMS_URL` unset means
+    notification-service records a permanent `sms not configured` and no message
+    is ever sent, so `POST /api/v1/auth/phone/request` still answers 202 and the
+    code simply never arrives — a verified phone gates nothing today, so such a
+    deployment loses a badge, not a feature. And `verified_sales` on the seller
+    card comes from a **Kafka projection**, so it can lag a confirmation by a
+    moment and it is deliberately absent from the owner's own profile.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+  /api/v1/auth/register:
+    post:
+      summary: "Create an account with an e-mail and a password"
+      description: |
+        Public: no token. Creates the account, issues the token pair, and asks for
+        a verification letter — best-effort, because the account exists either way
+        and "send it again" is one click away on the banner.
+
+        The address is NOT verified by this call: `email_verified` stays false
+        until the link in the letter is opened, the account can browse and read
+        immediately, and the two writes that attract abuse (publishing a listing,
+        messaging a seller) are refused until then. The letter carries a link to
+        the web app, and the token in it is never part of this response.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        "201":
+          description: "The account, its token pair, and a verification letter on its way to the address."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "400":
+          description: "`invalid_input`: a malformed body, an address the parser rejects, a password shorter than 8 characters, a missing name, or an `account_type` that is neither `person` nor `business`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: the address is already registered. Nothing about the existing account is revealed, and no letter is sent."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/login:
+    post:
+      summary: "Sign in with an e-mail and a password"
+      description: |
+        Public: no token. Answers ONE sentence — `invalid email or password` — for
+        an unknown address, a wrong password, and an account that has no password
+        at all (a Google/Facebook-only one). An outsider cannot use this route to
+        find out which addresses have accounts here.
+
+        The issued access token carries the account's claims, including `ev` (the
+        address is confirmed) and `ver` (the token version), so a client that
+        confirms an address mid-session has to trade the token in rather than keep
+        using the one that says otherwise.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        "200":
+          description: "The account and a fresh token pair."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "400":
+          description: "`invalid_input`: a malformed body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: `invalid email or password` — the same answer for an unknown address, a wrong password and an account with no password."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/oauth:
+    post:
+      summary: "Sign in with a Google or Facebook access token"
+      description: |
+        Public: no token here either — the provider access token in the body is
+        what is being verified, server-side, before anything is issued. The
+        provider's own SDK produces it (the browser never posts a password).
+
+        A first sign-in whose verified address already belongs to an account
+        LINKS the provider identity to that account instead of creating a second
+        one; that is the one place implicit linking is intended, and it is why a
+        person who registered by e-mail can "Continue with Google" and land in
+        the same account. A provider signup is verified by the provider, so
+        `email_verified` is true from the start and no letter is sent.
+
+        The 401 sentence for a refused token is the same `invalid email or
+        password` the password route answers, which reads oddly for this
+        operation — the settings route that links a provider has a sentence of
+        its own (`invalid oauth token`).
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthRequest'
+      responses:
+        "200":
+          description: "The account (found, created, or joined by e-mail) and a fresh token pair."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "400":
+          description: "`invalid_input`: a malformed body, a missing `provider`, a missing `access_token`, or a provider profile with no address."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: the provider refused the access token, could not be reached, or the `provider` is neither `google` nor `facebook`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/refresh:
+    post:
+      summary: "Trade a refresh token for a new pair"
+      description: |
+        Public: no token, and the refresh token in the BODY is the credential —
+        the access token it replaces is the one that has just expired. Both
+        tokens are rotated: the response carries a new pair, and the role,
+        account type and e-mail-verified claim are re-derived from the account as
+        it stands now — so an address added to `ADMIN_EMAILS` is promoted at the
+        next refresh, and a confirmation that happened mid-session is picked up.
+
+        This is the only place a retired session dies. A password RESET bumps
+        `users.token_version`, and a refresh token minted before that bump is
+        refused with 401 — "I reset my password" means "nobody else is still
+        signed in", without any authenticated request paying for a database read.
+        A password CHANGE does not bump it, so it does not end other sessions.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        "200":
+          description: "A new token pair."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+        "400":
+          description: "`invalid_input`: a malformed body, or a missing/empty `refresh_token`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: the token is invalid or expired, is an ACCESS token rather than a refresh token, has been retired by a password reset, or the account no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/verify-email:
+    post:
+      summary: "Spend the verification link mailed to the address"
+      description: |
+        Public: no token. **`token` is the credential** — it is the value from the
+        link in the letter, and this operation cannot be called without one. It is
+        single-use, it lives 24 hours, and asking for a new link kills the
+        previous one.
+
+        Every unusable token answers the same Croatian sentence, `poveznica je
+        istekala ili je već iskorištena` — whether it was unknown, spent or
+        expired — because telling an attacker which guess was closest is the only
+        thing that sentence could add.
+
+        The answer is the owner's profile with `email_verified` now true. The
+        caller's existing ACCESS token still carries the old claim, so a client
+        that is signed in trades it in (refresh) after this succeeds, or the next
+        gated write is refused for another fifteen minutes.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        "200":
+          description: "The owner's profile, now verified."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: a malformed body, or a token that is unknown, already spent or expired (one sentence for all three)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the token is well-formed but its account no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/verify-email/resend:
+    post:
+      summary: "Ask for another verification link"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. It is authenticated rather than
+        address-based on purpose — the letter only ever goes to the caller's own
+        address, so there is no address here to be an oracle about.
+
+        Answers **202** with no body whether or not a letter went out. The body is
+        ignored entirely (a client sends `{}`), and the letter is throttled per
+        address: once a minute, five a day. A request inside those limits answers
+        409 with the service's sentence instead of sending, and asking about an
+        address that is already confirmed does too — kinder than a pointless
+        letter.
+      tags: [auth]
+      responses:
+        "202":
+          description: "Requested. No body, and no statement about whether a letter was sent."
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: the address is already confirmed, or a link was sent within the last minute / five within the last day."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/password/forgot:
+    post:
+      summary: "Ask for a password-reset link"
+      description: |
+        Public: no token.
+
+        It ALWAYS answers 202 with no body. An address with no account, a
+        Google/Facebook-only account, and a request past the rate limit (three an
+        hour) are indistinguishable from the outside, because a different status
+        — or a different amount of work — would let anybody test whether an
+        address has an account here. Failures are dropped on purpose, so this is
+        also the one auth operation that never answers 500 for a letter that could
+        not be sent.
+
+        A provider-only account does receive a letter, but it explains that there
+        is no password to reset rather than carrying a link: useful to its owner,
+        useless to a guesser.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        "202":
+          description: "Accepted. No body, whatever the address is and whatever happened behind it."
+        "400":
+          description: "`invalid_input`: a malformed body. The address itself is never validated here — a rejected address would answer differently from an unknown one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/password/reset:
+    post:
+      summary: "Set a new password from the mailed link"
+      description: |
+        Public: no token. **`token` is the credential** — the value from the link
+        in the letter, single-use and good for 30 minutes, and the reason this
+        route is public is that somebody who has forgotten their password is
+        usually signed out. An unusable token answers the same one sentence as
+        every other bad link.
+
+        It does NOT sign anybody in: the person signs in with the new password,
+        which is also how they get a token carrying the new token version. The
+        reset bumps that version, so every refresh token issued before it stops
+        working at the next refresh — the one auth flow that ends other sessions.
+        It also counts as proof of the mailbox, so it confirms the address.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        "200":
+          description: "`{\"ok\":true}` — an acknowledgement, never the password and never a session."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkFlag'
+        "400":
+          description: "`invalid_input`: a password shorter than 8 characters, a malformed body, or an unknown/spent/expired token."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the token is well-formed but its account no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/email/confirm:
+    post:
+      summary: "Spend the link mailed to the NEW address"
+      description: |
+        Public: no token. **`token` is the credential** — the value from the link
+        in the letter sent to the address being adopted, single-use and good for
+        24 hours. The reader may well be signed out, which is why the link is the
+        proof rather than a session.
+
+        Applies the pending address and clears `pending_email`. It re-checks that
+        the address is still free: between the request and the click somebody else
+        may have taken it, and that answers 409 rather than a constraint failure
+        deep in the driver. A link whose pending address was replaced meanwhile is
+        simply stale, and gets the same sentence as any other unusable one.
+
+        The answer is the owner's profile `pending_email` is gone from. A client
+        that is signed in trades its access token in afterwards, because the
+        address (and with it the verification claim) has just changed.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmEmailChangeRequest'
+      responses:
+        "200":
+          description: "The owner's profile, now carrying the new address."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: a malformed body, or a token that is unknown, spent, expired or no longer matches the pending address (one sentence for all of them)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the token is well-formed but its account no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: the address was taken by another account between the request and this click."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/email:
+    patch:
+      summary: "Ask to move the account to a new address"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. The current password is required
+        when the account HAS one (a provider-only account has nothing to prove).
+
+        The address is recorded as PENDING and a letter goes to the NEW address —
+        the account keeps using the current one until that link is opened, so a
+        typo can never lock somebody out. That is why this answers **202** with
+        the owner's profile rather than 200: nothing has changed yet, and
+        `pending_email` is how the response says so.
+
+        A wrong `password` answers 400 `invalid_input` with the sentence `lozinka
+        nije ispravna` — note that `POST /api/v1/auth/password` answers 401 for the
+        same idea, so a client cannot treat "the password was wrong" as one status.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestEmailChangeRequest'
+      responses:
+        "202":
+          description: "Recorded as pending. The profile comes back with `pending_email` set and the current address unchanged."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: an address the parser rejects, the address the account already has, a wrong current password (`lozinka nije ispravna`), or a malformed body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: that address already belongs to another account."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/me:
+    get:
+      summary: "The caller's own account"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. There is no 403 anywhere in this
+        service — the only caller who can reach an account route is its owner.
+
+        One call is enough to render the whole settings page: the profile, whether
+        a password exists, which providers are connected, whether the address is
+        confirmed, and an address change waiting for its own link. Reachability
+        follows the ACCOUNT, not the token, so a valid token whose account is gone
+        answers 404.
+      tags: [auth]
+      responses:
+        "200":
+          description: "The owner's view of the account."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the token is valid but the account no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "405":
+          description: "The router's answer to any other method here (this path also serves PATCH): `Allow` names the real methods."
+          content:
+            text/plain:
+              schema:
+                type: string
+                description: "Go's `Method Not Allowed`, NOT this API's `{code,message}` envelope — the shared content-type middleware labels it `application/json` anyway, the one place where header and body disagree."
+    patch:
+      summary: "Edit the name, the phone number or the phone's visibility"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one.
+
+        A PARTIAL update, and the only place the difference between "absent" and
+        "empty" is load-bearing: a key that is not sent is left alone, and an
+        explicit `phone: ""` CLEARS the number. A body in which none of the three
+        known keys appears is refused with 400 rather than answered with a 200
+        that silently changed nothing.
+
+        Saving a DIFFERENT number clears `phone_verified`, because a verified
+        badge has to belong to the number that was verified; re-saving the same
+        one keeps it. The answer is the fresh profile, so a client can replace its
+        state with it instead of re-fetching.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        "200":
+          description: "The owner's profile as it now stands."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: none of `name`/`phone`/`show_phone` present, a name that is empty or longer than 120 characters, a phone that is not an international number (`+` is required — a national `091…` is rejected, not guessed), or a malformed body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "405":
+          description: "The router's answer to any other method here (this path also serves GET): `Allow` names the real methods."
+          content:
+            text/plain:
+              schema:
+                type: string
+                description: "Go's `Method Not Allowed`, NOT this API's `{code,message}` envelope — the shared content-type middleware labels it `application/json` anyway, the one place where header and body disagree."
+  /api/v1/auth/password:
+    post:
+      summary: "Change the password, or set the first one"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. `current_password` is required
+        only when the account HAS a password — a Google/Facebook-only account
+        setting its first one here ("Postavi lozinku") has nothing to prove, and
+        demanding it would make such an account unable to ever gain a password.
+
+        Answers **204** with no body: the new password is never echoed, and this
+        is not a session change — the caller keeps working, and (unlike a reset)
+        so does every other session, because nothing bumps the token version here.
+        A wrong or missing `current_password` is a 401 with `current password is
+        incorrect`, the same status the missing token gets: the request did not
+        prove it may replace the password.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        "204":
+          description: "Applied. No body."
+        "400":
+          description: "`invalid_input`: `new_password` shorter than 8 characters, or a malformed body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token / an expired one, OR a missing or wrong `current_password` when the account has a password."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/providers/{provider}/link:
+    post:
+      summary: "Connect a provider to this account"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. The `access_token` comes from the
+        provider's own JS SDK and is verified server-side before anything is
+        stored, so a forged token cannot attach an identity.
+
+        Explicit linking never merges accounts: an identity that already belongs
+        to somebody else is refused with 409, and so is a second, DIFFERENT
+        identity for a provider this account already uses — replacing one
+        silently would change which account signs in. (The sign-in route
+        `POST /api/v1/auth/oauth` is the one place joining an existing account is
+        intended.)
+
+        One side effect worth knowing: if the provider's verified address is the
+        account's own address, the address becomes confirmed — Google or Facebook
+        asserting that this person controls that mailbox answers exactly the
+        question the verification link asks.
+      tags: [auth]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "`google` or `facebook` — the only two this service links."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkProviderRequest'
+      responses:
+        "200":
+          description: "The owner's profile with the provider now in `provider_links`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: a `provider` that is neither `google` nor `facebook`, a missing `access_token`, or a malformed body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token / an expired one, or the provider refused the access token — that second case carries its own sentence, `invalid oauth token`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: that provider account is already connected to somebody else, or a different account of the same provider is already connected here."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/providers/{provider}:
+    delete:
+      summary: "Disconnect a provider"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. The identity, its display address
+        and its linked-at timestamp are removed together, so no stale address
+        survives the unlink.
+
+        Detaching the LAST way in — no password and no other provider — is refused
+        with 409 on purpose: a misclick there would lock the owner out of their
+        own account, and nothing in this stack could undo it. Disconnecting a
+        provider that is not connected is a 409 as well.
+      tags: [auth]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "`google` or `facebook`."
+      responses:
+        "200":
+          description: "The owner's profile with the provider gone from `provider_links`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: a `provider` that is neither `google` nor `facebook`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: this provider is not connected, or it is the account's only way in (the service's sentence says to set a password or connect another account first)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/phone/request:
+    post:
+      summary: "Ask for a 6-digit code by SMS"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one. JWT-only, unlike the e-mail flows
+        — a code is asked for by somebody already signed in, and there is no
+        address here to be an oracle about.
+
+        The number is NOT stored by this call: it becomes the account's number
+        only when the code comes back, so a typo cannot leave a wrong number on a
+        profile and, through `show_phone`, on every listing that person has. The
+        code is never in this response and never in this service's log: it travels
+        inside the `notifications.requested` request to notification-service, which
+        owns the SMS and the delivery log that records what was sent.
+
+        The limits are per NUMBER, counted from the code rows themselves: one a
+        minute, five an hour, because every message costs money. One live code per
+        ACCOUNT too — asking about a second number retires the first number's
+        code, so the message that arrived second is the one that works.
+
+        **The SMS is optional infrastructure.** With `SMS_URL` unset the
+        notification service records a permanent `sms not configured` and no
+        message is sent, while this route still answers 202 (the request was
+        published fine). A publish that FAILS is the one case that is not silent:
+        it answers 500, and the code has been minted and the rate-limit slot spent
+        either way.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneCodeRequest'
+      responses:
+        "202":
+          description: "Requested. No body — the code is in the message, never in the response."
+        "400":
+          description: "`invalid_input`: a phone that is not an international number, including an empty one (an empty phone means \"clear the number\" on a settings screen, which is never a number a code could go to), or a malformed body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "`conflict`: this number is already verified for this account, or a code was sent to it within the last minute / five within the last hour."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "`internal`: the SMS request could not be published — the message did not go out, and the code has been minted (and the rate limit spent) regardless."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/auth/phone/verify:
+    post:
+      summary: "Hand the 6-digit code back"
+      description: |
+        Requires a bearer access token: this account route gates itself, and
+        answers `401 unauthorized` without one.
+
+        A right code makes this number the account's number AND marks it verified
+        — that is the only way a number gets there, and it is why the number
+        travels in this body rather than being read off the profile. The code is
+        spent exactly once (a guarded update, so two requests racing on it cannot
+        both claim it), it dies after ten minutes, and five wrong guesses burn it.
+
+        Wrong, expired, already spent and out-of-guesses are ONE sentence, `kod
+        nije ispravan ili je istekao`, for the same reason every bad link shares
+        one sentence: telling a guesser which guess was closest is the whole
+        attack. The answer is the fresh profile, so the page can show the number
+        as verified without a second request.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneVerifyRequest'
+      responses:
+        "200":
+          description: "The owner's profile with the number stored and `phone_verified` true."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        "400":
+          description: "`invalid_input`: a phone that is not an international number (or is empty), a code that is not exactly 6 digits, or a code that is wrong, expired, already spent or burned — the last four share one sentence."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "`unauthorized`: no token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "`not_found`: the account behind the token no longer exists."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/sellers/{id}:
+    get:
+      summary: "The public seller card"
+      description: |
+        Public: no token. This is the only cross-user read in the product, and it
+        is public on purpose — the whole point of "Prikaži broj" is that a
+        stranger with no account can call about an ad.
+
+        It answers from the BUYER's view of the account: never an e-mail, and
+        `phone` is absent from the JSON entirely unless the seller published it,
+        so no client bug can leak a hidden number by reading a zero value. The
+        name and the join date are the account's own.
+
+        `verified_sales` is how many DISTINCT people have confirmed buying from
+        this seller — "5 sales to 2 people is 2". It is always present (0, never a
+        missing key, because a badge that renders only sometimes is how a number
+        disappears), and it is a **Kafka projection**, so it can lag a
+        confirmation that just happened. A count that cannot be READ is a 500
+        rather than a 0: this number is a seller's reputation, and answering 0
+        because a query broke would quietly call an established seller brand new.
+      tags: [sellers]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The seller's account id — the same value a listing carries as `seller_id`."
+      responses:
+        "200":
+          description: "The seller card a visitor sees."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SellerProfile'
+        "404":
+          description: "`not_found`: no account with that id."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "`internal`: the verified-sales count could not be read — an error rather than a zero, because 0 is a claim about the seller."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`invalid_input`, `unauthorized`, `not_found`, `conflict`, `internal`). Never match on the message.
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person. Several are Croatian on purpose — they are read on a settings screen.
+    Tokens:
+      type: object
+      description: |
+        The pair register, login, oauth and refresh answer with. The access token
+        lives 15 minutes and carries the account's claims (`ev`: the address is
+        confirmed, `ver`: the token version); the refresh token lives 7 days and
+        is the only one a password reset can retire.
+      properties:
+        access_token: {type: string}
+        refresh_token: {type: string}
+    User:
+      type: object
+      description: |
+        The account as register, login and oauth return it under `user` — five
+        fields and nothing more, because this shape is only ever a body: no
+        phone, no `email_verified`, no `phone_verified`, no connected providers.
+        `Profile` is the settings view and `GET /api/v1/auth/me` is where those
+        facts live, so a client that needs them calls it once (or reads the `ev`
+        claim off the access token it has just been handed).
+      properties:
+        id: {type: string}
+        email: {type: string}
+        name: {type: string}
+        account_type: {type: string, enum: [person, business]}
+        created_at: {type: string, format: date-time}
+    Session:
+      type: object
+      description: What a successful sign-in answers — the account and its token pair.
+      properties:
+        user: {$ref: '#/components/schemas/User'}
+        tokens: {$ref: '#/components/schemas/Tokens'}
+    ProviderLink:
+      type: object
+      description: |
+        One connected sign-in provider as the settings page shows it. The
+        provider's own user id is deliberately absent: it is the login authority,
+        not something a client can use.
+      properties:
+        provider: {type: string, enum: [google, facebook]}
+        email: {type: string}
+        linked_at: {type: [string, "null"], format: date-time}
+    Profile:
+      type: object
+      description: |
+        The owner's view of the account: `GET|PATCH /api/v1/auth/me`, and the
+        answer to every settings write (verify-email, email/confirm,
+        phone/verify, and the two provider routes), so a client can replace its
+        state with any of those responses instead of re-fetching. `verified_sales`
+        is deliberately NOT here: this payload comes from the account row alone,
+        while that counter is a Kafka projection.
+      properties:
+        id: {type: string}
+        email: {type: string}
+        name: {type: string}
+        account_type: {type: string, enum: [person, business]}
+        created_at: {type: string, format: date-time}
+        phone:
+          type: string
+          description: "Always present, empty string when no number is set — it is the owner's own number, so there is nothing to hide from them (the public card is the view that has to omit it, and it does)."
+        phone_verified:
+          type: boolean
+          description: "true only for the number that came back with a code. Saving a DIFFERENT number clears it."
+        show_phone:
+          type: boolean
+          description: "Whether buyers may see the number on this seller's listings (default true; the seller card omits the key entirely when false or when no number is set)."
+        has_password:
+          type: boolean
+          description: "false for a Google/Facebook-only account, which sets its first password through POST /api/v1/auth/password without proving an old one."
+        provider_links:
+          type: array
+          description: "Always an array (empty, never null), so a client can map over it without special-casing JSON null."
+          items: {$ref: '#/components/schemas/ProviderLink'}
+        email_verified:
+          type: boolean
+          description: "Whether the address has been confirmed. false only for an e-mail signup that has not opened its link — a provider signup is verified by the provider, and accounts predating verification were backfilled as verified."
+        pending_email:
+          type: string
+          description: "Present only while an address change waits for its own confirmation; the account keeps using `email` until then."
+    SellerProfile:
+      type: object
+      description: |
+        The buyer-facing view behind `GET /api/v1/sellers/{id}`. A user's e-mail
+        is never part of it, and the phone is omitted rather than nulled when it
+        is not published.
+      properties:
+        id: {type: string}
+        name: {type: string}
+        member_since: {type: string, format: date-time}
+        phone:
+          type: [string, "null"]
+          description: "Absent from the JSON entirely unless the seller published the number — absence, not an empty string, so no client can read a hidden number off a zero value."
+        verified_sales:
+          type: integer
+          description: "Distinct buyers who have confirmed a sale with this seller. Always present: 0 for a seller with no confirmed sale. A Kafka projection, so it can lag; a read that FAILS is a 500, not a 0."
+    OkFlag:
+      type: object
+      description: The acknowledgement a password reset answers with — a new password is never echoed, and no session is issued.
+      properties:
+        ok: {type: boolean}
+    RegisterRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          description: Trimmed and lower-cased before it is stored and compared, so `Ana@Example.hr` and `ana@example.hr` are one account. Parsed, not searched for an `@`.
+        password:
+          type: string
+          description: At least 8 characters. Stored as a bcrypt hash and never echoed back.
+        name:
+          type: string
+          description: "Required and non-empty, with NO length cap here (the column is `text`) — note the asymmetry with `PATCH /api/v1/auth/me`, which caps a name at 120 characters, so a very long name can be registered and then not re-saved."
+        account_type:
+          type: string
+          enum: [person, business]
+          description: Optional; `person` when omitted.
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string}
+        password: {type: string}
+    OAuthRequest:
+      type: object
+      required: [provider, access_token]
+      properties:
+        provider:
+          type: string
+          enum: [google, facebook]
+        access_token:
+          type: string
+          description: The provider access token from the provider's own SDK, verified server-side against Google/Facebook before it is trusted.
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+          description: The refresh half of a pair this service issued. It is the credential for this call, which is why the route needs no Authorization header.
+    VerifyEmailRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: "**The credential**: the token from the verification link in the letter mailed to the address, not an access token and not this service's own id. Single-use, 24 hours."
+    ConfirmEmailChangeRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: "**The credential**: the token from the link mailed to the NEW address. Single-use, 24 hours."
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          description: "**The credential**: the token from the password-reset link in the letter. Single-use, 30 minutes."
+        password:
+          type: string
+          description: The new password, at least 8 characters. Setting it bumps the account's token version, which retires every refresh token issued before it.
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: The address to send the reset link to — if it has an account with a password. The answer says nothing about whether it does.
+    ChangePasswordRequest:
+      type: object
+      required: [new_password]
+      properties:
+        current_password:
+          type: string
+          description: Required when the account already has a password; omit it (or send an empty string) for a provider-only account setting its first one.
+        new_password:
+          type: string
+          description: At least 8 characters.
+    UpdateProfileRequest:
+      type: object
+      description: Every field is optional, and an absent field is left untouched — which is why the service decodes pointers. At least one of the three must be present.
+      properties:
+        name:
+          type: string
+          description: 1–120 characters after trimming; a blank name is refused rather than silently ignored.
+        phone:
+          type: string
+          description: "An international number — `+` is required, separators are stripped, so `+385 91 234-5678` is stored as `+385912345678`. Sending `\"\"` CLEARS the number; sending a DIFFERENT one clears `phone_verified`."
+        show_phone:
+          type: boolean
+          description: "The \"show my number on my listings\" switch. Sending `false` is a real edit, not an absent field — a client must send it explicitly."
+    RequestEmailChangeRequest:
+      type: object
+      required: [new_email]
+      properties:
+        new_email:
+          type: string
+          description: The address to move to. Trimmed and lower-cased like every other address here.
+        password:
+          type: string
+          description: The account's current password. Required when the account has one; ignored when it has none.
+    LinkProviderRequest:
+      type: object
+      required: [access_token]
+      properties:
+        access_token:
+          type: string
+          description: The provider access token from the provider's own SDK. Verified before any identity is stored.
+    PhoneCodeRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          description: The number to text the code to — a claim, not yet the account's number. An international one; an empty value is refused here rather than read as "clear it".
+    PhoneVerifyRequest:
+      type: object
+      required: [phone, code]
+      properties:
+        phone:
+          type: string
+          description: The same number the code was requested for, in the same international form. It is half of what the code proves.
+        code:
+          type: string
+          description: The 6-digit code from the SMS — the only place it ever exists besides this request. Exactly six digits, ten minutes, five wrong guesses.

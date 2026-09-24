@@ -8,12 +8,9 @@ import (
 	"path/filepath"
 )
 
-// ProcessUpload materializes src to a temp dir, transcodes it to the
-// configured sizes, and returns the source path, the size→path map, and a
-// cleanup func that removes the temp dir. srcPath is the materialized upload
-// (callers that keep the original — e.g. images — copy it into storage before
-// cleanup). Callers must copy outputs into storage before cleanup.
-// Content-Type selects the image or video pipeline.
+// ProcessUpload materializes src to a temp dir, transcodes it to the configured
+// sizes, and returns the source path, the size→path map, and a cleanup func that
+// removes the temp dir. Callers MUST copy outputs into storage before cleanup.
 func ProcessUpload(ctx context.Context, proc Processor, src io.Reader, contentType string) (srcPath string, sizes map[string]string, cleanup func(), err error) {
 	tmpDir, err := os.MkdirTemp("", "media-upload-*")
 	if err != nil {

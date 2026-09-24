@@ -1,12 +1,7 @@
-// Package catalog keeps the leaf categories the vision model chooses from.
-//
-// The taxonomy lives in the listings service, and it changes when the catalogue
-// does (the seed is the source of truth). Rather than a copy baked into the
-// model server, or a fetch per suggestion, this is a snapshot with a content
-// VERSION: the leaves are re-fetched at most once per refresh interval, and the
-// version is a hash of the list itself — so it changes exactly when the taxonomy
-// does, and a cached suggestion can say which taxonomy it was made against
-// without anybody having to remember a version number.
+// Package catalog keeps the leaf categories the vision model chooses from: a
+// snapshot of the listings taxonomy with a content VERSION, so a cached suggestion
+// can say which taxonomy it was made against without anybody remembering a number.
+// See docs/flows/trust-and-media.md.
 package catalog
 
 import (
@@ -24,9 +19,8 @@ import (
 )
 
 // refreshInterval is how long a snapshot is trusted. The taxonomy changes a few
-// times a year; a few minutes of staleness costs one wrong leaf at worst, and a
-// fetch per suggestion would put the listings service in the path of every
-// photo upload.
+// times a year, so a few minutes of staleness costs one wrong leaf at worst, while a
+// fetch per suggestion would put listings-service in the path of every photo upload.
 const refreshInterval = 10 * time.Minute
 
 // Catalog holds the current leaves and their version.
@@ -54,12 +48,10 @@ type category struct {
 	ParentID string `json:"parent_id"`
 }
 
-// Leaves returns the leaf categories (the ones nobody's parent) with their full
-// paths, and the version of the snapshot they came from.
-//
-// A fetch failure with a warm snapshot keeps serving the snapshot: the model
-// asking about a taxonomy that is ten minutes old is better than a seller
-// getting no suggestion because listings-service blinked.
+// Leaves returns the leaf categories with their full paths, and the version of the
+// snapshot they came from. A fetch failure with a warm snapshot keeps serving it: a
+// model asking about a taxonomy ten minutes old beats a seller getting no suggestion
+// because listings-service blinked.
 func (c *Catalog) Leaves(ctx context.Context) ([]vision.Category, string, error) {
 	if c == nil || c.baseURL == "" {
 		return nil, "", fmt.Errorf("catalog: not configured")
@@ -144,8 +136,8 @@ func (c *Catalog) fetch(ctx context.Context) ([]vision.Category, string, error) 
 }
 
 // pathOf walks parent_id up to the root: "Sport, hobi i slobodno vrijeme >
-// Bicikli". The model is told the path, not just the name, because "Bicikli"
-// alone is ambiguous in a catalogue with bicycle parts.
+// Bicikli". The model is told the path, not just the name, because "Bicikli" alone
+// is ambiguous in a catalogue that also sells bicycle parts.
 func pathOf(c category, byID map[string]category) string {
 	names := []string{c.Name}
 	seen := map[string]bool{c.ID: true}

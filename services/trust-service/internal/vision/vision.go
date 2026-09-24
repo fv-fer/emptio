@@ -1,26 +1,7 @@
-// Package vision talks to the local model that suggests a category from a
-// seller's photo.
-//
-// The model is OPTIONAL INFRASTRUCTURE: it runs on whatever machine has the
-// GPU, reachable over the LAN, and `vision/` in this repository is the half that
-// runs THERE (server.py, ask.py, its README). This package is the half that runs
-// here: it sends one image and a list of leaf categories, and reads one answer
-// back.
-//
-// Three decisions are baked into the shape of this package:
-//
-//   - **The category list travels with every request.** The taxonomy is seeded
-//     data that changes; a model server holding its own copy would answer with
-//     ids that no longer exist. The caller (the catalog) fetches and caches the
-//     leaves, and the model is a pure function of (image, list).
-//   - **base64, not a URL.** A presigned MinIO URL carries the compose-internal
-//     host (a documented pitfall in this repo) and would need the model PC to
-//     reach object storage. 100–200 kB of base64 is cheaper than that
-//     dependency.
-//   - **A failure is not an answer.** Every error path returns an error and no
-//     category: the caller falls back to the title heuristic, which is what the
-//     product did before this package existed. A timeout is a slightly worse
-//     suggestion, never a spinner a seller is waiting on.
+// Package vision talks to the local model that suggests a category from a seller's
+// photo: optional infrastructure on whatever machine has the GPU, and `vision/` here
+// is the half that runs THERE. The category list travels with every request, the
+// image goes as base64, and a failure is not an answer — docs/flows/trust-and-media.md.
 package vision
 
 import (
@@ -113,11 +94,10 @@ type suggestResponse struct {
 	Error     string `json:"error"`
 }
 
-// Suggest sends one image and the leaf categories, and reads one answer.
-//
-// An answer naming a category that was not in the list is DISCARDED rather than
-// returned: a model that invents an id would otherwise have the seller's photo
-// filed under a category that does not exist.
+// Suggest sends one image and the leaf categories, and reads one answer. An answer
+// naming a category that was not in the list is DISCARDED rather than returned: a
+// model that invents an id would otherwise have the seller's photo filed under a
+// category that does not exist.
 func (c *Client) Suggest(ctx context.Context, image []byte, contentType string, leaves []Category) (Result, error) {
 	if c == nil {
 		return Result{}, fmt.Errorf("vision: not configured")

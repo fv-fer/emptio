@@ -33,17 +33,10 @@ var (
 // Makefile's TOPICS already creates it (topics are not auto-created).
 const authServiceDLQTopic = "auth-service-dlq"
 
-// brandName is the name the letters are signed with. It comes from
-// configuration (BRAND_NAME) rather than from a constant because the product's
-// name is a deployment decision — see
-// docs/plans/reporting-unread-email-and-brand.md §5, and note that the web app
-// keeps the same value in frontend/packages/i18n (BRAND_NAME). It defaults to the
-// project's name until that decision lands.
-//
-// The name travels to notification-service inside each request, so the letters
-// this service asks for say what this deployment says. The From display name
-// (MAIL_FROM_NAME) belongs to notification-service, which is the service that
-// actually speaks SMTP now.
+// brandName is the name the letters are signed with, read from BRAND_NAME rather than a
+// constant because the product's name is a deployment decision — the web app keeps the
+// same value in frontend/packages/i18n. It travels inside each request, so the letters
+// say what this deployment says; MAIL_FROM_NAME belongs to notification-service.
 func brandName() string { return sharedconfig.Getenv("BRAND_NAME", "emptio") }
 
 func main() {
@@ -94,10 +87,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	}
 	pub = p
 
-	// Transactional e-mail is no longer sent from here: this service mints the
-	// token, builds the link, and publishes notifications.requested. The
-	// rendering, the SMTP transport, the retries and the delivery log live in
-	// notification-service (docs/plans/notifications-saved-searches-and-vision.md §1).
+	// Transactional e-mail is not sent from here: this service mints the token, builds
+	// the link and publishes notifications.requested; rendering, the SMTP transport,
+	// the retries and the delivery log live in notification-service.
 	svc := service.New(service.Deps{
 		Repo: repo,
 		Pub:  pub,
@@ -114,11 +106,9 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 		AdminEmails: sharedconfig.Getenv("ADMIN_EMAILS", ""),
 	})
 
-	// Verified-sales consumer: listings publishes one sales.confirmed per buyer
-	// confirmation, this service projects it into verified_sales (distinct
-	// buyers per seller). Poison messages are re-wrapped with the
-	// sale-confirmed schema, so register the DLQ subject under that schema and
-	// a DLQ record stays decodable by console tooling.
+	// Verified-sales consumer: listings publishes one sales.confirmed per buyer confirmation
+	// and this service projects it into verified_sales (distinct buyers per seller). Poison
+	// messages are re-wrapped with the sale-confirmed schema, so the DLQ stays decodable.
 	dlqSchemaJSON, err := sharedavro.SchemaJSON("sale_confirmed_event")
 	if err != nil {
 		logger.Error("dlq schema", "error", err)
@@ -142,18 +132,16 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.HandleFunc("POST /api/v1/auth/login", h.Login)
 	mux.HandleFunc("POST /api/v1/auth/oauth", h.OAuth)
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.Refresh)
-	// E-mail you can trust. verify-email, password/forgot, password/reset and
-	// email/confirm are PUBLIC: the link mailed to the address is the
-	// credential, and the person following it may well be signed out (that is
-	// the whole point of a reset).
+	// E-mail you can trust. verify-email, password/forgot, password/reset and email/confirm
+	// are PUBLIC: the link mailed to the address is the credential, and the person following
+	// it may well be signed out — which is the whole point of a reset.
 	mux.HandleFunc("POST /api/v1/auth/verify-email", h.VerifyEmail)
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", h.ForgotPassword)
 	mux.HandleFunc("POST /api/v1/auth/password/reset", h.ResetPassword)
 	mux.HandleFunc("POST /api/v1/auth/email/confirm", h.ConfirmEmailChange)
-	// The public seller card behind "Prikaži broj" on a listing page. No session
-	// on purpose: the whole point is that a stranger can call about an ad. The
-	// number only appears when the seller published it, so this route cannot
-	// leak one they hid.
+	// The public seller card behind "Prikaži broj" on a listing page: no session on
+	// purpose, because a stranger must be able to call about an ad. The number only
+	// appears when the seller published it, so this route cannot leak one they hid.
 	mux.HandleFunc("GET /api/v1/sellers/{id}", h.SellerProfile)
 
 	// Protected routes (JWT access token required). The gateway proxies
@@ -165,21 +153,18 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("POST /api/v1/auth/password", authMw(http.HandlerFunc(h.ChangePassword)))
 	mux.Handle("POST /api/v1/auth/verify-email/resend", authMw(http.HandlerFunc(h.ResendVerification)))
 	mux.Handle("PATCH /api/v1/auth/email", authMw(http.HandlerFunc(h.RequestEmailChange)))
-	// The phone code is JWT-only, unlike the e-mail flows: a code is asked for by
-	// somebody who is already signed in, and there is no address here to be an
-	// oracle about. The verification PROCESS lives in this service — the code, its
-	// hash, its lifetime and its attempt limit; the SMS that carries it belongs to
-	// notification-service, like every other message.
+	// The phone code is JWT-only, unlike the e-mail flows: the caller is already signed in,
+	// and there is no address here to be an oracle about. The PROCESS lives in this service —
+	// the code, its hash, its lifetime, its attempt limit; the SMS is notification-service's.
 	mux.Handle("POST /api/v1/auth/phone/request", authMw(http.HandlerFunc(h.RequestPhoneCode)))
 	mux.Handle("POST /api/v1/auth/phone/verify", authMw(http.HandlerFunc(h.VerifyPhoneCode)))
 	mux.Handle("POST /api/v1/auth/providers/{provider}/link", authMw(http.HandlerFunc(h.LinkProvider)))
 	mux.Handle("DELETE /api/v1/auth/providers/{provider}", authMw(http.HandlerFunc(h.UnlinkProvider)))
 }
 
-// startConsumer runs the sales.confirmed loop in a goroutine until shutdown —
-// the same shape as search-service's OnStart. The projection is filled from
-// the first offset of the auth-service group, so a fresh deployment counts the
-// confirmations that already happened instead of starting every seller at 0.
+// startConsumer runs the sales.confirmed loop in a goroutine until shutdown. The projection
+// is filled from the first offset of the auth-service group, so a fresh deployment counts
+// the confirmations that already happened instead of starting every seller at 0.
 func startConsumer(ctx context.Context, _ *sharedconfig.Config, logger *slog.Logger) error {
 	if cons == nil {
 		return errors.New("consumer not initialized")

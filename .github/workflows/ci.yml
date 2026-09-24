@@ -71,3 +71,99 @@ jobs:
       - name: test
         working-directory: ${{ matrix.module }}
         run: ${{ matrix.test_cmd }}
+
+  # The schema is a migration series now, and this is the job that proves the
+  # series still builds the schema the code expects: an EMPTY server, every
+  # migration applied, then the repository suites that write real rows against
+  # it. Without it, a migration that drops or renames something the code reads
+  # is only discovered in production.
+  #
+  # The databases are not created here on purpose — the migrate tool creates a
+  # missing one, which is the same path `make up` takes on a fresh volume.
+  migrate-and-repository-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: emptio
+          POSTGRES_PASSWORD: emptio
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U emptio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_BASE_URL: postgres://emptio:emptio@localhost:5432
+      # make test-repo builds each suite's DSN from this + the database name.
+      TEST_BASE_URL: postgres://emptio:emptio@localhost:5432
+      PG_PASSWORD: emptio
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Generate Avro Schemas
+        run: make gen-schemas
+      - name: Apply every migration to an empty database
+        working-directory: internal/go
+        run: go run ./cmd/migrate -dir ../../services
+      - name: A second run must be a no-op (idempotent, and checksums match)
+        working-directory: internal/go
+        run: go run ./cmd/migrate -dir ../../services -check
+      - name: Repository tests, one database per service
+        run: make test-repo
+
+  # The gates that catch what the compiler cannot: an exported function nobody
+  # calls, a branch that cannot be reached, a layer importing across a boundary.
+  # Deliberately not gofumpt or a linter that rewrites code — this is a gate, not
+  # a style conversion.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Generate Avro Schemas
+        run: make gen-schemas
+      - name: Install the linters
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.6.1
+          go install golang.org/x/tools/cmd/deadcode@v0.29.0
+      - name: staticcheck
+        run: |
+          for m in internal/go services/*/; do
+            echo "== $m"
+            (cd "$m" && staticcheck ./...)
+          done
+      # -test, because a constructor the tests inject a fake through is used, and
+      # deadcode cannot see that without analyzing the test executables. internal/go
+      # is left out on purpose: it has no main package, so everything in it would
+      # look unreachable (its unexported dead code is staticcheck's U1000 instead).
+      - name: dead code
+        run: |
+          for m in services/*/; do
+            echo "== $m"
+            (cd "$m" && deadcode -test ./...)
+          done
+      - name: layer boundaries
+        run: make check-layers
+      - name: file names are nouns, not kinds
+        run: make check-nouns
+      # The generated documents must match their sources: the ERDs come from the
+      # migrations, and a diff here means one of them was edited by hand.
+      - name: the YAML this repository ships is valid
+        run: make lint-yaml
+      - name: generated docs are up to date
+        run: |
+          make docs-erd
+          if ! git diff --quiet -- docs/data.md; then
+            echo "docs/data.md is stale — run 'make docs-erd' and commit the result"
+            git diff --stat -- docs/data.md
+            exit 1
+          fi

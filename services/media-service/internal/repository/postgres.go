@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/fv-fer/emptio/internal/pkg/dbutil"
+	sharedmigrate "github.com/fv-fer/emptio/internal/pkg/migrate"
+	"github.com/fv-fer/emptio/services/media-service/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -18,7 +20,10 @@ func NewPostgresRepository(ctx context.Context, dsn string) (*PostgresRepository
 		return nil, fmt.Errorf("new repository: %w", err)
 	}
 	repo := &PostgresRepository{pool: pool}
-	if err := repo.initSchema(ctx); err != nil {
+	// The schema is not this process to change: it must already be migrated, and a
+	// service that starts against a schema it does not understand is worse than one
+	// that refuses to start. See docs/adr/0006-schema-migrations.md.
+	if err := sharedmigrate.Verify(ctx, pool, migrations.FS); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -26,19 +31,3 @@ func NewPostgresRepository(ctx context.Context, dsn string) (*PostgresRepository
 }
 
 func (r *PostgresRepository) Close() { r.pool.Close() }
-
-func (r *PostgresRepository) initSchema(ctx context.Context) error {
-	queries := []string{
-		`CREATE TABLE IF NOT EXISTS media (
-			id TEXT PRIMARY KEY,
-			listing_id TEXT,
-			orig_key TEXT NOT NULL,
-			status TEXT NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL
-		)`,
-		// Evolve existing deployments (no migration tool).
-		`ALTER TABLE media ALTER COLUMN listing_id DROP NOT NULL`,
-		`CREATE INDEX IF NOT EXISTS idx_media_listing_id ON media(listing_id)`,
-	}
-	return dbutil.InitSchema(ctx, r.pool, queries)
-}

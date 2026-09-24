@@ -1,14 +1,10 @@
-// Command seed-crypt encrypts/decrypts seed data files with the symmetric
-// seedencrypt format. It runs on the HOST (never in the seeding containers)
-// and is used by `make seed-encrypt` / `make seed-decrypt`. The passphrase
-// comes from the SEED_PASSPHRASE environment variable (root .env).
+// Command seed-crypt encrypts/decrypts seed data files with the symmetric seedencrypt
+// format. It runs on the HOST (never in the seeding containers) and backs
+// `make seed-encrypt` / `make seed-decrypt`; the passphrase comes from SEED_PASSPHRASE.
 //
-// Decrypted plaintext is re-indented when it is JSON, so `make seed-decrypt`
-// yields readable multi-line files instead of one long line (the ciphertext
-// itself was sealed from whatever formatting the plaintext had). Non-JSON
-// content passes through byte-identical.
+// Decrypted JSON is re-indented so the output is readable rather than one long line;
+// non-JSON content passes through byte-identical.
 //
-//	make seed-encrypt   # (re)seal seed/plain/* → seed/*.enc style outputs
 //	go run ./services/listings/scripts/seed-crypt -encrypt -in x.json -out x.json.enc
 //	go run ./services/listings/scripts/seed-crypt -decrypt -in x.json.enc -out x.json
 package main

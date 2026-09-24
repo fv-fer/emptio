@@ -1,7 +1,6 @@
-// Package ws implements the chat WebSocket endpoint. Fanout is Redis-only:
-// messages and typing indicators are published to per-conversation channels
-// and every connected participant relays them. Kafka messages.created is the
-// durable log, consumed by other services (not used for fanout here).
+// Package ws implements the chat WebSocket endpoint. Fanout is Redis-only: every
+// connected participant relays the per-conversation channels. Kafka
+// messages.created is the durable log for other services, not the fanout.
 package ws
 
 import (
@@ -75,13 +74,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// coder/websocket rejects cross-origin handshakes by default (Origin !=
-	// Host → 403). Browsers always send an Origin header and the gateway
-	// proxies /api/v1/ws from a different host than the web app's origin,
-	// so every browser client was rejected. Skipping the origin check is
-	// safe here: the handshake is already gated by a valid access JWT above,
-	// the stack's CORS policy is allow-all (internal/go/pkg/middleware), and
-	// the gateway is the single public entry point.
+	// coder/websocket rejects cross-origin handshakes by default (Origin != Host
+	// → 403) and browsers always send Origin, so every browser client was
+	// rejected. Safe here: the handshake is already gated by a valid JWT above,
+	// the stack's CORS policy is allow-all, and the gateway is the only entry point.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -135,11 +131,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if f.ConversationID == "" || f.Text == "" {
 				continue
 			}
-			// Persist + Kafka + Redis fanout all happen in the service; the
-			// other participant receives it via their channel subscription.
-			// Sockets carry plain chat text: a sale-confirmation request is
-			// posted over REST by the seller's client, and reaches the buyer
-			// here as a fanout frame carrying kind/listing_id.
+			// Persist + Kafka + Redis fanout all happen in the service; the other
+			// participant receives it via their channel subscription. Sockets carry
+			// plain chat text — a sale-confirmation request is posted over REST and
+			// reaches the buyer here as a fanout frame carrying kind/listing_id.
 			h.svc.SendMessage(ctx, userID, f.ConversationID, f.Text, f.AttachmentID, model.MessageKindText, nil)
 		case "typing":
 			if f.ConversationID == "" {

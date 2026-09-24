@@ -1,0 +1,47 @@
+package model
+
+import "time"
+
+// Message kinds. A message is ordinary chat text unless it is a sale-confirmation
+// request: the seller marked the listing sold and named this buyer, so the chat
+// draws a "confirm this sale" button. Listings-service records the confirmation.
+const (
+	MessageKindText             = "text"
+	MessageKindSaleConfirmation = "sale_confirmation"
+)
+
+// Message is a single chat message inside a conversation.
+type Message struct {
+	ID             string `json:"id"`
+	ConversationID string `json:"conversation_id"`
+	SenderID       string `json:"sender_id"`
+	Text           string `json:"text"`
+	// Kind is MessageKindText or MessageKindSaleConfirmation (never empty:
+	// rows predating the column read as text).
+	Kind string `json:"kind"`
+	// ListingID is the listing a MessageKindSaleConfirmation message asks
+	// about — without it the button would have nothing to confirm. NULL on
+	// every ordinary message, so the field cannot drift into a second meaning.
+	ListingID  *string     `json:"listing_id,omitempty"`
+	Attachment *Attachment `json:"attachment,omitempty"`
+	CreatedAt  time.Time   `json:"created_at"`
+}
+
+// Attachment is a photo/video attached to a message. Keys are MinIO object
+// keys (NOT URLs) so history never expires; URLs are presigned on demand.
+type Attachment struct {
+	ID          string            `json:"id"`
+	Type        string            `json:"type"` // image | video
+	Keys        map[string]string `json:"keys"` // thumb/web/hd or thumb/video
+	ContentType string            `json:"content_type"`
+}
+
+// MessageCreatedEvent is published on messages.created (Avro message_event).
+type MessageCreatedEvent struct {
+	ID             string
+	ConversationID string
+	SenderID       string
+	Text           string
+	Attachment     *Attachment
+	CreatedAt      time.Time
+}

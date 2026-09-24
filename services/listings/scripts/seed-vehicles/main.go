@@ -1,18 +1,8 @@
-// Command seed-vehicles loads the encrypted manufacturer/model catalogs into
-// the listings database: manufacturers → models → engines from
-// seed/catalogs/<categoryId>/*.json.enc (cars, phones, laptops), plus the
-// curated category_manufacturers mapping
-// (seed/category_manufacturers.json.enc). Run via `make seed-vehicles`
-// (requires make up + SEED_PASSPHRASE in .env). Idempotent — safe to re-run.
-//
-// A catalog file's DIRECTORY pins its category, so a manufacturer spanning
-// several categories (Apple → phones + laptops) ships one model file per
-// category; engine rows are created whenever a file carries generations —
-// today only cars files do. Brand-only categories (no model files at all)
-// are covered by the mapping file alone — UpsertCategoryManufacturers
-// registers their manufacturers. Databases created before models.category_id
-// existed get backfilled on the first run and the column is finally set NOT
-// NULL once every row carries a category.
+// Command seed-vehicles loads the encrypted manufacturer/model catalogs into the listings
+// database: manufacturers → models → engines from seed/catalogs/<categoryId>/*.json.enc
+// (cars, phones, laptops), plus the curated category_manufacturers mapping. Run via
+// `make seed-vehicles`; idempotent. The file layout and normalization rules are in
+// docs/flows/listing-lifecycle.md.
 package main
 
 import (
@@ -25,7 +15,7 @@ import (
 	"sort"
 
 	"github.com/fv-fer/emptio/internal/pkg/seedencrypt"
-	"github.com/fv-fer/emptio/services/listings/internal/seed-vehicles"
+	seedvehicles "github.com/fv-fer/emptio/services/listings/internal/seed-vehicles"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -163,12 +153,6 @@ func main() {
 		log.Fatalf("upsert category manufacturers: %v", err)
 	}
 	fmt.Printf("seeded category_manufacturers: %d categories\n", len(cm.Categories))
-
-	// From here on every model row carries a category — enforce it.
-	if _, err := pool.Exec(ctx, `ALTER TABLE models ALTER COLUMN category_id SET NOT NULL`); err != nil {
-		log.Fatalf("set models.category_id NOT NULL: %v", err)
-	}
-	fmt.Println("models.category_id: NOT NULL enforced")
 }
 
 // pruneStaleModels converges models/engines to the seed files: rows whose

@@ -1,6 +1,6 @@
 // Package publisher emits listing events (Avro, Confluent wire format) on the
-// listings.created / listings.updated / listings.status_changed topics, plus
-// the lifecycle events of their own (a sale confirmed, a hold on a listing).
+// listings.created / listings.updated / listings.status_changed topics, plus the
+// lifecycle events of their own (a sale confirmed, a hold on a listing).
 package publisher
 
 import (
@@ -146,10 +146,9 @@ func (p *Publisher) PublishStatusChanged(ctx context.Context, evt model.ListingE
 	return p.write(ctx, p.status, evt)
 }
 
-// PublishSaleConfirmed emits a sales.confirmed event keyed by the listing id.
-// One buyer + one seller = one verified sale on the consuming side, so a
-// duplicated event is harmless by construction (the consumer upserts a
-// (seller_id, buyer_id) row); this is deliberately NOT a counter increment.
+// PublishSaleConfirmed emits a sales.confirmed event keyed by the listing id. One
+// buyer + one seller = one verified sale on the consuming side, so a duplicated event
+// is harmless by construction; this is deliberately NOT a counter increment.
 func (p *Publisher) PublishSaleConfirmed(ctx context.Context, evt model.SaleConfirmedEvent) error {
 	value, err := sharedavro.EncodeKafka(sharedavro.SaleConfirmedEventSchema(), map[string]interface{}{
 		"listing_id":   evt.ListingID,
@@ -168,15 +167,13 @@ func (p *Publisher) PublishSaleConfirmed(ctx context.Context, evt model.SaleConf
 	return p.sales.Writer.WriteMessages(ctx, msg)
 }
 
-// PublishReservationChanged emits a listings.reservation_changed event keyed by
-// the listing id.
+// PublishReservationChanged emits a listings.reservation_changed event keyed by the
+// listing id.
 //
-// Keyed by the LISTING and not by the reservation on purpose: messaging keeps
-// one row per listing, and two events about the same listing must land in one
-// partition in the order they happened — otherwise a redelivered `accepted`
-// could arrive after the `ended` that followed it and freeze a listing nobody
-// holds. (The row's deadline bounds the damage anyway; this is what stops it
-// happening.)
+// Keyed by the LISTING and not the reservation on purpose: messaging keeps one row per
+// listing, and two events about the same listing must land in one partition in order —
+// otherwise a redelivered `accepted` could arrive after the `ended` that followed it
+// and freeze a listing nobody holds.
 func (p *Publisher) PublishReservationChanged(ctx context.Context, evt model.ListingReservationEvent) error {
 	value, err := sharedavro.EncodeKafka(sharedavro.ListingReservationEventSchema(), map[string]interface{}{
 		"listing_id":     evt.ListingID,
@@ -218,9 +215,9 @@ func (p *Publisher) PublishReported(ctx context.Context, evt model.ListingReport
 		"reason":       evt.Reason,
 		"report_count": evt.ReportCount,
 		"created_at":   evt.CreatedAt.Unix(),
-		// Named explicitly, like every other field: a field left out of this map
-		// does not error — Avro fills the schema default and the consumer
-		// silently sees nothing where a value should be.
+		// Named explicitly, like every other field: a field left out of this map does
+		// not error — Avro fills the schema default and the consumer silently sees
+		// nothing where a value should be.
 		"note": evt.Note,
 	}, p.reported.ValueSchemaID)
 	if err != nil {
@@ -314,32 +311,28 @@ func toMap(evt model.ListingEvent) map[string]interface{} {
 		"location_id": evt.LocationID, "lat": lat, "lon": lon, "pin_source": pinSource,
 		"attributes": attrs, "image_urls": imageURLs, "status": evt.Status,
 		"created_at": evt.CreatedAt.Unix(), "updated_at": evt.UpdatedAt.Unix(),
-		// The deadlines the search projection reads. They are not decoration: a
-		// document's hidden/hidden_until/visible_until are built from THESE, and
-		// those terms are the only thing that hides an expired, paused or
-		// suspended listing from a query. Omitting one does not fail loudly —
-		// Avro fills the schema default (0 = "no deadline"), the document then
-		// looks permanently visible, and the marketplace advertises expired ads.
-		// TestPublishDeadlinesRoundTrip asserts each of them survives the wire.
+		// The deadlines the search projection reads: a document's
+		// hidden/hidden_until/visible_until are built from THESE, and those terms are
+		// the only thing that hides an expired, paused or suspended listing from a
+		// query. Omitting one does not fail loudly — Avro fills the default (0 = "no
+		// deadline"), the document looks permanently visible, and the marketplace
+		// advertises expired ads.
 		"expires_at":    evt.ExpiresAt,
 		"visible_until": evt.VisibleUntil,
 		"sold_at":       evt.SoldAt,
 		"paused_until":  evt.PausedUntil,
-		// reserved_until is display-only on the other side (the card's
-		// "Rezervirano" badge) and 0 means "nobody holds it". It is on EVERY
-		// listing event, so a price edit an hour after an acceptance cannot blank
-		// a badge that is still true.
+		// reserved_until is display-only on the other side (the card's "Rezervirano"
+		// badge) and 0 means "nobody holds it". It is on EVERY listing event, so a
+		// price edit an hour after an acceptance cannot blank a badge still true.
 		"reserved_until": evt.ReservedUntil,
 	}
 }
 
-// PublishNotificationRequested asks for one letter, keyed by the account it is
-// for.
+// PublishNotificationRequested asks for one letter, keyed by the account it is for.
 //
-// The key is the USER and not the letter: a person's letters are delivered in
-// the order they happened, which is the only ordering that matters to somebody
-// reading "somebody wants to hold your listing" and then "the hold was
-// cancelled".
+// The key is the USER and not the letter: a person's letters are delivered in the order
+// they happened, which is the only ordering that matters to somebody reading "somebody
+// wants to hold your listing" and then "the hold was cancelled".
 func (p *Publisher) PublishNotificationRequested(ctx context.Context, req model.NotificationRequest) error {
 	data := req.Data
 	if data == nil {

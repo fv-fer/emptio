@@ -1,10 +1,6 @@
 // Package metrics keeps the trust service's counters: what the two suggesters
-// answered, how often the model was slow or down, and how many of its
-// suggestions a seller actually kept.
-//
-// They are registered on the shared text-format registry (internal/pkg/health),
-// so serverutil's /metrics handler exports them with no wiring — the Grafana
-// panel in monitoring/grafana reads them by these exact names.
+// answered, how often the model was slow or down, and how many of its suggestions a
+// seller kept. serverutil's /metrics handler exports them with no wiring.
 package metrics
 
 import (
@@ -12,8 +8,8 @@ import (
 )
 
 var (
-	// suggestions counts every answered suggestion by source (heuristic|vision):
-	// the share that came from a photograph is the first line of the panel.
+	// suggestions counts every answered suggestion by source: the share that came
+	// from a photograph is the panel's first line.
 	suggestions = health.NewCounterVec(
 		"trust_category_suggestions_total",
 		"Category suggestions served, by source (heuristic or vision).", "source")
@@ -37,9 +33,8 @@ var (
 		"Time spent waiting for the vision model.",
 		[]float64{0.05, 0.1, 0.25, 0.5, 1, 1.5, 2.5, 5})
 
-	// visionUp is the health probe's answer: 1 when the model PC answers
-	// /healthz, 0 when it does not. "The model machine is off" should be visible
-	// on a dashboard before a seller notices.
+	// visionUp is the health probe's answer: "the model machine is off" should be
+	// visible on a dashboard before a seller notices.
 	visionUp = health.NewGauge(
 		"trust_vision_up",
 		"1 when the vision model server answers /healthz, 0 otherwise.")

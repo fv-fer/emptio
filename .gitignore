@@ -23,3 +23,7 @@ seed/**/*.json
 # playwright MCP browser-tool artifacts (console logs, page snapshots)
 .playwright-mcp/
 .buildx/
+
+# working design documents — local notes, deleted once the work lands.
+# The REST of docs/ is tracked: see docs/architecture.md and docs/adr/.
+docs/plans/

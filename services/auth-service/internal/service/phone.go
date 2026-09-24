@@ -14,10 +14,10 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// The phone-code flow's shape. A code is a weaker secret than a link, so
-// everything around it is tighter: ten minutes instead of a day, five guesses
-// instead of unlimited, and one message a minute because every message costs
-// money.
+// The phone-code flow's shape. A code is a weaker secret than a link, so everything
+// around it is tighter: ten minutes instead of a day, five guesses instead of unlimited,
+// and one message a minute because every message costs money. The ledger, and why each
+// limit sits where it does: docs/flows/accounts-and-sessions.md.
 const (
 	// phoneCodeTTL is short on purpose. Six digits is a million possibilities —
 	// nothing to an attacker with time and no rate limit — and the two things
@@ -31,25 +31,21 @@ const (
 	phoneCodeDigits = 6
 
 	// Rate limits, per NUMBER, counted from the token rows themselves — no extra
-	// table, exactly like the e-mail flow. The minute one is the important one:
-	// this endpoint spends money, and an unthrottled "send me a code" is how an
-	// attacker turns somebody else's SMS account into their own revenue.
+	// table, exactly like the e-mail flow. The minute one is the important one: this
+	// endpoint spends money, and an unthrottled "send me a code" is how an attacker
+	// turns somebody else's SMS account into their own revenue.
 	phoneCodePerMinute = 1
 	phoneCodePerHour   = 5
 )
 
-// errBadCode is ONE sentence for every unusable code, for the same reason
-// errBadToken is one sentence for every unusable link: saying whether the code
-// was wrong, expired or already spent tells a guesser which guess was closest.
+// errBadCode is ONE sentence for every unusable code, for the same reason errBadToken is
+// one sentence for every unusable link: saying whether the code was wrong, expired or
+// already spent tells a guesser which guess was closest.
 var errBadCode = sharederrors.ErrInvalidInput("kod nije ispravan ili je istekao")
 
-// RequestPhoneCode sends a code to a number the signed-in person says is
-// theirs. It does NOT store the number: `users.phone` becomes this number only
-// when the code comes back, so a typo cannot leave a wrong number on a profile —
-// and, through show_phone, on every listing that person has.
-//
-// This is the endpoint that spends money, so it is the one with the limits, and
-// they are checked before anything is minted.
+// RequestPhoneCode sends a code to a number the signed-in person says is theirs. It does
+// NOT store the number: `users.phone` becomes it only when the code comes back, so a typo
+// cannot leave a wrong number on a profile — and, through show_phone, on every listing.
 func (s *Service) RequestPhoneCode(ctx context.Context, userID, phone string) error {
 	u, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
@@ -108,19 +104,17 @@ func (s *Service) RequestPhoneCode(ctx context.Context, userID, phone string) er
 	}
 	if err := s.notifier.VerifyPhone(ctx, userID, normalized, u.Name, code); err != nil {
 		// The failure is returned rather than swallowed: the person is waiting
-		// for a message that did not go out, and a silent success is worse than
-		// an error. It also consumes the rate-limit slot, deliberately — a
-		// gateway that is broken must not be pumpable either.
+		// for a message that did not go out. It also consumes the rate-limit slot,
+		// deliberately — a gateway that is broken must not be pumpable either.
 		s.logger.Error("send phone code", "user_id", userID, "error", err)
 		return err
 	}
 	return nil
 }
 
-// VerifyPhoneCode checks a code and, when it is right, makes that number the
-// account's number and marks it verified. The code is spent exactly once: the
-// row is consumed with a guarded UPDATE, so two requests racing on the same
-// code cannot both claim it.
+// VerifyPhoneCode checks a code and, when it is right, makes that number the account's and
+// marks it verified. The code is spent exactly once: the row is consumed with a guarded
+// UPDATE, so two requests racing on the same code cannot both claim it.
 func (s *Service) VerifyPhoneCode(ctx context.Context, userID, phone, code string) (*model.User, error) {
 	u, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
@@ -187,12 +181,9 @@ func (s *Service) VerifyPhoneCode(ctx context.Context, userID, phone, code strin
 	return user, nil
 }
 
-// newPhoneCode draws a six-digit code and returns it with its bcrypt hash. The
-// plaintext exists from here to the SMS and nowhere else.
-//
-// crypto/rand rather than math/rand: the latter is seeded predictably enough
-// that a few observed codes narrow the next one, which for a six-digit secret is
-// most of the security gone.
+// newPhoneCode draws a six-digit code and returns it with its bcrypt hash; the plaintext
+// exists from here to the SMS and nowhere else. crypto/rand rather than math/rand, which is
+// seeded predictably enough that a few observed codes narrow the next one.
 func newPhoneCode() (code, hash string, err error) {
 	limit := big.NewInt(1)
 	for i := 0; i < phoneCodeDigits; i++ {

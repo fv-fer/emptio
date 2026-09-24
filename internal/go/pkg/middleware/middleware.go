@@ -44,10 +44,9 @@ func RequestID(next http.Handler) http.Handler {
 	})
 }
 
-// Metrics counts every request (service, method, status) into the shared
-// health registry, exported at /metrics as emptio_http_requests_total. It
-// must wrap the OUTERMOST handler so it sees the final status written by
-// inner middleware, reverse proxies, and the app.
+// Metrics counts every request (service, method, status) into the shared health
+// registry, exported at /metrics. It must wrap the OUTERMOST handler so it sees
+// the final status written by inner middleware, reverse proxies and the app.
 func Metrics(service string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,10 +124,9 @@ func NewRateLimiter(ratePerMin int, burst int) *RateLimiter {
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !rl.allow(clientIP(r.RemoteAddr)) {
-			// The stack's {"code","message"} contract, and a Retry-After: the
-			// client that knows when to come back can recover by itself, and
-			// the sentence is one a person can read, because this is the one
-			// refusal a browser hits by simply reloading a page.
+			// The stack's {"code","message"} contract plus Retry-After: a client
+			// that knows when to come back recovers by itself, and this is the
+			// one refusal a browser hits by simply reloading a page.
 			w.Header().Set("Retry-After", "1")
 			httphelper.ErrorJSON(w, "rate_limited", "previše zahtjeva — pokušajte ponovno za koju sekundu", http.StatusTooManyRequests)
 			return
@@ -137,14 +135,9 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP strips the source port from RemoteAddr.
-//
-// RemoteAddr is "host:port", and the port is different for every new TCP
-// connection — so keying the bucket on it as-is is not a per-IP limit at all:
-// each fresh connection is handed its own full bucket, and a browser that keeps
-// one connection alive (which is what reloading a page does) drains that single
-// bucket while its neighbour connections sit untouched. That is how ten reloads
-// of a page that fires eight requests each ended in 429s.
+// clientIP strips the source port from RemoteAddr. Keying the bucket on
+// "host:port" is not a per-IP limit at all: every new connection gets its own full
+// bucket, while the one connection a browser keeps alive drains alone.
 func clientIP(remoteAddr string) string {
 	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
 		return host

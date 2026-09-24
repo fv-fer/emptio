@@ -6,57 +6,28 @@ import (
 	sharedsearch "github.com/fv-fer/emptio/internal/pkg/search"
 )
 
-// SimilarRowMin is the fewest similar listings a row is worth rendering. ONE
-// card is a stray rather than a row, so the handler returns an empty list below
-// this and the listing page renders no row at all. It is deliberately not four
-// (a rail's width): a category with three listings has two similar ones, and
-// hiding them because they do not fill a rail helps nobody.
+// SimilarRowMin is the fewest hits a row is worth rendering: ONE card is a stray
+// rather than a row, so the handler returns an empty list below this and the page
+// renders no row at all. Deliberately not four (a rail's width) — a category with
+// three listings has two similar ones.
 const SimilarRowMin = 2
 
 // similarLimit bounds what one call asks for.
 const similarLimit = 12
 
-// similarSort orders the passes that carry no query — with nothing to rank by,
-// newest first is the marketplace's own default. In the pass that DOES carry
-// the title it is only a tiebreaker: `sort` sits below words/typo/proximity/
-// attribute in the index's ranking rules, so the better textual match still
-// wins.
+// similarSort orders the passes that carry no query: with nothing to rank by,
+// newest first is the marketplace's own default. In the pass that DOES carry the
+// title it is only a tiebreaker — `sort` ranks below words/typo/proximity/attribute.
 const similarSort = "created_at:desc"
 
 // maxViewed is how many ids the recently-viewed row resolves at once. It is a
 // bounded IN filter, not a loop of single lookups.
 const maxViewed = 20
 
-// Similar returns listings like the given one, excluding the listing itself.
-//
-// The row is assembled from a LADDER of passes, each looser than the last,
-// merged behind the ones before it and stopped as soon as the row is full:
-//
-//  1. the leaf category, the ±40 % price band, the title as the QUERY
-//  2. the leaf and the band, with no query
-//  3. the leaf, with no band
-//  4. the root category's index, with the band
-//  5. the root category's index, with no band
-//
-// Pass 2 exists because of what pass 1 cannot do. Meilisearch never returns a
-// document that matches NONE of the query's terms, so a title used as a query
-// is a filter wearing a ranking signal's clothes: "Renault Megane, 2019." next
-// to a Mercedes-Benz and a Ford returns the Renault and nothing else, and the
-// row comes out empty in a category that is not. The words that make a title
-// unique are exactly the words no other listing has — which is why the fallback
-// is a pass with NO query rather than a cleverer query.
-//
-// Passes 3 and 5 exist for the same reason at a coarser grain: a category (and
-// a price band) can be empty of neighbours while the catalogue is not, and the
-// row is worth showing to somebody who is looking at the only listing of its
-// kind. Rung 5 is a genuine last resort — it runs only when NOTHING else in the
-// section is within ±40 % — but it is what makes the difference between a row
-// and a hole in a thin catalogue.
-//
-// The listing's own facts come from the index rather than from a call to
-// listings-service: the search service already holds everything a row of cards
-// shows, and a synchronous hop to another service is a dependency this endpoint
-// does not need. The caller only needs the id.
+// Similar returns listings like the given one, excluding the listing itself, by
+// walking a LADDER of looser passes merged behind one another. A title is not a
+// query: Meilisearch never returns a document matching NONE of the query's terms, so
+// pass 2 asks with none. The rungs are docs/flows/search-projection.md.
 func (s *SearchService) Similar(ctx context.Context, listingID string, limit int) ([]map[string]any, error) {
 	if limit < 1 || limit > similarLimit {
 		limit = similarLimit
@@ -89,10 +60,9 @@ func (s *SearchService) Similar(ctx context.Context, listingID string, limit int
 		banded.PriceMin = &min
 		banded.PriceMax = &max
 	}
-	// The same leaf with the band dropped. It is the pass that fills the row of
-	// a category whose prices are spread wide (three cars: €26,720, €20,140,
-	// €5,535 — only the middle one is inside the band), where the alternative is
-	// not a tighter row but no row.
+	// The same leaf with the band dropped: the pass that fills the row when prices
+	// are spread wide (three cars at €26,720, €20,140 and €5,535 — only the middle
+	// one is inside the band), where the alternative is not a tighter row but no row.
 	bare := banded
 	bare.PriceMin, bare.PriceMax = nil, nil
 
@@ -111,11 +81,9 @@ func (s *SearchService) Similar(ctx context.Context, listingID string, limit int
 		all.PriceMin, all.PriceMax = nil, nil
 		passes = append(passes,
 			similarPass{filter: wide, index: consumerIndex(root), root: root},
-			// The last resort, reached only when the leaf holds nothing else AND
-			// the section holds nothing at a comparable price: the section at any
-			// price. A row of loosely related listings is the price of never
-			// leaving the space under a listing empty for a reason the reader
-			// cannot see — the band is a preference, not a promise.
+			// The last resort — the section at any price, reached only when
+			// nothing else in it is within ±40 %. The band is a preference, not a
+			// promise: a loosely related row beats an unexplained hole.
 			similarPass{filter: all, index: consumerIndex(root), root: root},
 		)
 	}
@@ -139,10 +107,9 @@ func (s *SearchService) Similar(ctx context.Context, listingID string, limit int
 	return trimSimilar(hits, limit), nil
 }
 
-// similarPass is one rung of the ladder: the filter to send, the query that
-// ranks it (empty for every pass after the first), and the index to ask. An
-// empty index means "resolve the leaf the normal way" — only the root pass
-// names an index, because only it has to step outside the leaf's own.
+// similarPass is one rung of the ladder: the filter to send, the query that ranks
+// it (empty for every pass after the first) and the index to ask. An empty index
+// means "resolve the leaf the normal way" — only the root pass steps outside it.
 type similarPass struct {
 	filter sharedsearch.Filters
 	query  string
@@ -150,10 +117,9 @@ type similarPass struct {
 	root   string
 }
 
-// mergeHits puts one pass's hits behind the ones already collected, skipping
-// the ids that are already there — a looser pass re-finds the tighter pass's
-// listings — and stopping at limit. The row's order is therefore the order of
-// the passes: the best answers first, the fillers after.
+// mergeHits puts one pass's hits behind the ones already collected, skipping ids
+// that are already there (a looser pass re-finds the tighter pass's listings), so
+// the row's order is the order of the passes: the best answers first.
 func mergeHits(hits, more []map[string]any, limit int) []map[string]any {
 	seen := make(map[string]bool, len(hits)+len(more))
 	for _, h := range hits {
@@ -189,10 +155,9 @@ func priceOf(doc map[string]any) int64 {
 	return 0
 }
 
-// ViewedCards resolves the user's recently viewed ids into the same card shape
-// the search page returns, in the order they were viewed. It is what keeps the
-// listing page's "Nedavno pregledano" row from fetching twelve listings one by
-// one.
+// ViewedCards resolves the recently viewed ids into the same card shape the search
+// page returns, in the order they were viewed — one bounded IN query instead of
+// twelve single-listing fetches from the browser.
 func (s *SearchService) ViewedCards(ctx context.Context, userID string, limit int) ([]map[string]any, error) {
 	if limit < 1 || limit > maxViewed {
 		limit = maxViewed

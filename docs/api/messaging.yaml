@@ -1,0 +1,862 @@
+openapi: 3.1.0
+info:
+  title: emptio — messaging
+  version: "1.0.0"
+  description: |
+    Buyer↔seller chat: conversations, their messages, their attachments, and the
+    WebSocket that carries them live.
+
+    Every path here is a pattern the api-gateway registers and forwards
+    unchanged (full-path forwarding, no rewrite), so the paths in this file are
+    the paths a client calls. `services/api-gateway/tests/router/openapi_test.go`
+    fails the build when this file and the gateway disagree in either direction.
+
+    Errors are always the same envelope: `{"code":"…","message":"…"}` with a
+    status from 400/401/403/404/405/409/500. The one exception is the WebSocket
+    handshake, which answers 400 or 426 in plain text (see `GET /api/v1/ws`) —
+    it is the only route here not written by this API's own handler. A
+    conversation the caller does not participate in answers 404 rather than 403,
+    on every read and every write — whether a stranger's thread exists is not the
+    caller's business. Two refusals carry a code of their own because a client
+    renders them as a REASON: `email_unverified` (403, the one refusal a client
+    may fix by itself) and `listing_reserved` (409, the reservation freeze
+    below). A client branches on `code` and never on `message` text.
+
+    The reservation freeze: an ACCEPTED hold on a listing (see
+    `docs/api/listings.yaml`) closes that listing to every other buyer, threads
+    that already exist included. This service keeps a projection of it — one row
+    per listing, written only by its consumer of `listings.reservation_changed`,
+    read on the two write paths here. The seller is never refused (they are the
+    one who accepted it) and neither is the buyer holding it. The projection
+    FAILS OPEN: a read that errors logs and ALLOWS the write, because refusing
+    every message whose listing cannot be looked up would turn a listings or
+    database hiccup into a chat outage for the whole platform.
+
+    Every route below is JWT-authenticated, with ONE exception: `GET /api/v1/ws`
+    carries its token in the query string, because a browser cannot set headers
+    on a WebSocket handshake — it is the only path the gateway forwards without
+    its own auth middleware, and this service validates the token itself.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+  /api/v1/conversations:
+    get:
+      summary: "The caller's conversations, most recent activity first"
+      description: |
+        Requires a bearer token. One page of the threads the caller is buyer or
+        seller in, each with its last message and the caller's unread count for
+        it.
+
+        Paged with a KEYSET cursor on ACTIVITY rather than on creation: send
+        `before_activity_at` (RFC3339) and `before_id` TOGETHER, taken from the
+        last row of the previous page — its `last_message_at` and its `id`. The
+        cursor has to be the sort key, because a cursor on creation skips
+        threads that were quiet at the top of the previous page and were
+        answered since, and `before_id` is the tiebreaker that keeps the walk
+        moving when two threads share a timestamp. There is no `next_cursor` in
+        the body: the page IS the cursor, and a page shorter than `limit` is the
+        end. `limit` defaults to 50 and is capped at 200.
+
+        The body is a BARE ARRAY, not an envelope, and it is `[]` — never
+        `null` — when the caller has no threads.
+      tags: [messaging]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Page size, default 50, capped at 200. A value below 1 answers `400 invalid_input`."
+        - name: before_activity_at
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: "Cursor: the `last_message_at` of the previous page's last row. Not RFC3339 → `400 invalid_input`."
+        - name: before_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Cursor: that same row's `id`, the tiebreaker for two threads that moved in the same instant. Meaningless without `before_activity_at`."
+      responses:
+        "200":
+          description: "One page of conversations, each with its last message and the caller's unread count."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationSummary'
+        "400":
+          description: "Malformed request or a value the service refuses — a `limit` below 1, or a `before_activity_at` that is not an RFC3339 timestamp."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Open a conversation with a seller"
+      description: |
+        Requires a bearer token: the caller is the BUYER. The seller is named in
+        the body (`seller_id`), alongside `listing_id`, because this service does
+        not own listings — it takes the client's word for who the seller is and
+        never checks that the listing exists or that `seller_id` owns it. The
+        one listing fact it does read is the reservation projection below.
+
+        Created IDEMPOTENTLY, in the only sense that matters: the table carries
+        `UNIQUE (listing_id, buyer_id)`, so there is ONE thread per listing per
+        buyer and a repeated POST cannot open a second one. A retry is answered
+        `409 conflict` rather than with the existing thread, and the client's
+        move is to keep the one it already has from `GET /api/v1/conversations`.
+        A buyer may not name themselves as the seller (`400 invalid_input`).
+        Nothing else about the pair is checked: the product's flow is that the
+        BUYER opens the thread and the seller replies inside it, and this route
+        is the only way one is ever created.
+
+        The freeze applies BEFORE the insert: if somebody else holds the listing,
+        the request is refused with `409 listing_reserved` and the seller's
+        sentence ("oglas je rezerviran…") in `message`. The check is on the
+        listing, it FAILS OPEN (a projection read that errors allows the write),
+        and it names the reason, not the mechanism.
+
+        Answers `201` with the created conversation.
+      tags: [messaging]
+      responses:
+        "201":
+          description: "The conversation that now exists for this (listing, buyer) pair."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        "400":
+          description: "Malformed JSON body, a missing `listing_id` or `seller_id`, or a buyer who named themselves as the seller."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: |
+            A conversation for this (listing, buyer) pair already exists —
+            `{"code":"conflict"}` — or the listing is held by somebody else,
+            `{"code":"listing_reserved"}`. Both are the same status and two
+            different moves: reuse the existing thread, or show the freeze as a
+            disabled composer. The freeze is a projection and FAILS OPEN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/conversations/unread:
+    get:
+      summary: "The badge's one number, plus its per-conversation breakdown"
+      description: |
+        Requires a bearer token. How many messages the caller has not read,
+        across every conversation, with `by_conversation` carrying the same
+        number per thread — so a messages list can render itself from this one
+        answer instead of asking twice.
+
+        Deliberately cheap enough to poll on every page: it is one indexed
+        query, and that is what makes a badge work with no socket open. A
+        conversation the caller has read, or one nobody has written in, is
+        present with `0` rather than omitted. Takes no parameters, so the only
+        refusal it can answer is a missing token.
+      tags: [messaging]
+      responses:
+        "200":
+          description: "The total, and the same number broken down per conversation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadTotal'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/conversations/{id}/messages:
+    get:
+      summary: "A conversation's history, oldest first"
+      description: |
+        Requires a bearer token AND participation: the caller is that
+        conversation's buyer or seller. Anybody else — a signed-in stranger, the
+        seller of a different listing — gets `404 not_found`, which is also the
+        answer for a conversation id that never existed.
+
+        Oldest first, because a chat renders top-down; paged with `limit`
+        (default 50, capped at 200) and `offset`. A `limit` or `offset` that is
+        not a positive integer is IGNORED rather than refused, so this route
+        cannot answer `400`: a malformed `limit` quietly returns the default
+        page. An empty thread is `null`, not `[]` — the live socket and this
+        route do not agree on that shape, and a client normalizes it once.
+      tags: [messaging]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The conversation id."
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Page size, default 50, capped at 200. A value that is not a positive integer is ignored, not refused."
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Rows to skip. A negative or non-numeric value is ignored, not refused."
+      responses:
+        "200":
+          description: "A page of messages, oldest first. `null` when the thread is empty."
+          content:
+            application/json:
+              schema:
+                type: [array, "null"]
+                items:
+                  $ref: '#/components/schemas/Message'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — no such conversation, or the caller is not one of its two participants."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Send a message"
+      description: |
+        Requires a bearer token, participation, and a CONFIRMED e-mail address.
+        The body is `text` (required: empty or whitespace-only is `400`),
+        optional `attachment_id`, optional `kind` and optional `listing_id`.
+
+        `kind` is `text` (the default, and what an absent kind means) or
+        `sale_confirmation`; `listing_id` rides only on a sale-confirmation
+        request, is REQUIRED there (a confirm button with nothing to confirm is
+        refused), and is REFUSED on ordinary text rather than ignored, so the
+        field keeps exactly one meaning. `attachment_id` must name an attachment
+        uploaded into THIS conversation — an id from another thread is a `404`,
+        so a message can only reference its own thread's files.
+
+        The freeze: if the thread's listing is under an accepted hold by somebody
+        else, the buyer is refused with `409 listing_reserved` and the seller's
+        sentence in `message`. The check is on the thread's LISTING, not on the
+        conversation, so a hold accepted after the two had been talking stops
+        that buyer mid-conversation — that is the point of promising the reserver
+        nobody else can reach the seller. The seller is never frozen, and the
+        holder is never frozen. The projection FAILS OPEN: a read that errors
+        logs and lets the message through.
+
+        A write that succeeds is persisted, published to `messages.created`
+        (logged, never fatal) and fanned out on the conversation's Redis channel,
+        where every participant's socket picks it up — the sender's own included.
+        Answers `201` with the stored message — and with the attachment, when it
+        carried one.
+
+        An account whose address is not confirmed is refused with `403` and the
+        code `email_unverified` (not the generic `forbidden`): that claim travels
+        in the access token, so the client's move is to refresh the token and
+        send the same message once more.
+      tags: [messaging]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The conversation id."
+      responses:
+        "201":
+          description: "The stored message, with its attachment when it carried one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        "400":
+          description: "Malformed JSON body, empty `text`, an unknown `kind`, a `sale_confirmation` without `listing_id`, or a `listing_id` on ordinary text."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: |
+            Signed in, but this account's e-mail is not confirmed —
+            `{"code":"email_unverified"}`. Its own code on purpose: the claim
+            rides in the access token, so the client's move is to refresh the
+            token and retry the same message, and this is the one refusal a
+            client may retry by itself. If the retry is refused too, the address
+            really is unconfirmed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — no such conversation, the caller is not a participant, or `attachment_id` names an attachment outside this conversation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: |
+            The thread's listing is under an accepted hold by somebody else —
+            `{"code":"listing_reserved"}`, with the seller's own sentence in
+            `message`. The seller and the person holding the listing are never
+            refused. The freeze is a PROJECTION of `listings.reservation_changed`
+            and FAILS OPEN: when its read errors, the write is allowed and the
+            failure is logged, because a listings outage must not become a chat
+            outage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/conversations/{id}/read:
+    post:
+      summary: "Mark a conversation read"
+      description: |
+        Requires a bearer token AND participation; anybody else gets `404`, not
+        `403`. The request body is ignored — send `{}`, or nothing at all.
+
+        Idempotent by construction and MONOTONIC: the stored marker only ever
+        moves forward (the later of the two timestamps wins), so a duplicate
+        call, a retry or an out-of-order message can never un-read something
+        already read. Unread counts only the OTHER person's messages, so a
+        person's own messages never inflate their own badge.
+
+        Answers the caller's unread count for that conversation — always `0`,
+        which is the point: a client clears its badge from the answer instead of
+        guessing.
+      tags: [messaging]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The conversation id."
+      responses:
+        "200":
+          description: "The conversation's unread count for the caller, which the marker has just set to 0."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — no such conversation, or the caller is not one of its two participants."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/conversations/{id}/attachments:
+    post:
+      summary: "Upload a file into a conversation"
+      description: |
+        Requires a bearer token AND participation. `multipart/form-data` with the
+        file in the field named `file` — a missing field, a body that is not a
+        multipart form, or a body over 200 MiB is `400 invalid_input`.
+
+        The upload is TRANSCODED, not stored as sent: an image becomes WebP at
+        `thumb` (200px), `web` (800px) and `hd` (1600px); a `video/*` becomes a
+        WebP poster frame plus a 720p, 30 fps, max-30s H.264 MP4. The ORIGINAL is
+        discarded (privacy and space) — which is why `original` is not a size a
+        chat attachment can be fetched at. A file the transcoder cannot read
+        (neither an image ffmpeg can decode nor a `video/*`) fails inside ffmpeg
+        and surfaces as `500 internal`, not as a `400`.
+
+        The answer carries object KEYS, never URLs: URLs are presigned on demand
+        (`…/{size}`) and an object keyed by its stored name never expires with
+        them. `type` is `image` or `video` and decides which size names exist.
+
+        The freeze does NOT apply here: it is checked when a message is SENT, so
+        an upload into a held thread succeeds and the send that would carry it is
+        the thing refused with `409`.
+      tags: [messaging]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The conversation id."
+      responses:
+        "201":
+          description: "The stored attachment: its id, type, content type and the object key per size."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        "400":
+          description: "Not a multipart form, no `file` field, or a body over the 200 MiB cap."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — no such conversation, or the caller is not one of its two participants."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/conversations/{id}/attachments/{attID}/{size}:
+    get:
+      summary: "A presigned URL for one size of an attachment"
+      description: |
+        Requires a bearer token AND participation; the attachment must belong to
+        THAT conversation, so an id from another thread is a `404` even for
+        somebody who is in both.
+
+        Answers a MinIO presigned URL valid for 24 hours, for the named size
+        only. The URL is HOST-ABSOLUTE to the configured MinIO endpoint — inside
+        compose that is `minio:9000`, which is reachable on the docker network
+        and not from a browser — so this route is for services and tooling, and a
+        browser takes the bytes from `…/{size}/raw` instead. An unknown size is
+        `400 invalid_input`, and the sizes are fixed per attachment: asking a
+        video for `hd` — a size only images have — is that `400`, not a 404.
+      tags: [messaging]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The conversation id."
+        - name: attID
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The attachment id, as returned by the upload."
+        - name: size
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "Which stored variant: `thumb` (200px), `web` (800px) or `hd` (1600px) for an image; `thumb` (the poster frame) or `video` (the 720p MP4) for a video. `original` is refused here (`400`) because chat uploads are never stored untranscoded."
+      responses:
+        "200":
+          description: "A presigned URL for that one size."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentURL'
+        "400":
+          description: "Unknown attachment size for this attachment — including `original`, which chat never stores."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — no such conversation, the caller is not a participant, or the attachment is not in that conversation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/conversations/{id}/attachments/{attID}/{size}/raw:
+    get:
+      summary: "The bytes of one attachment size"
+      description: |
+        Requires a bearer token AND participation, checked exactly as the
+        presigned route above checks them. This is the route a BROWSER uses: it
+        fetches the object through the service and hands back the bytes, because
+        a presigned MinIO URL is host-absolute to the docker network and an
+        `<img>` cannot carry an Authorization header.
+
+        Sizes mean what they mean everywhere in this file: `thumb`/`web`/`hd`
+        (WebP) for an image, `thumb` (a WebP poster frame) and `video` (720p MP4)
+        for a video. `original` is not a size chat has, so it is `400`.
+
+        The response's `Content-Type` is the ATTACHMENT's stored content type —
+        the type of the file that was uploaded — and NOT the type of the variant
+        being served: the `thumb` of a JPEG arrives labelled `image/jpeg` even
+        though the bytes are WebP, and a video's poster frame arrives labelled
+        `video/mp4`. The bytes are what `size` asked for; the header is what was
+        uploaded. `Cache-Control` is `private, max-age=86400`.
+      tags: [messaging]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The conversation id."
+        - name: attID
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "The attachment id."
+        - name: size
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "`thumb`, `web` or `hd` for an image; `thumb` or `video` for a video. `original` is `400`."
+      responses:
+        "200":
+          description: |
+            The stored bytes of that size. `Content-Type` is the attachment's
+            stored (uploaded) content type, which for an image is not `image/webp`
+            and for a video's poster frame is still `video/mp4`.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: "`private, max-age=86400` — private because the bytes belong to two people, not to the world."
+            Content-Type:
+              schema:
+                type: string
+              description: "The attachment's stored content type, i.e. the uploaded file's — not the served variant's."
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Unknown attachment size for this attachment — including `original`, which chat never stores."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — no such conversation, the caller is not a participant, or the attachment is not in that conversation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/ws:
+    get:
+      summary: "The live chat socket"
+      description: |
+        The chat WebSocket. It is the ONE route in this API that does not take a
+        bearer token in a header: the token travels in the QUERY STRING
+        (`GET /api/v1/ws?token=<access JWT>`), because a browser cannot set
+        headers on a WebSocket handshake. That is also why the gateway forwards
+        this single path with no auth middleware of its own — so THIS service
+        does the whole job, before upgrading: it verifies the token's HMAC
+        signature, its expiry, and that its type is `access` (a refresh token is
+        refused). Anything else answers `401 unauthorized` and is never upgraded.
+
+        A token in a URL is a token in proxy logs and browser history; the
+        15-minute life of an access token is what bounds that exposure, and a
+        client that reconnects fetches a fresh one. The token is checked ONCE, at
+        the handshake: an open socket is not re-validated when its token expires
+        and nothing re-checks the account behind it, so a socket can outlive the
+        token that opened it — a client closes and reopens on its own schedule,
+        and the service does neither. The handshake also accepts a
+        cross-origin `Origin` (`InsecureSkipVerify` in the service), which is
+        safe only because the token check above runs first and the gateway is the
+        only entry point.
+
+        WHAT THE SERVER DOES WITH A VALID TOKEN: it looks up every conversation
+        the caller participates in and subscribes to two Redis pub/sub channels
+        per conversation — `chat:{id}` for messages and `chat:{id}:typing` for
+        typing indicators — then relays everything published on them to this
+        socket, verbatim. Fanout is Redis-only: `messages.created` is the durable
+        log for other services, not the fanout. One socket therefore carries
+        every thread the caller is in, and the client picks the thread apart by
+        `conversation_id`.
+
+        WHAT THE CLIENT RECEIVES: text frames, one JSON object each, of two
+        kinds — a message frame (`WsMessageFrame`) and a typing frame
+        (`WsTypingFrame`). A client MUST switch on `type`, because both carry
+        `conversation_id` and rendering a typing frame as a bubble is the bug
+        that distinction exists to prevent. Two details worth knowing: a live
+        message frame's `created_at` is UNIX SECONDS while the REST routes answer
+        RFC3339 strings — the same message has two shapes depending on how it was
+        read — and the SENDER also receives its own frame back, because the
+        sender is subscribed to the conversation like anybody else (the chat
+        folds that echo into the optimistic bubble it already drew).
+
+        WHAT THE CLIENT MAY SEND: the same two `type`s — `{type, conversation_id,
+        text, attachment_id}`. A `message` frame is persisted, published and
+        fanned out through the SAME service call `POST …/messages` uses, so a
+        socket send and a REST send are one write; a `typing` frame is relayed on
+        the conversation's typing channel and never stored. A socket `message` is
+        always ordinary chat TEXT — its `kind` is forced to `text`, so a
+        sale-confirmation request can only be posted over REST — but it may carry
+        an `attachment_id` for a file already uploaded into that conversation.
+        An unknown `type` is logged and ignored, a `message` frame without both
+        `conversation_id` and `text` is dropped, and a frame that is not JSON is
+        logged and skipped. A sale confirmation posted over REST reaches the
+        buyer here as an ordinary fanout frame carrying `kind` and `listing_id`.
+
+        WHAT THE SOCKET CANNOT TELL THE CLIENT: anything about a write that
+        failed. A refused send — including the reservation freeze, which applies
+        here because the write is the same one — is dropped with the failure
+        logged on the server and NOTHING sent back on the wire, because a
+        WebSocket has no status code to answer with once it is open. A client
+        that needs to know whether its message was accepted uses
+        `POST /api/v1/conversations/{id}/messages`, which answers with a status
+        and a `code` (`400`, `403`, `404`, `409`). For the same reason, a
+        `typing` indicator is best-effort: a failed publish is logged, not
+        surfaced.
+
+        OpenAPI 3.1 has no way to describe a WebSocket: `101` is the handshake
+        and the frames above are the payload, so the two frame schemas named here
+        exist in `components` for documentation and no response body can
+        `$ref` them. The socket carries no status codes, no `Error` envelope and
+        no way to signal a failure after the upgrade.
+      tags: [messaging]
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: "The caller's access JWT, in the query string because a WebSocket handshake cannot carry an Authorization header. Missing, malformed, expired, a refresh token, or signed by a different secret → `401`, and the connection is never upgraded."
+      responses:
+        "101":
+          description: |
+            Switching Protocols. The handshake is JWT-gated and the socket then
+            carries `WsMessageFrame` and `WsTypingFrame` text frames in both
+            directions — neither is an HTTP body and neither can be described
+            here. If the service cannot list the caller's conversations after
+            upgrading, there is no status left to answer with: the connection is
+            closed instead.
+        "400":
+          description: |
+            A malformed handshake: a missing, doubled or invalid
+            `Sec-WebSocket-Key`, or an unsupported `Sec-WebSocket-Version`. The
+            `coder/websocket` library's own answer, in PLAIN TEXT — not this
+            API's JSON error envelope, which is the price of the one route not
+            written by this API's own handler. Answered after the token check, so
+            a request that is both unauthenticated and not a handshake gets
+            `401`, not this.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: |
+            `token` is missing, malformed, expired, not an access token, or not
+            signed by this deployment's secret. Nothing is upgraded, so this IS
+            the ordinary JSON error envelope — and because the token is checked
+            before the handshake is, even a plain `GET` with no token and no
+            upgrade headers answers here rather than `426`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "426":
+          description: |
+            A plain HTTP `GET`: no `Upgrade: websocket` / `Connection: Upgrade`
+            headers. Answered `426 Upgrade Required` with an `Upgrade: websocket`
+            header, in plain text. Not a client mistake this API can fix — it is
+            what a browser or a health check reaches when it treats the socket
+            URL as an ordinary endpoint.
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`not_found`, `invalid_input`, `conflict`, `email_unverified`, `listing_reserved`, …).
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person.
+    Conversation:
+      type: object
+      description: |
+        A buyer↔seller thread bound to one listing. Created once per
+        (listing, buyer) pair — that pair is UNIQUE in the table, which is what
+        makes opening a thread idempotent.
+      properties:
+        id: {type: string}
+        listing_id: {type: string, description: "The listing the thread is about. The freeze is decided by THIS listing."}
+        buyer_id: {type: string}
+        seller_id: {type: string, description: "The seller as the client named them when the thread was opened; this service does not check that against the listing."}
+        created_at: {type: string, format: date-time}
+    ConversationSummary:
+      type: object
+      description: |
+        A conversation plus its last message and the CALLER's unread count — one
+        row of the messages list. The list is a bare array of these.
+      properties:
+        id: {type: string}
+        listing_id: {type: string}
+        buyer_id: {type: string}
+        seller_id: {type: string}
+        created_at: {type: string, format: date-time}
+        last_message:
+          allOf:
+            - $ref: '#/components/schemas/Message'
+          description: "The newest message, or ABSENT (not null) when nobody has written yet."
+        last_message_at:
+          type: string
+          format: date-time
+          description: |
+            When the thread last MOVED: the newest message, or the conversation's
+            own creation for one nobody has written in. It is the list's sort
+            key, the pagination cursor AND the timestamp on the row — all three
+            are the same value, which is what keeps paging from skipping a
+            thread.
+        unread_count:
+          type: integer
+          description: "How many of the OTHER person's messages are newer than the caller's read marker. 0 when everything is read, and for a thread nobody wrote in."
+    UnreadTotal:
+      type: object
+      description: |
+        The nav badge's answer: one number to show, and the same number per
+        conversation so a messages list does not need a second round trip.
+      properties:
+        total: {type: integer}
+        by_conversation:
+          type: object
+          additionalProperties: {type: integer}
+          description: "Conversation id → unread count for the caller, one entry per conversation the caller is in (0 included, never omitted)."
+    UnreadCount:
+      type: object
+      description: A conversation's unread count for the caller. The read marker only moves forward, so this is 0.
+      properties:
+        unread_count: {type: integer}
+    Message:
+      type: object
+      properties:
+        id: {type: string}
+        conversation_id: {type: string}
+        sender_id: {type: string}
+        text: {type: string}
+        kind:
+          type: string
+          enum: [text, sale_confirmation]
+          description: "Never empty: `text` is ordinary chat, `sale_confirmation` is the seller having marked the listing sold and named this buyer, which is what draws the confirm button."
+        listing_id:
+          type: string
+          description: "The listing a `sale_confirmation` asks about. ABSENT (not null) on every ordinary message, so the field cannot drift into a second meaning."
+        attachment:
+          allOf:
+            - $ref: '#/components/schemas/Attachment'
+          description: "ABSENT (not null) when the message carries no file."
+        created_at:
+          type: string
+          format: date-time
+          description: "RFC3339 here. A live socket frame carries the same field as UNIX SECONDS."
+    Attachment:
+      type: object
+      description: |
+        A photo or video on a message. `keys` are MinIO OBJECT KEYS, not URLs —
+        they are the stored names, so history never expires with a signed link;
+        URLs are presigned on demand from these keys.
+      properties:
+        id: {type: string}
+        type: {type: string, enum: [image, video]}
+        keys:
+          type: object
+          additionalProperties: {type: string}
+          description: |
+            Size name → object key, one entry per stored variant: `thumb`, `web`
+            and `hd` for an image; `thumb` (the poster frame) and `video` (the
+            720p MP4) for a video. The uploaded original is not among them — chat
+            never stores it. A size absent from this map is a `400` on the fetch
+            routes, however legitimate the name looks.
+        content_type:
+          type: string
+          description: "The UPLOADED file's content type, kept as the attachment's own. It is what the `/raw` route echoes as its `Content-Type`, including when the bytes served are a different variant."
+    AttachmentURL:
+      type: object
+      properties:
+        url:
+          type: string
+          description: "A MinIO presigned URL for one size, valid for 24 hours — and absolute to the MinIO endpoint (`minio:9000` inside compose), which is why a browser uses the `/raw` route instead."
+    WsMessageFrame:
+      type: object
+      description: |
+        A message frame on `GET /api/v1/ws` — NOT an HTTP response body, so
+        nothing in this document can `$ref` it as one. Sent to every participant
+        of the conversation, the sender included. The equivalent REST shape is
+        `Message`, with two differences: `created_at` is unix seconds here, and
+        the fields below are flat (there is no `type` in a REST message).
+      properties:
+        type: {type: string, enum: [message]}
+        id: {type: string}
+        conversation_id: {type: string}
+        sender_id: {type: string}
+        text: {type: string}
+        kind:
+          type: string
+          enum: [text, sale_confirmation]
+          description: "Carried so a frame can draw the confirm button without a second fetch. A `sale_confirmation` is posted over REST, never sent on the socket."
+        listing_id:
+          type: string
+          description: "Present only on a `sale_confirmation` frame."
+        attachment:
+          allOf:
+            - $ref: '#/components/schemas/Attachment'
+          description: "Present only when the message carried a file."
+        created_at:
+          type: integer
+          description: "Unix SECONDS, not RFC3339 — the REST routes' shape for the same field is a string."
+    WsTypingFrame:
+      type: object
+      description: |
+        A typing indicator on `GET /api/v1/ws` — NOT an HTTP response body.
+        Relayed from the conversation's typing channel; best-effort, never
+        stored, and never a message. It shares `conversation_id` with a message
+        frame, which is exactly why a client must switch on `type`.
+      properties:
+        type: {type: string, enum: [typing]}
+        conversation_id: {type: string}
+        sender_id: {type: string, description: "Who is typing. The relay is a plain pub/sub fanout, so the typist receives its own typing frame back too and a client filters on this field if it wants only the other person."}

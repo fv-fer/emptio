@@ -1,12 +1,8 @@
-// Command notification-service owns every letter, push and (later) SMS the
-// platform sends: it renders templates, applies preferences and rate limits,
-// retries what is worth retrying, and keeps the delivery log.
-//
-// It consumes notifications.requested (anything that wants a message sent),
-// search_alert_matched (a saved search's sweep result), listing_available (a
-// hold ended on a listing somebody saved) and users.created / users.updated
-// (the contact directory a letter needs). It publishes nothing: the delivery log
-// is the record of what happened.
+// Command notification-service owns every letter, push and SMS the platform sends:
+// templates, preferences, rate limits, retries and the delivery log. It consumes
+// notifications.requested, search_alert_matched, listing_available and
+// users.created / users.updated, and publishes nothing — the log is the record
+// (docs/flows/notifications.md).
 package main
 
 import (
@@ -23,11 +19,11 @@ import (
 	sharedavro "github.com/fv-fer/emptio/internal/pkg/avro"
 	sharedconfig "github.com/fv-fer/emptio/internal/pkg/config"
 	sharedkafka "github.com/fv-fer/emptio/internal/pkg/kafka"
-	sharedmail "github.com/fv-fer/emptio/internal/pkg/mail"
 	"github.com/fv-fer/emptio/internal/pkg/serverutil"
 	"github.com/fv-fer/emptio/services/notification-service/internal/channels"
 	"github.com/fv-fer/emptio/services/notification-service/internal/consumer"
 	"github.com/fv-fer/emptio/services/notification-service/internal/handler"
+	sharedmail "github.com/fv-fer/emptio/services/notification-service/internal/mail"
 	"github.com/fv-fer/emptio/services/notification-service/internal/repository"
 	"github.com/fv-fer/emptio/services/notification-service/internal/service"
 	"github.com/segmentio/kafka-go"
@@ -82,10 +78,9 @@ func main() {
 func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.Logger) {
 	repo = mustRepo(cfg, logger)
 
-	// The mail transport is the shared one (pkg/mail). MAIL_HOST empty yields a
-	// sender that refuses loudly, which is what a deployment without SMTP should
-	// look like — and the channel classifies that refusal as permanent, so the
-	// log says "not configured" instead of retrying it three times.
+	// The mail transport is internal/mail. MAIL_HOST empty yields a sender that
+	// refuses loudly, which the channel classifies as permanent — so the log says
+	// "not configured" instead of retrying it three times.
 	mailer := sharedmail.New(sharedmail.Config{
 		Host:     cfg.MailHost,
 		Port:     cfg.MailPort,
@@ -149,8 +144,8 @@ func registerRoutes(mux *http.ServeMux, cfg *sharedconfig.Config, logger *slog.L
 	mux.Handle("DELETE /api/v1/me/devices/{token}", protected(http.HandlerFunc(h.RemoveDevice)))
 }
 
-// startConsumers runs the three consumer loops, the deferral drain and the
-// retention sweep until shutdown.
+// startConsumers runs the four consumer loops, the deferral drain and the retention
+// sweep until shutdown.
 func startConsumers(ctx context.Context, cfg *sharedconfig.Config, logger *slog.Logger) error {
 	if reqCons == nil || alertCons == nil || availCons == nil || userCons == nil || svc == nil {
 		return errors.New("consumers not initialized")
@@ -246,10 +241,8 @@ func mailFromName(configured, brand string) string {
 }
 
 // smsSenderID is what a recipient sees as the sender of a text message: an
-// alphanumeric ID (most providers cap it at 11 characters) or a number the
-// provider allocated. Empty falls back to the product's name, the same way the
-// letters' From display name does — the gateway is the thing that knows whether
-// the name is acceptable, and it says so with a 4xx that the log records.
+// alphanumeric ID (most providers cap it at 11 characters) or an allocated number.
+// Empty falls back to the product's name, as the letters' From display name does.
 func smsSenderID(configured, brand string) string {
 	if configured != "" {
 		return configured

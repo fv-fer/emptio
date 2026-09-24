@@ -257,11 +257,11 @@ func TestSweeperFlipsBothWaysAndIsIdempotent(t *testing.T) {
 		t.Fatalf("the finished pause was not resumed: %v", resumedIDs)
 	}
 
-	status, _, _, pausedUntil, _, _, _ := deadlineOf(t, pool, expired.ID)
+	status, _, _, _, _, _, _ := deadlineOf(t, pool, expired.ID)
 	if status != model.StatusExpired {
 		t.Fatalf("expired listing status = %q", status)
 	}
-	status, _, _, pausedUntil, _, _, _ = deadlineOf(t, pool, paused.ID)
+	status, _, _, pausedUntil, _, _, _ := deadlineOf(t, pool, paused.ID)
 	if status != model.StatusActive || pausedUntil != nil {
 		t.Fatalf("resumed listing = %q, paused_until %v", status, pausedUntil)
 	}

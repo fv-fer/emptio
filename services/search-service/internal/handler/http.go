@@ -61,10 +61,9 @@ var sortRules = map[string][]string{
 	"date_desc":  {"created_at:desc"},
 }
 
-// defaultSort is applied when ?sort= is absent: the results page defaults to
-// most views. With a text query the engine's relevance rules still rank first
-// (the sort rule sits after words/typo/proximity/attribute), so this only
-// orders equally-relevant matches and query-less browsing.
+// defaultSort applies when ?sort= is absent. With a text query the engine's relevance
+// rules still rank first (the sort rule sits after words/typo/proximity/attribute), so
+// this only orders equally-relevant matches and query-less browsing.
 const defaultSort = "views_desc"
 
 // Search handles GET /api/v1/search?q=&city_id=&category_id=&price_min=
@@ -159,9 +158,9 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Category attribute filters: attr_<key>_min / attr_<key>_max for numbers,
-	// attr_<key>_eq for exact string/boolean match. Unknown params are ignored
-	// (the index rejects filters on non-filterable attrs, which is the desired
-	// per-category behavior).
+	// attr_<key>_eq for exact string/boolean match. Unknown params are ignored —
+	// the index rejects filters on non-filterable attrs, which is the intended
+	// per-category behaviour.
 	for k, vs := range q {
 		if !strings.HasPrefix(k, "attr_") {
 			continue
@@ -264,10 +263,9 @@ func (h *Handler) writeError(w http.ResponseWriter, err error) {
 	httphelper.ErrorJSON(w, string(sharederrors.ErrCodeInternal), "internal", http.StatusInternalServerError)
 }
 
-// Recommendations handles GET /api/v1/recommendations?limit=&cursor= (optional
-// JWT). Returns {items, next_cursor, pool} for infinite scroll. Anonymous
-// requests get the trending pool (the home page is browsable without login);
-// a valid token personalizes the stream from the user's view profile.
+// Recommendations handles GET /api/v1/recommendations?limit=&cursor= (optional JWT).
+// Anonymous callers get the trending pool — the home page is browsable without login
+// — and a valid token personalizes the stream from the user's view profile.
 func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	q := r.URL.Query()
@@ -291,10 +289,9 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, page)
 }
 
-// Viewed handles GET /api/v1/me/viewed (JWT). Without ?full=1 it returns
-// {views: [ids]}; with it, {items: [cards]} — the listing page's "Nedavno
-// pregledano" row needs the card fields, and resolving them here is one bounded
-// index query instead of one request per id from the browser.
+// Viewed handles GET /api/v1/me/viewed (JWT): without ?full=1 a list of ids, with it
+// the cards. The listing page's "Nedavno pregledano" row needs the card fields, and
+// resolving them here is one bounded index query instead of one request per id.
 func (h *Handler) Viewed(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {
@@ -333,10 +330,9 @@ func (h *Handler) Viewed(w http.ResponseWriter, r *http.Request) {
 	_ = httphelper.EncodeJSON(w, map[string]any{"views": ids})
 }
 
-// Similar handles GET /api/v1/search/similar?id=&limit= (public): the "Slični
-// oglasi" row on a listing page. Fewer than SimilarRowMin hits is an empty
-// list, and the page then renders no row at all — one card is a stray rather
-// than a carousel.
+// Similar handles GET /api/v1/search/similar?id=&limit= (public): the "Slični oglasi"
+// row on a listing page. Fewer than SimilarRowMin hits is an empty list and the page
+// then renders no row at all — one card is a stray rather than a carousel.
 func (h *Handler) Similar(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
@@ -462,10 +458,9 @@ func (h *Handler) SavedSearch(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ForgetRecentSearch handles POST /api/v1/me/recent-searches/forget (JWT): one
-// row's "×". The whole search travels in the body rather than a hash in the
-// path, so the client never has to reproduce the server's fingerprint — it
-// sends back exactly what it was given.
+// ForgetRecentSearch handles POST /api/v1/me/recent-searches/forget (JWT): one row's
+// "×". The whole search travels in the body rather than a hash in the path, so the
+// client never has to reproduce the server's fingerprint — it sends back what it got.
 func (h *Handler) ForgetRecentSearch(w http.ResponseWriter, r *http.Request) {
 	userID := sharedauth.UserIDFromContext(r.Context())
 	if userID == "" {

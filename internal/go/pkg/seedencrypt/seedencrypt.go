@@ -1,12 +1,7 @@
-// Package seedencrypt symmetrically encrypts/decrypts seed data files at
-// rest. Encrypted files carry the "emptio-seed-v1\n" magic header followed by
-// salt(16) || nonce(12) || AES-256-GCM ciphertext; the key is derived from a
-// passphrase via PBKDF2-HMAC-SHA256 (600k iterations). Only ciphertext is
-// ever committed to the repo — the passphrase lives in the local .env
-// (SEED_PASSPHRASE) and never in git.
-//
-// The format is deliberately tiny (stdlib + x/crypto/pbkdf2) so both the
-// seeding containers and the host-side seed-crypt CLI share one code path.
+// Package seedencrypt symmetrically encrypts/decrypts seed data files at rest.
+// Encrypted files carry the "emptio-seed-v1\n" magic followed by salt(16) ||
+// nonce(12) || AES-256-GCM ciphertext, keyed from a passphrase via
+// PBKDF2-HMAC-SHA256 (600k). Only ciphertext is ever committed to the repo.
 package seedencrypt
 
 import (

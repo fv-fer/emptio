@@ -4,13 +4,8 @@ import "time"
 
 // The reservation domain: a buyer asks a seller to hold a listing, the seller
 // accepts, and a deadline that everybody compares at read time does the rest.
-//
-// The one idea worth stating up front: a reservation is a DEADLINE, not a
-// daemon. Every reader (the listing's derived state, the search document's
-// badge, the messaging freeze) compares ends_at against its own clock, so a hold
-// that runs out ends on time with every worker down — the same promise
-// `visible_until` makes for an expiry. The sweeper is what makes the ROW agree
-// and what fires the letters; it is not what makes the hold end.
+// The sweeper only makes the ROW agree and fires the letters — see
+// docs/flows/listing-lifecycle.md.
 
 // Reservation statuses. `requested` and `active` are the two live ones (the
 // partial unique indexes in the repository are written against exactly those
@@ -33,8 +28,8 @@ const (
 )
 
 // LiveReservationStatuses are the two statuses the database treats as
-// outstanding: they are what the partial unique indexes and the "is this listing
-// held" reads are written against.
+// outstanding: what the partial unique indexes and the "is this listing held"
+// reads are written against.
 var LiveReservationStatuses = []string{ReservationRequested, ReservationActive}
 
 // Reasons. A status says how a reservation finished; the reason says why, which
@@ -59,12 +54,9 @@ const (
 
 // Reservation is one row of listing_reservations.
 //
-// The two ids ARE in the payload, and the rule that matters is about ROUTES
-// rather than about fields: `buyer_id` reaches the seller (they have to know who
-// is asking before they can decide) and the buyer themselves (their own row),
-// and no PUBLIC payload ever carries it. The public read of a hold is
-// ReservationState, which has no ids in it at all — and the seller's inbox route
-// answers anybody else with a 404.
+// The rule that matters is about ROUTES, not fields: `buyer_id` reaches the
+// seller and the buyer themselves, and no PUBLIC payload carries it — the public
+// read of a hold has no ids in it at all.
 type Reservation struct {
 	ID        string `json:"id"`
 	ListingID string `json:"listing_id"`
@@ -78,8 +70,8 @@ type Reservation struct {
 	Reason string `json:"reason,omitempty"`
 	// Source is request|instant.
 	Source string `json:"source"`
-	// PriceCents is what the hold cost. 0 today — the UI reads it (and the
-	// option's price) so it never has to invent a currency.
+	// PriceCents is what the hold cost. 0 today — the UI reads it so it never
+	// has to invent a currency.
 	PriceCents  int64      `json:"price_cents"`
 	RequestedAt time.Time  `json:"requested_at"`
 	DecidedAt   *time.Time `json:"decided_at"`
@@ -105,16 +97,10 @@ type ReservationRequest struct {
 }
 
 // ReservationState is what GET /api/v1/listings/{id}/reservation answers: the
-// public, viewer-aware view of a listing's hold.
-//
-//   - State is the listing's DERIVED state (active|reserved|sold|expired|paused|
-//     suspended), so a client renders the panel from the same word every other
-//     surface uses;
-//   - ReservedUntil is when the running hold ends, NULL when there is none;
-//   - Mine is true when the caller holds it themselves — the one buyer who may
-//     still write;
-//   - MyRequest is the caller's own outstanding request, if any, so the page can
-//     say "waiting for the seller" instead of offering the button again.
+// public, viewer-aware view of a listing's hold — the listing's DERIVED state so
+// a client renders the panel from the same word every other surface uses, when
+// the running hold ends, whether the caller holds it, and the caller's own
+// outstanding request so the page can say "waiting for the seller".
 type ReservationState struct {
 	State         string              `json:"state"`
 	ReservedUntil *time.Time          `json:"reserved_until"`
@@ -130,10 +116,9 @@ type ReservationInbox struct {
 }
 
 // ListingReservationEvent is the listings.reservation_changed payload
-// (listings -> messaging, and anyone else who needs to know that a hold began
-// or ended). It is one topic per fact: this one carries the state change, and
-// the batch of "the listing is available again" letters rides its own topic,
-// because that is a different statement to a different audience.
+// (listings -> messaging, and anyone else who needs to know that a hold began or
+// ended). One topic per fact: the batch of "available again" letters rides its
+// own topic, because that is a different statement to a different audience.
 type ListingReservationEvent struct {
 	ListingID     string
 	ReservationID string
@@ -149,11 +134,9 @@ type ListingReservationEvent struct {
 // ── the letters ────────────────────────────────────────────────────────────
 
 // The template names this service asks for. They are strings rather than an
-// import because the letters live in the notification service, which is a
-// separate module: the name of a letter crosses the wire as its directory name
-// (that IS the contract), so it is spelled here once and named in
-// notification-service's templates.Purpose. The purpose→kind test over there is
-// what stops a rename here from shipping a letter nobody can switch off.
+// import because the letters live in another module: the name crosses the wire as
+// its directory name, so it is spelled here once and named in
+// notification-service's templates.Purpose.
 const (
 	TemplateReservationRequested = "reservation_requested"
 	TemplateReservationAccepted  = "reservation_accepted"
@@ -163,14 +146,10 @@ const (
 // NotificationRequest is one letter to ask for, in the shape
 // notifications.requested carries.
 //
-// It is a typed struct here and an untyped map<string,string> of letter fields
-// on the wire, deliberately: the envelope (who, which letter, when, dedupe) is
-// worth a schema because it is what every letter shares, while the letter's own
-// fields are not — a new letter must not need a schema-registry change.
-//
-// To is left EMPTY for e-mail, which is how a producer that knows an account and
-// not an address asks for a letter at all: the notification service resolves it
-// from its own contact directory.
+// A typed struct here and an untyped map<string,string> of letter fields on the
+// wire, deliberately: the envelope is worth a schema because every letter shares
+// it, while a letter's own fields are not — a new letter must not need a
+// schema-registry change. To is left EMPTY for e-mail.
 type NotificationRequest struct {
 	ID        string
 	UserID    string
@@ -184,11 +163,8 @@ type NotificationRequest struct {
 }
 
 // ListingAvailableEvent is the listings -> notification batch: one hold ended on
-// one listing, and these people saved it.
-//
-// UserIDs is bounded by the producer (500) and carries no addresses or names:
-// the notification service owns the directory, and this event is exactly the
-// case it exists for.
+// one listing, and these people saved it. UserIDs is bounded by the producer and
+// carries no addresses or names — the notification service owns the directory.
 type ListingAvailableEvent struct {
 	ListingID     string
 	ReservationID string

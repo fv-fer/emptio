@@ -10,25 +10,12 @@ import (
 	"github.com/fv-fer/emptio/services/listings/internal/model"
 )
 
-// Reserving a listing: a buyer asks the seller to hold it for 1, 2 or 3 days,
-// the seller accepts, and a DEADLINE does the rest.
+// Reserving a listing: a buyer asks the seller to hold it for 1, 2 or 3 days, the
+// seller accepts, and a DEADLINE does the rest.
 //
-// The rules are all here rather than in the handler, and all of them are
-// enforced on the server: the client's disabled buttons are a courtesy, and a
-// POST that arrives anyway has to be refused for the same reason. The list, in
-// the order somebody would hit it:
-//
-//	a seller      cannot reserve their own listing           → 400
-//	anyone        cannot reserve a listing that is not active → 409, state named
-//	a buyer       cannot ask twice while one ask is pending   → 409
-//	the 11th ask  on one listing                              → 409
-//	days          outside 1–3                                 → 400
-//	accept/decline by anybody but the seller                  → 404, not 403
-//	accept        while another hold is running               → 409
-//
-// The last one is worth its own sentence: a stranger gets 404 because somebody
-// else's reservation id is not theirs to confirm, while the seller gets 409
-// because the state of their own listing is theirs to know.
+// Every rule is enforced on the server, not by the client's disabled buttons, and
+// every refusal names the state it refused. The full list of guards, and why a
+// stranger gets 404 where the seller gets 409, is in docs/flows/listing-lifecycle.md.
 
 // ReservationOptions returns the hold lengths the API accepts (public: the day
 // picker renders the server's answer instead of hard-coding its own list, which
@@ -92,28 +79,25 @@ func (s *Service) RequestReservation(ctx context.Context, buyerID, listingID str
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	// The insert is where the two partial unique indexes live: "one pending ask
-	// per buyer per listing" and "one hold per listing". Both were checked
-	// above, and a 23505 here is the race that lost — reported as the conflict
-	// it is rather than as a server error.
+	// The insert is where the two partial unique indexes live: "one pending ask per
+	// buyer per listing" and "one hold per listing". Both were checked above, and a
+	// 23505 here is the race that lost, reported as the conflict it is.
 	if err := s.repo.CreateReservation(ctx, res); err != nil {
 		return nil, err
 	}
 	s.publishReservation(ctx, res)
 	s.logger.Info("reservation requested", "listing_id", listingID, "reservation_id", res.ID, "days", days)
-	// The seller is asked. The letter carries the BUYER's id and not their name:
-	// the notification service resolves it from its address book, which is how
-	// "Ana traži rezervaciju" is sayable without this service calling
-	// auth-service on a user-facing write.
+	// The seller is asked. The letter carries the BUYER's id and not their name: the
+	// notification service resolves it, which is how "Ana traži rezervaciju" is
+	// sayable without this service calling auth-service on a user-facing write.
 	s.notifyReservationRequested(ctx, l, res)
 	return res, nil
 }
 
 // ReservationState answers the listing page's reservation panel: the listing's
 // derived state, when a running hold ends, whether the caller holds it, and the
-// caller's own outstanding ask. It is viewer-aware, which is why its route sits
-// behind OPTIONAL auth — the same reason ReportedBy has a route of its own, the
-// listing page being a server component with no viewer token.
+// caller's own outstanding ask. Viewer-aware, which is why its route sits behind
+// OPTIONAL auth — the listing page is a server component with no viewer token.
 func (s *Service) ReservationState(ctx context.Context, viewerID, listingID string) (*model.ReservationState, error) {
 	l, err := s.repo.GetByID(ctx, listingID)
 	if err != nil {
@@ -151,10 +135,9 @@ func (s *Service) ReservationState(ctx context.Context, viewerID, listingID stri
 	return out, nil
 }
 
-// ReservationInbox is the seller's read: the hold that is running and the
-// requests waiting for an answer. Anybody else gets 404 — including a buyer
-// looking at their own request through it, because this is the seller's list and
-// the buyer already has their own row in ReservationState.
+// ReservationInbox is the seller's read: the hold that is running and the requests
+// waiting for an answer. Anybody else gets 404 — including a buyer looking at their
+// own request through it, because the buyer already has their row in ReservationState.
 func (s *Service) ReservationInbox(ctx context.Context, sellerID, listingID string) (*model.ReservationInbox, error) {
 	if _, err := s.owned(ctx, sellerID, listingID); err != nil {
 		return nil, err
@@ -175,13 +158,12 @@ func (s *Service) ReservationInbox(ctx context.Context, sellerID, listingID stri
 	return inbox, nil
 }
 
-// AcceptReservation is the seller saying yes. The clock starts HERE: the
-// deadline is now + the days the buyer asked for, so a request that sat
-// unanswered for a day and a half does not eat the hold.
+// AcceptReservation is the seller saying yes. The clock starts HERE: the deadline is
+// now + the days the buyer asked for, so a request that sat unanswered for a day and
+// a half does not eat the hold.
 //
-// Everything else waited on this listing is declined in the same call — many
-// requests, one hold — and both sides hear about it (the letters are published
-// by the notification hooks at the end of this file's callers).
+// Everything else waiting on this listing is declined in the same call — many
+// requests, one hold — and both sides hear about it.
 func (s *Service) AcceptReservation(ctx context.Context, sellerID, listingID, reservationID string) (*model.Reservation, error) {
 	res, err := s.sellerReservation(ctx, sellerID, listingID, reservationID)
 	if err != nil {
@@ -200,10 +182,9 @@ func (s *Service) AcceptReservation(ctx context.Context, sellerID, listingID, re
 		return nil, sharederrors.ErrNotFound
 	}
 	endsAt := time.Now().UTC().AddDate(0, 0, res.Days)
-	// One statement: the row becomes active AND the listing carries the
-	// deadline, or neither happens. The guard inside it re-checks that the
-	// listing is still on offer, so an acceptance racing a sale cannot freeze an
-	// ad nobody can buy, and the partial unique index refuses a second hold.
+	// One statement: the row becomes active AND the listing carries the deadline, or
+	// neither happens. The guard inside re-checks that the listing is still on offer,
+	// so an acceptance racing a sale cannot freeze an ad nobody can buy.
 	activated, ok, err := s.repo.AcceptReservation(ctx, res.ID, endsAt, nil)
 	if err != nil {
 		return nil, err
@@ -265,14 +246,11 @@ func (s *Service) DeclineReservation(ctx context.Context, sellerID, listingID, r
 	return closed, nil
 }
 
-// WithdrawReservation is the one DELETE on this resource, and it means three
-// different things depending on who calls it:
-//
-//	the buyer   takes back an unanswered ask    → cancelled / withdrawn
-//	the seller  refuses a pending ask outright  → declined  / declined
-//	the seller  ends their own running hold     → cancelled / seller_cancelled
-//
-// Anybody else gets 404: the reservation exists, but not for them.
+// WithdrawReservation is the one DELETE on this resource, and it means three things
+// depending on who calls it: the buyer takes back an unanswered ask (cancelled /
+// withdrawn), the seller refuses a pending ask outright (declined / declined), or the
+// seller ends their own running hold (cancelled / seller_cancelled). Anybody else
+// gets 404: the reservation exists, but not for them.
 func (s *Service) WithdrawReservation(ctx context.Context, userID, listingID, reservationID string) (*model.Reservation, error) {
 	res, err := s.repo.GetReservation(ctx, reservationID)
 	if err != nil {
@@ -307,19 +285,18 @@ func (s *Service) WithdrawReservation(ctx context.Context, userID, listingID, re
 	}
 	s.publishReservation(ctx, closed)
 	if wasActive {
-		// The listing is free again: the card has to stop saying "Rezervirano".
-		// The savers are deliberately NOT told — only a hold that ran its full
-		// length is the news they were waiting for, and a seller changing their
-		// mind is not "it is available again".
+		// The listing is free again: the card has to stop saying "Rezervirano". The
+		// savers are deliberately NOT told — only a hold that ran its full length is
+		// the news they were waiting for, and a seller changing their mind is not
+		// "it is available again".
 		s.republish(ctx, listingID)
 	}
 	return closed, nil
 }
 
-// sellerReservation loads a reservation and checks the caller is the seller of
-// the listing it belongs to. A wrong listing id, a wrong seller and a
-// reservation that does not exist are all the same 404: confirming that somebody
-// else's reservation id exists is already a leak.
+// sellerReservation loads a reservation and checks the caller is the seller of the
+// listing it belongs to. A wrong listing id, a wrong seller and a missing reservation
+// are all the same 404: confirming somebody else's reservation id exists is a leak.
 func (s *Service) sellerReservation(ctx context.Context, sellerID, listingID, reservationID string) (*model.Reservation, error) {
 	res, err := s.repo.GetReservation(ctx, reservationID)
 	if err != nil {
@@ -332,9 +309,8 @@ func (s *Service) sellerReservation(ctx context.Context, sellerID, listingID, re
 }
 
 // publishReservation emits the state change every other service reads: messaging
-// freezes a listing's threads from it, and the search projection's badge ends on
-// time without it. Publish-after-commit, failures logged — the deadline is the
-// truth, and a lost event costs a grey card until the next one.
+// freezes a listing's threads from it. Publish-after-commit, failures logged — the
+// deadline is the truth, and a lost event costs a grey card until the next one.
 func (s *Service) publishReservation(ctx context.Context, res *model.Reservation) {
 	evt := model.ListingReservationEvent{
 		ListingID:     res.ListingID,
@@ -355,9 +331,9 @@ func (s *Service) publishReservation(ctx context.Context, res *model.Reservation
 }
 
 // endHold closes any live hold on a listing that is no longer on offer — sold,
-// expired, paused, suspended or removed. It is called by the transitions that
-// can do that, so the row agrees with the listing the moment it changes rather
-// than at the next sweep, and the buyer waiting on that hold hears about it.
+// expired, paused, suspended or removed. Called by the transitions that can do that,
+// so the row agrees with the listing the moment it changes rather than at the next
+// sweep, and the buyer waiting on that hold hears about it.
 func (s *Service) endHold(ctx context.Context, listingID, reason string) {
 	ended, err := s.repo.EndHoldsForListing(ctx, listingID, reason)
 	if err != nil {
@@ -369,10 +345,10 @@ func (s *Service) endHold(ctx context.Context, listingID, reason string) {
 	}
 }
 
-// republish re-reads a listing and emits it as an update, because something
-// about it changed that the search document mirrors (the hold's deadline). The
-// failure is logged rather than returned: the write it follows has already
-// committed, and reporting a 500 for it would be a lie.
+// republish re-reads a listing and emits it as an update, because something about it
+// changed that the search document mirrors (the hold's deadline). The failure is
+// logged rather than returned: the write it follows has already committed, and
+// reporting a 500 for it would be a lie.
 func (s *Service) republish(ctx context.Context, listingID string) {
 	if _, err := s.reload(ctx, "updated", listingID); err != nil {
 		s.logger.Error("republish listing", "listing_id", listingID, "error", err)

@@ -27,11 +27,9 @@ type Scorer interface {
 	Suggest(listing model.Listing) (category string, confidence float64)
 }
 
-// Heuristic implements Scorer with v1 rules:
-//   - price below 30% of the category median: +40
-//   - forbidden keyword in title/description: +30
-//   - seller posted more than 5 listings in the last hour: +20
-//   - listing has no images: +10
+// Heuristic implements Scorer with v1 rules — price below 30% of the category
+// median: +40; forbidden keyword in title/description: +30; more than 5 listings
+// from the seller in the last hour: +20; no images: +10.
 type Heuristic struct{}
 
 // New returns a Heuristic scorer.
@@ -89,8 +87,8 @@ func (h *Heuristic) Score(l model.Listing, s Stats) model.ScoreResult {
 }
 
 // Suggest maps title keywords to a taxonomy category id. The description is
-// deliberately NOT used — the live suggest endpoint sends only the name (and
-// optionally an image), so the suggestion contract is name + photo only.
+// deliberately NOT used: the suggest contract is name + photo only, because the live
+// endpoint sends the name and optionally a photograph.
 func (h *Heuristic) Suggest(l model.Listing) (string, float64) {
 	text := strings.ToLower(l.Title)
 	for _, r := range suggestionRules {
