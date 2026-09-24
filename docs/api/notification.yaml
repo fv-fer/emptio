@@ -1,0 +1,347 @@
+openapi: 3.1.0
+info:
+  title: emptio — notifications
+  version: "1.0.0"
+  description: |
+    The settings a person owns — which letters they want, where their phone can
+    be reached — and the public one-click unsubscribe page.
+
+    Every path here is a pattern the api-gateway registers and forwards
+    unchanged (full-path forwarding, no rewrite), so the paths in this file are
+    the paths a client calls. `services/api-gateway/tests/router/openapi_test.go`
+    fails the build when this file and the gateway disagree in either direction.
+
+    Two things this file deliberately says out loud, because they are the two a
+    reader gets wrong:
+
+    - The unsubscribe route is PUBLIC, and it answers with an HTML PAGE rather
+      than JSON: the caller is a person who followed a link from their inbox, and
+      a page that cannot be read is a broken unsubscribe. It is registered for
+      GET *and* POST; the signed token in the query is the credential for both,
+      because a mail client cannot present a bearer token on a link it follows.
+    - A preference ROW that is absent means ENABLED. `GET` returns only the
+      switches somebody actually touched, and a client that treats a missing
+      (kind, channel) as "off" shows a settings screen that disagrees with what
+      the service will do.
+
+    Everywhere else errors are the same envelope as the rest of the platform:
+    `{"code":"…","message":"…"}` with a status from 400/401/403/404/405/409/500.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+  /api/v1/me/notification-prefs:
+    get:
+      summary: "The caller's notification switches"
+      description: Requires a bearer token (401 without one). Returns only the (kind, channel) rows that were explicitly set — absent means enabled, because somebody who never opened the settings page wants their alerts.
+      tags: [notifications]
+      responses:
+        "200":
+          description: "The stored switches. Transactional letters (`auth`) never appear here: they have no switch at all."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prefs'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The switches could not be read."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: "Turn one switch on or off"
+      description: |
+        Requires a bearer token (401 without one). One (kind, channel) at a
+        time, and the answer is the WHOLE list again, so a client replaces its
+        state instead of patching it. `auth` is refused: a verification link is
+        not a newsletter, and there is no way to switch it off.
+      tags: [notifications]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, channel, enabled]
+              properties:
+                kind:
+                  type: string
+                  enum: [search_alert, reservation, saved_listing, marketing]
+                  description: "Derived from the letter, never chosen by a caller — `auth` exists but can never be switched off."
+                channel:
+                  type: string
+                  enum: [email, push, sms]
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: "The updated list of switches."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prefs'
+        "400":
+          description: "The body is not JSON, `enabled` is missing, the kind is `auth` or unknown, or the channel is unknown."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The switch could not be written."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/devices:
+    get:
+      summary: "The push tokens this account has registered"
+      description: Requires a bearer token (401 without one). Newest first; a token is not a secret to its owner, which is why it can be listed and deleted by path.
+      tags: [notifications]
+      responses:
+        "200":
+          description: "The registered devices, most recently seen first."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Devices'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The devices could not be read."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Register a push token"
+      description: "Requires a bearer token (401 without one). Idempotent per token (upsert): the same phone registering twice updates the row rather than adding one, and a token is never taken from another account."
+      tags: [notifications]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, platform]
+              properties:
+                token:
+                  type: string
+                  description: "The push token, trimmed; at most 512 characters."
+                platform:
+                  type: string
+                  enum: [ios, android]
+                  description: "Lower-cased before validation."
+      responses:
+        "201":
+          description: "Stored. The answer is the token and platform as the service normalized them — two fields, not the device row."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredDevice'
+        "400":
+          description: "The body is not JSON, the token is blank or longer than 512 characters, or the platform is neither `ios` nor `android`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The token could not be stored."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/devices/{token}:
+    delete:
+      summary: "Forget one of the caller's push tokens"
+      description: Requires a bearer token (401 without one). The path is used rather than a body because a DELETE with a body is a thing proxies disagree about, and the caller's own id is part of the WHERE clause — a token that is not yours is not deleted, it is a 404.
+      tags: [notifications]
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "Forgotten. No body."
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "This account has no such device — it was already forgotten, or it belongs to somebody else."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The row could not be deleted."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/notifications/unsubscribe:
+    get:
+      summary: "One-click unsubscribe — the link in the letter"
+      description: |
+        Public: no token, no sign-in — this is followed from an inbox, where the
+        only credential is the signed `token` in the query. The response is an
+        HTML PAGE, not JSON: a person is reading it. `200` means the switch was
+        turned off, `400` means the link is unusable (no token at all, or one
+        that is malformed/unknown), `500` means the service could not answer and
+        the page says to try again.
+
+        Which switch the link flips is decided when the link is built, and the
+        page says it in words: a saved search's alert link turns THAT search's
+        alerts off, every other link turns the letters off wholesale. Spending a
+        token is idempotent — the same link opened twice, in two tabs, or by the
+        same person next month, lands on the same page and changes nothing
+        further; the token is derived from (person, kind) rather than drawn per
+        letter, so every letter of one kind carries the identical link and only
+        its hash is stored.
+
+        The GET does change the stored preference: this is the link a person
+        clicks, and a link that only looks like it unsubscribes is worse than no
+        link. Neither method checks who asked — the token IS the credential — so
+        a client that prefetches this URL unsubscribes silently, which is exactly
+        the case the POST below exists for.
+      tags: [notifications]
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: "The signed token from the letter's link. Required: without it the page is a 400 that says the link is incomplete."
+      responses:
+        "200":
+          description: "The switch is off. The page names which one, and links back to the account settings on the SITE's origin (the API serves the page, so the link back cannot be relative)."
+          content:
+            text/html:
+              schema:
+                type: string
+                description: The rendered page (`internal/templates/pages/unsubscribe.html`).
+        "400":
+          description: "The token is missing, malformed or unknown. Still a page — the reader is told the link is not usable, not handed a JSON error."
+          content:
+            text/html:
+              schema:
+                type: string
+        "500":
+          description: "The token could not be spent, or the page could not be rendered. A page saying to try again — deliberately not half a page, since the reader can act on neither."
+          content:
+            text/html:
+              schema:
+                type: string
+    post:
+      summary: "One-click unsubscribe — what a mail client posts"
+      description: |
+        Public: no token, no sign-in. The same handler and the same page as the
+        GET, registered because `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
+        is how a mail client unsubscribes without opening anything: the POST is
+        the request that exists for the client rather than for the reader.
+
+        The token is read from the QUERY, exactly as on the GET — the
+        `List-Unsubscribe=One-Click` body the client posts is ignored (there is
+        nothing in it). A client that follows the same link twice is harmless,
+        for the same reason: spending a token is idempotent.
+      tags: [notifications]
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: "The signed token from the letter's link, identical to the GET's."
+      responses:
+        "200":
+          description: "The switch is off. The same page the GET renders."
+          content:
+            text/html:
+              schema:
+                type: string
+        "400":
+          description: "The token is missing, malformed or unknown. A page, like the GET's."
+          content:
+            text/html:
+              schema:
+                type: string
+        "500":
+          description: "The token could not be spent, or the page could not be rendered."
+          content:
+            text/html:
+              schema:
+                type: string
+
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`not_found`, `invalid_input`, `unauthorized`, …).
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person.
+    Pref:
+      type: object
+      description: One (kind, channel) switch. A pair that is ABSENT is enabled, not off.
+      properties:
+        kind: {type: string, enum: [search_alert, reservation, saved_listing, marketing]}
+        channel: {type: string, enum: [email, push, sms]}
+        enabled: {type: boolean}
+    Prefs:
+      type: object
+      description: The whole list, so a client replaces its state instead of patching it. Always an array — empty, never null.
+      properties:
+        prefs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Pref'
+    Device:
+      type: object
+      description: "One registered push token. `last_seen` is what orders the list; the owning user is never in the payload."
+      properties:
+        token: {type: string}
+        platform: {type: string, enum: [ios, android]}
+        created_at: {type: string, format: date-time}
+        last_seen: {type: string, format: date-time}
+    Devices:
+      type: object
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+    RegisteredDevice:
+      type: object
+      description: The registration's acknowledgement — what was stored, as it was normalized, and nothing else.
+      properties:
+        token: {type: string}
+        platform: {type: string, enum: [ios, android]}

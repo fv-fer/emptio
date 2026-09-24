@@ -1,0 +1,249 @@
+openapi: 3.1.0
+info:
+  title: emptio — media
+  version: "1.0.0"
+  description: |
+    Photo and video upload, and the bytes a listing renders.
+
+    Every path here is a pattern the api-gateway registers and forwards
+    unchanged (full-path forwarding, no rewrite), so the paths in this file are
+    the paths a client calls. `services/api-gateway/tests/router/openapi_test.go`
+    fails the build when this file and the gateway disagree in either direction.
+
+    The gateway registers the read half as the PREFIX `GET /api/v1/media/`, which
+    is public; the concrete paths below are the ones media-service itself serves
+    (a new derivative becomes readable without a gateway change). The one
+    exception is `/meta`: the public prefix forwards it, and media-service gates
+    it with its own JWT middleware, so it answers 401 to a caller without a
+    token. Reading bytes is public because a listing's photos are public
+    marketplace content.
+
+    A bytes response carries the stored content type (`image/webp`,
+    `video/mp4`) — never the JSON error envelope, which is only what the failure
+    paths answer. Errors are always `{"code":"…","message":"…"}` with a status
+    from 400/401/403/404/405/409/500.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+  /api/v1/media:
+    post:
+      summary: "Upload a photo or a video"
+      description: |
+        Requires a bearer token (401 without one). Multipart: the bytes in
+        `file`, the target listing in the optional `listing_id` — an upload
+        that precedes the listing has no id yet, and the client attaches the
+        returned URLs when it creates the listing.
+
+        Images become the three WebP derivatives (`thumb` 200px, `web` 800px,
+        `hd` 1600px) and keep the untouched original; a video is trimmed to 30s
+        at 720p/30fps H.264, its poster frame is the `thumb`, and the raw
+        upload is NOT kept. The body is capped at 200 MB (video).
+      tags: [media]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: "The photo or video. Its part Content-Type selects the pipeline: `video/*` transcodes, everything else is treated as an image."
+                listing_id:
+                  type: string
+                  description: "Optional: the listing this media belongs to. Empty on the pre-creation upload the sell wizard does."
+      responses:
+        "201":
+          description: "Stored and processed. The media row plus one presigned URL per derivative."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUpload'
+        "400":
+          description: "The body is not a usable multipart form, or `file` is missing — the 200 MB cap is answered here too, as a failed form parse rather than a 413."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Transcode or object-storage failure. The media row is left `failed` rather than deleted."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/media/{id}:
+    get:
+      summary: "One image, at the web size"
+      description: "Public: no token. Serves the `web` derivative — the variant a listing's `image_urls` point at — as `image/webp`."
+      tags: [media]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The `web` variant's WebP bytes. `Cache-Control: public, max-age=31536000, immutable` — a media id's bytes never change."
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: "No such media row, or the derivative is not in object storage — a VIDEO has no `web` variant, so its poster image lives at `/{id}/thumb` rather than here."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The media row could not be read. The answer is the JSON envelope even here — the content type is chosen only once the bytes are in hand."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/media/{id}/{size}:
+    get:
+      summary: "One image or video, at a named size"
+      description: "Public: no token. Serves the stored bytes of one derivative; the content type follows what is stored, and the switch is the only validation of `size`."
+      tags: [media]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: size
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [thumb, web, hd, video, original]
+          description: |
+            `thumb`/`web`/`hd` are the image derivatives (`image/webp`),
+            `video` is the 720p/30s mp4 (`video/mp4`), and `original` is the
+            untouched upload — images only, because a video's original is never
+            stored.
+      responses:
+        "200":
+          description: "The stored bytes. `image/webp` for the image sizes, `video/mp4` for `video`, and for `original` whatever the bytes sniff as."
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "`size` is not one of thumb, web, hd, video or original."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "No such media row, no such derivative, or `original` for a video (whose original was not kept)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The media row could not be read."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/media/{id}/meta:
+    get:
+      summary: "The media row behind an id"
+      description: Requires a bearer token, checked by media-service (the gateway's public `GET /api/v1/media/` prefix forwards this path unchanged).
+      tags: [media]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The media row: what was uploaded, for which listing, and how far processing got."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "No such media row."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The media row could not be read."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`not_found`, `invalid_input`, …).
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person.
+    Media:
+      type: object
+      description: |
+        One stored upload. `status` is the row's own record, not a promise: a
+        processed row is one whose derivatives are in object storage, and a
+        `failed` row is one whose transcode or upload died half-way (it is kept,
+        not deleted, so the failure is visible).
+      properties:
+        id: {type: string}
+        listing_id:
+          type: string
+          description: "Empty string when the upload preceded the listing."
+        orig_key:
+          type: string
+          description: "The untouched upload's object key — images only; empty for a video, whose original is not stored."
+        status: {type: string, enum: [processing, processed, failed]}
+        created_at: {type: string, format: date-time}
+    MediaUpload:
+      type: object
+      description: The upload's answer — the row, and where each derivative can be fetched.
+      properties:
+        media:
+          $ref: '#/components/schemas/Media'
+        urls:
+          type: object
+          description: |
+            Derivative name → presigned URL (MinIO, 24h TTL — a URL is not a
+            permanent address, the id is). An image answers `thumb`, `web` and
+            `hd`; a video answers `thumb` (its poster frame) and `video`.
+          additionalProperties:
+            type: string

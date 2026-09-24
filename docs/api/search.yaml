@@ -1,0 +1,907 @@
+openapi: 3.1.0
+info:
+  title: emptio — search
+  version: "1.0.0"
+  description: |
+    Search, recommendations, the recently-viewed row, and the searches a person
+    saved or the search box remembers.
+
+    Every path here is a pattern the api-gateway registers and forwards
+    unchanged (full-path forwarding, no rewrite), so the paths in this file are
+    the paths a client calls. `services/api-gateway/tests/router/openapi_test.go`
+    fails the build when this file and the gateway disagree in either direction.
+
+    Results are served from a PROJECTION of the listings that is kept in step by
+    listing events. How that projection is stored is not part of this API and no
+    client may depend on it. What it does promise: visibility is decided when the
+    query runs, so an expired, paused or suspended listing is not in the answer
+    even if no worker has caught up yet, and every hit carries the derived `state`
+    a card draws its badge from.
+
+    Money and time are the two things clients get wrong here. In a search query
+    and in a saved search's `filters`, `price_min`/`price_max` are EUROS — that is
+    the UI's own contract — while a listing's own `price_cents` is cents. And an
+    instant in a search HIT is unix seconds (a number), not the RFC 3339 string
+    listings-service returns for a listing.
+
+    Errors are always the same envelope: `{"code":"…","message":"…"}`, with the
+    statuses listed under each operation plus `500` for a failure the service
+    cannot attribute to the request.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+  /api/v1/search:
+    get:
+      summary: "Search listings"
+      description: |
+        Public: no token. Rate-limited by IP.
+
+        `q` is free text over title and description; every other parameter
+        narrows the same query, and they combine with AND. With neither a query
+        nor a filter this is a browse of everything, ordered by `sort`.
+
+        A query is answered by one index per top-level category, federated into a
+        single page: with a category filter only that category's index is asked (a
+        parent category searches its whole subtree), and with no category filter
+        every one of them is asked plus the fallback that holds listings whose
+        category could not be routed. The consequence a client can see is the
+        attribute filter: `attr_<key>_…` is sent only to the indexes whose
+        category exposes that key, so `attr_mileage_km_max=200000` narrows the
+        vehicle results of a federated answer and is simply not applied to the
+        other categories in it — it never makes them disappear. An attribute key
+        none of the searched categories defines is ignored rather than refused.
+
+        Paging is `page`/`per_page`; this route has no cursor. (`cursor`/`limit`
+        belong to `/api/v1/recommendations`.) A query parameter not listed here is
+        ignored, not a 400. `total` is the engine's estimate for the union, not an
+        exact count.
+      tags: [search]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Free text over title and description. Absent means a query-less browse, which `sort` then fully decides."
+        - name: category_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "One category id. A parent category searches its whole subtree. When both are sent, this one decides which index is asked."
+        - name: category_ids
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Comma-separated category ids, read only when `category_id` is absent; each id's root index answers, and every id is a filter."
+        - name: location_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "The listing's own location id, matched exactly. A city does NOT pull in its neighbourhoods — send the expanded list in `location_ids`."
+        - name: location_ids
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Comma-separated location ids, matched exactly (a city expanded to its neighbourhoods by the caller). Sent together with `location_id`, both become filters — send one or the other."
+        - name: condition
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "`new` or `used`; any other value is a filter nothing matches, not a 400."
+        - name: price_min
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Lowest price in EUROS, inclusive."
+        - name: price_max
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: "Highest price in EUROS, inclusive."
+        - name: lat
+          in: query
+          required: false
+          schema:
+            type: number
+          description: "Latitude of the centre of a radius search. Only has an effect together with `lon` and `radius_km`."
+        - name: lon
+          in: query
+          required: false
+          schema:
+            type: number
+          description: "Longitude of the centre of a radius search."
+        - name: radius_km
+          in: query
+          required: false
+          schema:
+            type: number
+          description: "Radius in kilometres around `lat`/`lon`. Ignored unless both are present and it is greater than 0, and only listings whose coordinates are known can match."
+        - name: attr_<key>_min
+          in: query
+          required: false
+          schema:
+            type: number
+          description: "Lower bound on the category attribute `<key>` (`attr_mileage_km_min=5000`). `<key>` is the taxonomy's own key; a key the searched categories do not define is ignored."
+        - name: attr_<key>_max
+          in: query
+          required: false
+          schema:
+            type: number
+          description: "Upper bound on the category attribute `<key>` (`attr_mileage_km_max=200000`)."
+        - name: attr_<key>_eq
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Exact match on a string or boolean attribute (`attr_fuel_eq=petrol`). The short form `attr_<key>=value` means the same thing."
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [views_desc, price_asc, price_desc, date_asc, date_desc]
+            default: views_desc
+          description: "`views_desc` (default), `price_asc`, `price_desc`, `date_asc`, `date_desc`. Any other value is a `400 invalid_input`. With a text query the engine's relevance rules still rank first — the sort only orders equally-relevant matches."
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+          description: "1-based page number."
+        - name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+          description: "Page size. A value below 1 or above 100 falls back to 20 rather than failing."
+      responses:
+        "200":
+          description: "The page of hits and the estimated total."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchPage'
+        "400":
+          description: "Malformed request or a value the service refuses — a value it cannot parse (`price_min`, `lat`, `lon`, `radius_km`, `page`, `per_page`, an `attr_*` bound) or a `sort` it does not know."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/search/similar:
+    get:
+      summary: "Listings similar to one listing"
+      description: |
+        Public: no token. Rate-limited by IP. This is the listing page's "Slični
+        oglasi" row.
+
+        The row is filled by a LADDER of widening passes, not by a single query:
+        the listing's own category with its title as the query and a ±40 % price
+        band, then the same category and band with no query at all, then the
+        category with the band dropped, then the listing's root category with the
+        band, and finally the root category at any price. Each pass's hits are
+        merged BEHIND the ones already collected, duplicates dropped, and the walk
+        stops as soon as the row is full — so the row is ordered best-first and a
+        hit is there because every tighter pass came up short, not because it is a
+        close match.
+
+        An EMPTY row is a normal answer, not a failure: fewer than two candidates
+        comes back as `{"items":[]}` and the page then renders no row at all —
+        one card is a stray rather than a carousel. A category with three listings
+        has two similar ones, and an id the projection no longer knows (removed,
+        hidden, or a race with the index) is an empty row too. The band is a
+        preference, not a promise: a loosely related row beats an unexplained
+        hole.
+      tags: [search]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+          description: "The listing to find neighbours for. Missing or empty is a `400 invalid_input`."
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 12
+          description: "Row size, default and maximum 12; a larger value is capped rather than refused, and below 1 is a `400`."
+      responses:
+        "200":
+          description: "The row, best-first — or empty when there is not one worth rendering."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimilarRow'
+        "400":
+          description: "Malformed request or a value the service refuses — a missing `id`, or a `limit` that is not a positive number."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/recommendations:
+    get:
+      summary: "One page of recommended listings"
+      description: |
+        Optional auth: a valid token personalizes the stream from the caller's
+        view profile, and anonymous callers get the trending pool — the home page
+        is browsable without signing in. A token that is present but expired or
+        invalid is treated as no token and never as an error, so this route does
+        not answer 401.
+
+        The answer names the pool it came from and hands back a `next_cursor`;
+        echo that cursor until `next_cursor` is empty. Listings the caller has
+        already viewed are dropped from the stream, so a page can be shorter than
+        `limit` — and the personalized pool is topped up with trending so the
+        scroll does not visibly end.
+      tags: [search]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+          description: "Page size, default 20. Zero, a negative value or a non-number is a `400`; anything above 50 falls back to 20. Accepted values 1–50."
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "Opaque cursor from the previous page's `next_cursor`. Unreadable or absent means the first page."
+      responses:
+        "200":
+          description: "A page of cards, the pool they came from and the cursor for the next page."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationPage'
+        "400":
+          description: "Malformed request or a value the service refuses — a `limit` that is not a positive number."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/viewed:
+    get:
+      summary: "The caller's recently viewed listings"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        Without `full=1` this is only the ids, most recently viewed first. With
+        `full=1` they are resolved into the same card shape search returns, in
+        view order — one bounded lookup instead of a request per id — and a
+        viewed listing that has since left the projection simply drops out. The
+        history holds one entry per listing (re-viewing moves it to the front) and
+        at most the last 100, so it is a convenience, not a record.
+      tags: [search]
+      parameters:
+        - name: full
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1"]
+          description: "`1` returns the cards instead of the ids. Any other value (or none) returns the ids."
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 12
+          description: "Read only when `full=1`: how many cards, default 12 and maximum 20. Below 1 or a non-number is a `400`; a larger value is capped."
+      responses:
+        "200":
+          description: "The ids, or the cards when `full=1`."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ViewedIDList'
+                  - $ref: '#/components/schemas/ViewedCardList'
+        "400":
+          description: "Malformed request or a value the service refuses — a `limit` that is not a positive number, only read with `full=1`."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/saved-searches:
+    get:
+      summary: "The caller's reminders"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        Newest first. Each row is the search as it was set, plus what the alert
+        sweep has done with it since.
+      tags: [search]
+      responses:
+        "200":
+          description: "The caller's reminders, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedSearchList'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Set a reminder for a search"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        Idempotent by what the search IS, not by a key the client invents:
+        pressing "remind me" twice on the same query and filters converges on one
+        row (and refreshes its name) instead of creating a twin that would mail
+        twice. Refused with `400 invalid_input` when there is nothing to match on
+        (`q` empty AND every filter empty) — a reminder for "everything" would
+        report the whole catalogue — and with `409 conflict` past 10 reminders,
+        where the message says the limit out loud.
+      tags: [search]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedSearchWrite'
+      responses:
+        "201":
+          description: "The stored reminder — the existing row when the same search was already saved."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedSearch'
+        "400":
+          description: "Malformed request or a value the service refuses — an unreadable body, or a search with neither `q` nor a filter."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: "Already at the limit of 10 reminders and this is not one of them."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/saved-searches/{id}:
+    patch:
+      summary: "Rename or pause a reminder"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        A PARTIAL update: a field left out is left alone, so pausing does not
+        require sending the name back. Pausing keeps the search and stops the
+        letters; deleting is the other thing a person can mean. An `id` that is
+        not the caller's own is a 404 — the row's existence is not the caller's
+        business.
+      tags: [search]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedSearchPatch'
+      responses:
+        "200":
+          description: "The reminder as it now stands."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedSearch'
+        "400":
+          description: "Malformed request or a value the service refuses — an unreadable body, or a name that is empty after trimming."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: "Forget a reminder"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        Deleting frees one of the ten slots immediately. An `id` that is not the
+        caller's own, or one that is already gone, is a 404 rather than a silent
+        success — a delete that did nothing is worth saying so.
+      tags: [search]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Applied. No body.
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "Not found — or not the caller's business."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/recent-searches:
+    get:
+      summary: "What the search box remembers"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        Newest first, at most 8. Signed-out visitors never reach this route: their
+        list lives in the browser's own storage.
+      tags: [search]
+      responses:
+        "200":
+          description: "The caller's recent searches, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecentSearchList'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: "Remember a search"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        The same search twice MOVES the entry to the front instead of filling the
+        list with one search, and the list is trimmed to the newest 8. A body with
+        neither `q` nor a filter is a no-op that still answers 204 — there is
+        nothing to remember about an empty box.
+      tags: [search]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecentSearch'
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses — an unreadable body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: "Empty the search box's memory"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one. The whole
+        list goes; one row's "×" is `POST /api/v1/me/recent-searches/forget`.
+      tags: [search]
+      responses:
+        "204":
+          description: Applied. No body.
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/recent-searches/forget:
+    post:
+      summary: "Forget one remembered search"
+      description: |
+        Requires a bearer token. Answers `401 unauthorized` without one.
+
+        The search travels in the BODY rather than as an id in the path — the
+        server identifies a remembered search by what it is, so the client sends
+        back the `q` and `filters` it was given instead of reproducing a
+        fingerprint it never saw. Forgetting something already gone is a 204, not
+        a 404: the caller asked for a state, and that state holds.
+      tags: [search]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecentSearch'
+      responses:
+        "204":
+          description: Applied. No body.
+        "400":
+          description: "Malformed request or a value the service refuses — an unreadable body."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "Something on our side failed; the request was not the problem."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`invalid_input`, `not_found`, `conflict`, `internal`, …).
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person.
+    SearchHit:
+      type: object
+      description: |
+        One listing as the projection holds it, returned verbatim, so it carries
+        more than a card draws. `state` is the exception: it is DERIVED from the
+        stored status and the deadlines at read time, never stored — a state baked
+        into the projection goes stale the second a hold ends. Note the instants:
+        a hit's timestamps are unix SECONDS, and the listing's own service returns
+        RFC 3339 strings for the same listing.
+      required:
+        [id, title, description, price_cents, condition, category_id, location_id,
+         status, state, created_at, image_urls, hidden, hidden_until,
+         visible_until, expires_at, paused_until, reserved_until, pin_source]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        description: {type: string}
+        price_cents:
+          type: integer
+          description: "Cents. 0 is a listing with no price (\"dogovor\"), not a free one."
+        condition: {type: string, enum: [new, used]}
+        category_id: {type: string}
+        location_id: {type: string}
+        status:
+          type: string
+          enum: [active, sold, expired, paused, suspended]
+          description: "The stored status. A removed listing is deleted from the projection, so `removed` never appears here."
+        state:
+          type: string
+          enum: [active, reserved, sold, expired, paused, suspended]
+          description: "Derived at read time from `status` and the three deadlines below, against the reader's own clock. `reserved` means a hold is live even though the stored status is still `active`."
+        created_at:
+          type: integer
+          description: "When it was published, in unix SECONDS."
+        expires_at:
+          type: integer
+          description: "The listing's own deadline, in unix seconds; 0 means none."
+        paused_until:
+          type: integer
+          description: "When a seller's pause ends, in unix seconds; 0 means no pause."
+        reserved_until:
+          type: integer
+          description: "The live hold's deadline, in unix seconds; 0 means nobody holds it."
+        image_urls: {type: array, items: {type: string}}
+        hidden:
+          type: boolean
+          description: "The status half of the visibility rule: true for expired, paused and suspended. A hit is only returned when the query's visibility test passes, so this is context rather than a filter for the client."
+        hidden_until:
+          type: integer
+          description: "A pause's end, in unix seconds; 0 means the hiding is not undone by time."
+        visible_until:
+          type: integer
+          description: "The instant the listing leaves the board, in unix seconds; 0 means it has no deadline."
+        views:
+          type: integer
+          description: "The projection's view counter, used only for ranking. It is NOT the listing's own view count — that number belongs to listings-service and the two may disagree."
+        attrs:
+          type: object
+          additionalProperties: true
+          description: "The listing's category attributes, typed by the category's own schema: a number, a boolean, or a string. Absent when the listing carries none."
+        card_attrs:
+          type: array
+          description: "The chips a card shows, rendered by the ONE shared renderer, so a card looks the same whichever service answered it. Absent when the listing has none."
+          items:
+            $ref: '#/components/schemas/CardAttr'
+        location_name:
+          type: string
+          description: "The location's name, so a card or a map popup need not resolve the id. Absent for a listing whose location the taxonomy does not know."
+        location_type:
+          type: string
+          enum: [country, county, city, neighbourhood]
+        pin_source:
+          type: string
+          description: "How the coordinates were resolved: `location` (the deterministic spread around the location's centroid) is the safe default, `street`/`seller` mean somebody supplied them."
+        _geo:
+          type: object
+          description: "The listing's coordinates, present only when it has them. A radius search can match nothing else."
+          properties:
+            lat: {type: number}
+            lng: {type: number}
+    CardAttr:
+      type: object
+      description: One card chip.
+      properties:
+        key: {type: string}
+        label: {type: string}
+        value: {type: string}
+        unit: {type: string}
+    SearchPage:
+      type: object
+      required: [total, hits]
+      properties:
+        total:
+          type: integer
+          description: "The engine's estimated number of matches across every index consulted — an estimate, not an exact count."
+        hits:
+          type: array
+          description: "The page's hits, already ordered by `sort` (and by relevance first, when there was a query). Never null; an empty search answers an empty array."
+          items:
+            $ref: '#/components/schemas/SearchHit'
+    SimilarRow:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "At most `limit` hits, best-first, the given listing never among them. Empty when fewer than two candidates were found — the page then renders no row."
+          items:
+            $ref: '#/components/schemas/SearchHit'
+    RecommendationPage:
+      type: object
+      required: [items, next_cursor, pool]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchHit'
+        next_cursor:
+          type: string
+          description: "Echo this back as `cursor` for the next page. Empty when there is no next page — it is never null."
+        pool:
+          type: string
+          enum: [personalized, attrs, trending]
+          description: "Which pool this page came from: the caller's category/location profile, a single top attribute value inside their top category, or the trending fallback used for anonymous callers and for topping a personalized page up."
+    ViewedIDList:
+      type: object
+      required: [views]
+      properties:
+        views:
+          type: array
+          description: "Listing ids, most recently viewed first, at most the last 100."
+          items: {type: string}
+    ViewedCardList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The viewed listings as cards, in view order, at most `limit` of them. A listing that has since left the projection is not in the list."
+          items:
+            $ref: '#/components/schemas/SearchHit'
+    SearchFilters:
+      type: object
+      description: |
+        Exactly the filter set `/api/v1/search` accepts, stored as the person had
+        it — which is why a saved search can be turned back into the URL it came
+        from. A field that was not used is ABSENT rather than null, and money is
+        in EUROS here, the same unit as the query parameter it came from.
+      properties:
+        location_id: {type: string}
+        location_ids: {type: array, items: {type: string}}
+        category_id: {type: string}
+        category_ids: {type: array, items: {type: string}}
+        condition: {type: string}
+        price_min: {type: integer, description: "In EUROS, like the query parameter."}
+        price_max: {type: integer, description: "In EUROS, like the query parameter."}
+        lat: {type: number}
+        lon: {type: number}
+        radius_km: {type: number}
+        attr_min:
+          type: object
+          description: "`attr_<key>_min` as a map."
+          additionalProperties: {type: number}
+        attr_max:
+          type: object
+          description: "`attr_<key>_max` as a map."
+          additionalProperties: {type: number}
+        attr_eq:
+          type: object
+          description: "`attr_<key>_eq` as a map."
+          additionalProperties: {type: string}
+    SavedSearch:
+      type: object
+      description: |
+        One reminder. The row is deduplicated on a fingerprint of the free text
+        plus the canonical filters, which stays server-side — a client never sends
+        it and never needs it: saving the same search again returns the same row.
+      required: [id, name, q, filters, alerts_paused, last_checked_at, alerts_today, created_at]
+      properties:
+        id: {type: string}
+        name:
+          type: string
+          description: "What the list shows. The client names a search from the labels it is displaying (\"Bicikli · Zagreb · do 300 €\"); when it sends none, the query is used, and when there is no query either, a generic name. Trimmed to 80 characters."
+        q: {type: string}
+        filters:
+          $ref: '#/components/schemas/SearchFilters'
+        alerts_paused:
+          type: boolean
+          description: "true = keep the search, stop the letters."
+        last_checked_at:
+          type: string
+          format: date-time
+          description: "The sweep's watermark AND the promise that setting a reminder does not mail the backlog: the first look only reports listings published after this instant."
+        last_alerted_at:
+          type: string
+          format: date-time
+          description: "When this search last produced a letter — the one-letter-per-five-minutes rate limit. The zero timestamp means it has never alerted."
+        alerts_today:
+          type: integer
+          description: "How many letters this search has produced today; it resets with the day the sweep runs in."
+        created_at: {type: string, format: date-time}
+    SavedSearchList:
+      type: object
+      required: [searches]
+      properties:
+        searches:
+          type: array
+          description: "Newest first. Empty rather than null when the person has none."
+          items:
+            $ref: '#/components/schemas/SavedSearch'
+    SavedSearchWrite:
+      type: object
+      description: The search the person had on screen, plus the name the UI generated for it. Every field is optional, but `q` and `filters` cannot both be empty.
+      properties:
+        name:
+          type: string
+          description: "Optional; derived from `q` when absent."
+        q:
+          type: string
+          description: "Optional free text."
+        filters:
+          $ref: '#/components/schemas/SearchFilters'
+    SavedSearchPatch:
+      type: object
+      description: Both fields optional, so pausing does not require sending the name back. A field left out is left alone.
+      properties:
+        name:
+          type: string
+          description: "New name; empty after trimming is a `400`."
+        alerts_paused:
+          type: boolean
+    RecentSearch:
+      type: object
+      description: One entry of the search box's memory — the same shape it is sent back in, so a client returns what it was given.
+      properties:
+        q: {type: string}
+        filters:
+          $ref: '#/components/schemas/SearchFilters'
+        label:
+          type: string
+          description: "What the panel shows under the query (\"Bicikli · Zagreb\"), named by the same code that names a saved search, so the two features word things identically."
+        at:
+          type: string
+          format: date-time
+          description: "When it was run. Optional on POST — the service stamps it — and set on every entry it returns."
+    RecentSearchList:
+      type: object
+      required: [searches]
+      properties:
+        searches:
+          type: array
+          description: "Newest first, at most 8. Empty rather than null when the person has none."
+          items:
+            $ref: '#/components/schemas/RecentSearch'

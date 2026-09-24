@@ -1,0 +1,220 @@
+openapi: 3.1.0
+info:
+  title: emptio — trust
+  version: "1.0.0"
+  description: |
+    Fraud scores for moderators, and the live category suggestion the create
+    flow uses.
+
+    Every path here is a pattern the api-gateway registers and forwards
+    unchanged (full-path forwarding, no rewrite), so the paths in this file are
+    the paths a client calls. `services/api-gateway/tests/router/openapi_test.go`
+    fails the build when this file and the gateway disagree in either direction.
+
+    The auth levels are the gateway's, and they are deliberately different for
+    the two halves: a stored score is moderation data (JWT + ADMIN), while a
+    suggestion is used inside a seller's own create form (any authenticated
+    caller).
+
+    Errors are always the same envelope: `{"code":"…","message":"…"}` with a
+    status from 400/401/403/404/405/409/500.
+servers:
+  - url: http://localhost:8080
+    description: the gateway (development)
+paths:
+  /api/v1/trust/listings/{id}:
+    get:
+      summary: "The trust score of one listing"
+      description: Requires a bearer token whose owner is an admin (`403 forbidden` otherwise). Answers the stored score; a listing that was never scored has no row and is a 404, which is a different thing from a score of 0.
+      tags: [trust]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The stored score, its reasons, and the category the scorer suggested for it."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrustScore'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "403":
+          description: "Signed in, but not an admin."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "404":
+          description: "No score for that listing — never scored, not scored as zero."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The stored reasons could not be read back."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/trust/suggest:
+    post:
+      summary: "Which category is this?"
+      description: |
+        Requires a bearer token (any authenticated caller — this is called from a
+        seller's own create form as they type or upload). Give a `title`, a
+        `media_id`, or both; neither is a 400.
+
+        A suggestion may come from the TITLE HEURISTIC rather than from the
+        photograph: the heuristic always answers, and the vision model runs only
+        when one is configured, a `media_id` was given, and a leaf-category
+        catalogue is available. Vision WINS only when it is confident and names a
+        category it was offered — anything else (no answer, below the bar, an id
+        that is not in the list) falls back to the heuristic, so a photo never
+        makes the answer worse than the title alone. `source` is which one
+        answered, and a client that shows the same chip for both is telling the
+        seller a keyword match came from their picture. The answer is cached per
+        (media, taxonomy version) so one photograph does not reach the GPU twice.
+      tags: [trust]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  description: "The listing name as typed so far. The heuristic's only input."
+                media_id:
+                  type: string
+                  description: "An uploaded media id. Optional: a seller who uploads the photo before typing anything is the normal case, and requiring the title here would make the photo-only request — the one vision exists for — impossible."
+      responses:
+        "200":
+          description: "The suggestion. `suggested_category` is the empty string when neither suggester had an answer, which is a legitimate result: the seller then picks a category themselves."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Suggestion'
+        "400":
+          description: "The body is not JSON, or both `title` and `media_id` are blank."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "500":
+          description: "The suggestion could not be produced at all. A model timeout, a busy GPU or an unreachable host is NOT this: those degrade to the heuristic."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/trust/suggest/{id}/accepted:
+    post:
+      summary: "The seller kept the suggestion"
+      description: |
+        Requires a bearer token (any authenticated caller — the same person who
+        asked is the one saying yes). `{id}` is the suggestion's own `id`, which
+        is the media id the suggestion was made about; a title-only suggestion
+        has no id, so there is nothing to accept.
+
+        This is the seller saying "I kept it" instead of picking another
+        category, and it is what the counter records: a model that is right 90%
+        of the time and ignored is worth less than one that is right 60% of the
+        time and used. Answers 204 whatever happens — a metric is never worth an
+        error on a screen.
+      tags: [trust]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "Counted. No body — including when the id names nothing: an unknown or already-counted suggestion is not an error here."
+        "401":
+          description: "No token, or an expired one."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier a client branches on (`not_found`, `invalid_input`, `forbidden`, …).
+        message:
+          type: string
+          description: The service's own sentence, safe to show to a person.
+    TrustScore:
+      type: object
+      description: |
+        A persisted score for one listing. It is written when a listing is
+        created or updated (and raised when reports cross the threshold), so it
+        is a snapshot of the last scoring pass, not a live verdict.
+      properties:
+        listing_id: {type: string}
+        score: {type: integer, description: "0-100; at or above 60 the listing is flagged (`trust.flagged`)."}
+        reasons:
+          type: [array, "null"]
+          items: {type: string}
+          description: "The signals that produced the score, in the scorer's own words. Null when a score was persisted without any."
+        suggested_category:
+          type: string
+          description: "The category the scorer suggested at scoring time; empty when it had none."
+        confidence: {type: number}
+        created_at: {type: string, format: date-time}
+    Alternative:
+      type: object
+      description: One runner-up category a suggester offered.
+      properties:
+        id: {type: string}
+        score: {type: number}
+    Suggestion:
+      type: object
+      required: [suggested_category, confidence, source]
+      description: |
+        The answer to "which category is this?", with WHERE it came from. The
+        fields marked with omission are absent rather than empty when they do not
+        apply.
+      properties:
+        id:
+          type: string
+          description: "Present only when there was a photo: it is the media id, and it is what `POST /api/v1/trust/suggest/{id}/accepted` counts."
+        suggested_category:
+          type: string
+          description: "A leaf category id, or the empty string when neither suggester had an answer."
+        confidence: {type: number}
+        source:
+          type: string
+          enum: [vision, heuristic]
+          description: "`vision` = the model looked at the photograph; `heuristic` = a keyword match on the title."
+        model:
+          type: string
+          description: "Present only for a vision answer: which model it ran."
+        alternatives:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alternative'
+          description: "Present only when a suggester offered runners-up."
+        path:
+          type: string
+          description: "Present for a vision answer: the human path of the chosen category (`Sport, hobi i slobodno vrijeme > Bicikli`), so the UI does not ask the taxonomy again."
